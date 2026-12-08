@@ -6,6 +6,8 @@ import com.project.devsphere.administration.api.dto.AdminPageResponse;
 import com.project.devsphere.administration.application.AuditLogService;
 import com.project.devsphere.identity.application.SessionService;
 import com.project.devsphere.operations.api.dto.BackgroundJobResponse;
+import com.project.devsphere.operations.api.dto.CacheEvictResponse;
+import com.project.devsphere.operations.api.dto.CacheStatsResponse;
 import com.project.devsphere.operations.api.dto.DispatchResultResponse;
 import com.project.devsphere.operations.api.dto.JobQueueStatsResponse;
 import com.project.devsphere.operations.api.dto.OperationsHealthResponse;
@@ -13,6 +15,7 @@ import com.project.devsphere.operations.api.dto.OperationsRealtimeResponse;
 import com.project.devsphere.operations.api.dto.QuartzTriggerResponse;
 import com.project.devsphere.operations.application.handlers.WebhookRetryJobHandler;
 import com.project.devsphere.operations.domain.BackgroundJob;
+import com.project.devsphere.operations.infrastructure.cache.DevSphereCacheManager;
 import com.project.devsphere.operations.infrastructure.persistence.BackgroundJobRepository;
 import com.project.devsphere.operations.infrastructure.persistence.JobQueue;
 import com.project.devsphere.operations.infrastructure.quartz.QuartzJobManagementService;
@@ -20,6 +23,7 @@ import com.project.devsphere.operations.infrastructure.quartz.QuartzSchedulerCon
 import com.project.devsphere.realtime.application.RealtimeSessionRegistry;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cache.Cache;
 import org.springframework.dao.DataAccessException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -50,6 +54,7 @@ public class OperationsAdminService {
     private final AuditLogService auditLogService;
     private final JdbcTemplate jdbc;
     private final ObjectProvider<RealtimeSessionRegistry> realtimeSessionRegistryProvider;
+    private final ObjectProvider<DevSphereCacheManager> cacheManagerProvider;
 
     public OperationsAdminService(
             JobQueue jobQueue,
@@ -58,7 +63,19 @@ public class OperationsAdminService {
             QuartzJobManagementService quartzJobs,
             AuditLogService auditLogService,
             JdbcTemplate jdbc) {
-        this(jobQueue, jobRepository, dispatcher, quartzJobs, auditLogService, jdbc, null);
+        this(jobQueue, jobRepository, dispatcher, quartzJobs, auditLogService, jdbc, null, null);
+    }
+
+    public OperationsAdminService(
+            JobQueue jobQueue,
+            BackgroundJobRepository jobRepository,
+            OutboxDispatcherService dispatcher,
+            QuartzJobManagementService quartzJobs,
+            AuditLogService auditLogService,
+            JdbcTemplate jdbc,
+            ObjectProvider<RealtimeSessionRegistry> realtimeSessionRegistryProvider) {
+        this(jobQueue, jobRepository, dispatcher, quartzJobs, auditLogService, jdbc,
+                realtimeSessionRegistryProvider, null);
     }
 
     @Autowired
@@ -69,7 +86,8 @@ public class OperationsAdminService {
             QuartzJobManagementService quartzJobs,
             AuditLogService auditLogService,
             JdbcTemplate jdbc,
-            ObjectProvider<RealtimeSessionRegistry> realtimeSessionRegistryProvider) {
+            ObjectProvider<RealtimeSessionRegistry> realtimeSessionRegistryProvider,
+            ObjectProvider<DevSphereCacheManager> cacheManagerProvider) {
         this.jobQueue = jobQueue;
         this.jobRepository = jobRepository;
         this.dispatcher = dispatcher;
@@ -77,6 +95,7 @@ public class OperationsAdminService {
         this.auditLogService = auditLogService;
         this.jdbc = jdbc;
         this.realtimeSessionRegistryProvider = realtimeSessionRegistryProvider;
+        this.cacheManagerProvider = cacheManagerProvider;
     }
 
     public OperationsHealthResponse health() {
@@ -153,6 +172,77 @@ public class OperationsAdminService {
                 registry.getMaxSessionsPerUser(),
                 Instant.now()
         );
+    }
+
+    public CacheStatsResponse cacheStats() {
+        DevSphereCacheManager cacheManager = cacheManagerProvider == null
+                ? null
+                : cacheManagerProvider.getIfAvailable();
+        if (cacheManager == null) {
+            return new CacheStatsResponse(false, "DISABLED", 0, 0, 0, 0, 0, List.of(), Instant.now());
+        }
+        return CacheStatsResponse.from(cacheManager.stats());
+    }
+
+    public CacheEvictResponse evictCaches(String cacheName, String key, SessionService.Principal actor) {
+        if (actor == null) {
+            throw OperationsException.validationFailed("Authentication required");
+        }
+        String targetCache = cacheName != null && !cacheName.isBlank() ? cacheName.strip() : null;
+        String targetKey = key != null && !key.isBlank() ? key.strip() : null;
+        if (targetKey != null && targetKey.length() > 256) {
+            throw OperationsException.validationFailed("Cache key exceeds 256 characters");
+        }
+
+        DevSphereCacheManager cacheManager = cacheManagerProvider == null
+                ? null
+                : cacheManagerProvider.getIfAvailable();
+        if (cacheManager == null) {
+            throw OperationsException.validationFailed("Cache manager is not available");
+        }
+
+        String scope;
+        List<String> evictedCaches;
+        if (targetCache != null) {
+            Cache cache = cacheManager.getCache(targetCache);
+            if (cache == null) {
+                throw OperationsException.validationFailed("Unknown cache: " + targetCache);
+            }
+            if (targetKey != null) {
+                cache.evict(targetKey);
+                scope = "ENTRY";
+            } else {
+                cache.clear();
+                scope = "CACHE";
+            }
+            evictedCaches = List.of(targetCache);
+        } else if (targetKey != null) {
+            List<String> names = List.copyOf(cacheManager.getCacheNames());
+            for (String name : names) {
+                Cache cache = cacheManager.getCache(name);
+                if (cache != null) {
+                    cache.evict(targetKey);
+                }
+            }
+            scope = "ENTRY";
+            evictedCaches = names;
+        } else {
+            evictedCaches = List.copyOf(cacheManager.getCacheNames());
+            cacheManager.evictAll();
+            scope = "ALL";
+        }
+
+        Map<String, Object> metadata = new LinkedHashMap<>();
+        metadata.put("scope", scope);
+        metadata.put("evictedCaches", evictedCaches);
+        if (targetCache != null) {
+            metadata.put("cacheName", targetCache);
+        }
+        if (targetKey != null) {
+            metadata.put("key", targetKey);
+        }
+        auditLogService.record(actor.userId(), "OPERATIONS_CACHE_EVICTED", "cache", null, metadata);
+        return new CacheEvictResponse(scope, evictedCaches, targetKey, Instant.now());
     }
 
     @Transactional

@@ -4,6 +4,9 @@ import com.project.devsphere.administration.api.dto.AdminPageResponse;
 import com.project.devsphere.identity.application.AccessPolicy;
 import com.project.devsphere.identity.application.SessionService;
 import com.project.devsphere.operations.api.dto.BackgroundJobResponse;
+import com.project.devsphere.operations.api.dto.CacheEvictRequest;
+import com.project.devsphere.operations.api.dto.CacheEvictResponse;
+import com.project.devsphere.operations.api.dto.CacheStatsResponse;
 import com.project.devsphere.operations.api.dto.DispatchResultResponse;
 import com.project.devsphere.operations.api.dto.JobQueueStatsResponse;
 import com.project.devsphere.operations.api.dto.OperationsHealthResponse;
@@ -30,6 +33,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -83,6 +87,28 @@ public class OperationsAdminController {
     public ResponseEntity<OperationsRealtimeResponse> realtime(@AuthenticationPrincipal SessionService.Principal principal) {
         accessPolicy.requireSystemAdmin(principal);
         return noStore(HttpStatus.OK, operationsAdminService.realtime());
+    }
+
+    @GetMapping("/cache/stats")
+    public ResponseEntity<CacheStatsResponse> cacheStats(@AuthenticationPrincipal SessionService.Principal principal) {
+        accessPolicy.requireSystemAdmin(principal);
+        return noStore(HttpStatus.OK, operationsAdminService.cacheStats());
+    }
+
+    @PostMapping("/cache/evict")
+    public ResponseEntity<CacheEvictResponse> evictCaches(
+            @AuthenticationPrincipal SessionService.Principal principal,
+            @RequestParam(required = false) String cacheName,
+            @RequestParam(required = false) String key,
+            @RequestBody(required = false) CacheEvictRequest body) {
+        accessPolicy.requireSystemAdmin(principal);
+        String effectiveCache = (cacheName != null && !cacheName.isBlank())
+                ? cacheName
+                : (body != null ? body.cacheName() : null);
+        String effectiveKey = (key != null && !key.isBlank())
+                ? key
+                : (body != null ? body.key() : null);
+        return noStore(HttpStatus.OK, operationsAdminService.evictCaches(effectiveCache, effectiveKey, principal));
     }
 
     @GetMapping("/jobs")

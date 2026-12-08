@@ -5,7 +5,10 @@ import com.project.devsphere.monitoring.api.dto.ControlTowerGraphResponse;
 import com.project.devsphere.monitoring.api.dto.CpmEdgeDto;
 import com.project.devsphere.monitoring.api.dto.CpmNodeDto;
 import com.project.devsphere.monitoring.api.dto.ImpactAnalysisResponse;
+import com.project.devsphere.operations.infrastructure.cache.DevSphereCacheManager;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cache.Cache;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
@@ -25,10 +28,16 @@ import java.util.UUID;
 public class CpmAnalyzer {
 
     private final JdbcTemplate jdbcTemplate;
+    private final DevSphereCacheManager cacheManager;
+
+    public CpmAnalyzer(JdbcTemplate jdbcTemplate) {
+        this(jdbcTemplate, null);
+    }
 
     @Autowired
-    public CpmAnalyzer(JdbcTemplate jdbcTemplate) {
+    public CpmAnalyzer(JdbcTemplate jdbcTemplate, ObjectProvider<DevSphereCacheManager> cacheManagerProvider) {
         this.jdbcTemplate = jdbcTemplate;
+        this.cacheManager = cacheManagerProvider != null ? cacheManagerProvider.getIfAvailable() : null;
     }
 
     public record CpmTask(
@@ -61,6 +70,28 @@ public class CpmAnalyzer {
             Map<UUID, List<CpmDependency>> outgoingEdges,
             Map<UUID, List<CpmDependency>> incomingEdges
     ) {
+        public CpmAnalysisResult {
+            criticalPathItemIds = criticalPathItemIds == null ? List.of() : List.copyOf(criticalPathItemIds);
+            nodes = nodes == null ? List.of() : List.copyOf(nodes);
+            edges = edges == null ? List.of() : List.copyOf(edges);
+            nodeMap = nodeMap == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(nodeMap));
+            topologicalOrder = topologicalOrder == null ? List.of() : List.copyOf(topologicalOrder);
+            outgoingEdges = freezeEdgeMap(outgoingEdges);
+            incomingEdges = freezeEdgeMap(incomingEdges);
+        }
+
+        private static Map<UUID, List<CpmDependency>> freezeEdgeMap(Map<UUID, List<CpmDependency>> source) {
+            if (source == null || source.isEmpty()) {
+                return Map.of();
+            }
+            Map<UUID, List<CpmDependency>> copy = new LinkedHashMap<>(source.size());
+            for (Map.Entry<UUID, List<CpmDependency>> entry : source.entrySet()) {
+                List<CpmDependency> list = entry.getValue();
+                copy.put(entry.getKey(), list == null ? List.of() : List.copyOf(list));
+            }
+            return Collections.unmodifiableMap(copy);
+        }
+
         public ControlTowerGraphResponse toGraphResponse() {
             return new ControlTowerGraphResponse(
                     projectId,
@@ -168,10 +199,24 @@ public class CpmAnalyzer {
             throw MonitoringException.validationFailed("Project ID must not be null");
         }
 
+        Cache cpmCache = (jdbcTemplate != null && cacheManager != null)
+                ? cacheManager.getCache(DevSphereCacheManager.CACHE_CONTROL_TOWER_CPM)
+                : null;
+        if (cpmCache != null) {
+            CpmAnalysisResult cached = cpmCache.get(projectId, CpmAnalysisResult.class);
+            if (cached != null) {
+                return cached;
+            }
+        }
+
         List<CpmTask> tasks = loadProjectTasks(projectId);
         List<CpmDependency> dependencies = loadProjectDependencies(projectId);
 
-        return analyze(projectId, tasks, dependencies);
+        CpmAnalysisResult result = analyze(projectId, tasks, dependencies);
+        if (cpmCache != null) {
+            cpmCache.put(projectId, result);
+        }
+        return result;
     }
 
     /**

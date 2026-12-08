@@ -36,6 +36,8 @@ public class OperationsMetrics {
     public static final String JOBS_RUNNING = "devsphere.jobs.running";
     public static final String JOBS_FAILED = "devsphere.jobs.failed";
     public static final String BACKUP_LAST_SUCCESS = "devsphere.backup.last.success.timestamp";
+    public static final String CACHE_REQUESTS = "devsphere.cache.requests";
+    public static final String CACHE_EVICTIONS = "devsphere.cache.evictions";
 
     public static final String PROMETHEUS_QUARTZ_JOB_EXECUTIONS = "devsphere_quartz_job_executions_total";
     public static final String PROMETHEUS_OUTBOX_DISPATCHED = "devsphere_outbox_dispatched_total";
@@ -47,6 +49,8 @@ public class OperationsMetrics {
     public static final String PROMETHEUS_JOBS_RUNNING = "devsphere_jobs_running";
     public static final String PROMETHEUS_JOBS_FAILED = "devsphere_jobs_failed";
     public static final String PROMETHEUS_BACKUP_LAST_SUCCESS = "devsphere_backup_last_success_timestamp_seconds";
+    public static final String PROMETHEUS_CACHE_REQUESTS = "devsphere_cache_requests_total";
+    public static final String PROMETHEUS_CACHE_EVICTIONS = "devsphere_cache_evictions_total";
 
     static final Duration QUEUE_SNAPSHOT_TTL = Duration.ofSeconds(15);
 
@@ -129,6 +133,45 @@ public class OperationsMetrics {
 
     public void recordBackupSuccess(Instant checkedAt) {
         backupLastSuccessEpochSeconds.set((checkedAt == null ? clock.instant() : checkedAt).getEpochSecond());
+    }
+
+    /** Records a cache lookup outcome using strictly bounded tag values. */
+    public void recordCacheRequest(String cacheName, String outcome) {
+        Counter.builder(CACHE_REQUESTS)
+                .description("Tiered cache lookup requests")
+                .tag("cache", boundedCacheTag(cacheName))
+                .tag("outcome", boundedOutcomeTag(outcome))
+                .register(registry)
+                .increment();
+    }
+
+    /** Records a cache eviction using strictly bounded tag values. */
+    public void recordCacheEviction(String cacheName) {
+        Counter.builder(CACHE_EVICTIONS)
+                .description("Tiered cache evictions")
+                .tag("cache", boundedCacheTag(cacheName))
+                .register(registry)
+                .increment();
+    }
+
+    private static String boundedCacheTag(String cacheName) {
+        if (cacheName == null) {
+            return "unknown";
+        }
+        return switch (cacheName.strip()) {
+            case "control-tower-cpm", "project-summary", "workspace-ai-config" -> cacheName.strip();
+            default -> "unknown";
+        };
+    }
+
+    private static String boundedOutcomeTag(String outcome) {
+        if (outcome == null) {
+            return "unknown";
+        }
+        return switch (outcome.strip()) {
+            case "hit", "miss", "fallback_hit", "error" -> outcome.strip();
+            default -> "unknown";
+        };
     }
 
     /** Pushes a fresh queue snapshot (e.g. after a dispatch run) so gauges do not wait for the TTL. */

@@ -6,6 +6,7 @@ import com.project.devsphere.identity.application.AccessPolicy;
 import com.project.devsphere.identity.application.ProjectScope;
 import com.project.devsphere.identity.application.SessionService;
 import com.project.devsphere.identity.domain.ProjectRole;
+import com.project.devsphere.operations.infrastructure.cache.PostCommitCacheEvictor;
 import com.project.devsphere.workitem.api.dto.AssignWorkItemRequest;
 import com.project.devsphere.workitem.api.dto.BlockWorkItemRequest;
 import com.project.devsphere.workitem.api.dto.CreateWorkItemRequest;
@@ -15,6 +16,8 @@ import com.project.devsphere.workitem.api.dto.UpdateWorkItemRequest;
 import com.project.devsphere.workitem.api.dto.WorkItemResponse;
 import com.project.devsphere.workitem.domain.WorkItem;
 import com.project.devsphere.workspace.application.WorkspaceProjectException;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
@@ -38,14 +41,25 @@ public class WorkItemService {
     private final JdbcTemplate jdbcTemplate;
     private final AccessPolicy accessPolicy;
     private final QualityGateService qualityGateService;
+    private final PostCommitCacheEvictor cacheEvictor;
 
     public WorkItemService(
             JdbcTemplate jdbcTemplate,
             AccessPolicy accessPolicy,
             QualityGateService qualityGateService) {
+        this(jdbcTemplate, accessPolicy, qualityGateService, null);
+    }
+
+    @Autowired
+    public WorkItemService(
+            JdbcTemplate jdbcTemplate,
+            AccessPolicy accessPolicy,
+            QualityGateService qualityGateService,
+            ObjectProvider<PostCommitCacheEvictor> cacheEvictorProvider) {
         this.jdbcTemplate = Objects.requireNonNull(jdbcTemplate, "jdbcTemplate must not be null");
         this.accessPolicy = Objects.requireNonNull(accessPolicy, "accessPolicy must not be null");
         this.qualityGateService = Objects.requireNonNull(qualityGateService, "qualityGateService must not be null");
+        this.cacheEvictor = cacheEvictorProvider != null ? cacheEvictorProvider.getIfAvailable() : null;
     }
 
     private static final RowMapper<WorkItemResponse> WORK_ITEM_MAPPER = (rs, rowNum) -> {
@@ -166,6 +180,7 @@ public class WorkItemService {
             handleWorkItemException(e);
         }
 
+        evictProjectCaches(projectId);
         return getWorkItem(principal, workspaceId, projectId, id);
     }
 
@@ -342,6 +357,7 @@ public class WorkItemService {
             handleWorkItemException(e);
         }
 
+        evictProjectCaches(projectId);
         return getWorkItem(principal, workspaceId, projectId, workItemId);
     }
 
@@ -384,6 +400,7 @@ public class WorkItemService {
         } catch (DataAccessException e) {
             handleWorkItemException(e);
         }
+        evictProjectCaches(projectId);
     }
 
     /**
@@ -435,6 +452,7 @@ public class WorkItemService {
             handleWorkItemException(e);
         }
 
+        evictProjectCaches(projectId);
         return getWorkItem(principal, workspaceId, projectId, workItemId);
     }
 
@@ -501,6 +519,7 @@ public class WorkItemService {
             handleWorkItemException(e);
         }
 
+        evictProjectCaches(projectId);
         return getWorkItem(principal, workspaceId, projectId, workItemId);
     }
 
@@ -547,6 +566,7 @@ public class WorkItemService {
             handleWorkItemException(e);
         }
 
+        evictProjectCaches(projectId);
         return getWorkItem(principal, workspaceId, projectId, workItemId);
     }
 
@@ -584,6 +604,7 @@ public class WorkItemService {
             handleWorkItemException(e);
         }
 
+        evictProjectCaches(projectId);
         return getWorkItem(principal, workspaceId, projectId, workItemId);
     }
 
@@ -643,6 +664,7 @@ public class WorkItemService {
             handleWorkItemException(e);
         }
 
+        evictProjectCaches(projectId);
         return getWorkItem(principal, workspaceId, projectId, workItemId);
     }
 
@@ -700,6 +722,12 @@ public class WorkItemService {
         );
         if (!statuses.isEmpty() && "CLOSED".equalsIgnoreCase(statuses.get(0))) {
             throw WorkspaceProjectException.validationFailed("Cannot assign work item to a CLOSED sprint");
+        }
+    }
+
+    private void evictProjectCaches(UUID projectId) {
+        if (cacheEvictor != null) {
+            cacheEvictor.evictProjectCaches(projectId);
         }
     }
 

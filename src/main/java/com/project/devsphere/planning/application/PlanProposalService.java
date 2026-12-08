@@ -6,6 +6,7 @@ import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.project.devsphere.identity.application.AccessPolicy;
 import com.project.devsphere.identity.application.SessionService;
 import com.project.devsphere.identity.domain.ProjectRole;
+import com.project.devsphere.operations.infrastructure.cache.PostCommitCacheEvictor;
 import com.project.devsphere.planning.api.dto.ApplyPlanRequest;
 import com.project.devsphere.planning.api.dto.ApplyPlanResponse;
 import com.project.devsphere.planning.api.dto.ApprovePlanProposalRequest;
@@ -25,6 +26,8 @@ import com.project.devsphere.solver.application.SchedulingSolver;
 import com.project.devsphere.solver.domain.SolverInputSnapshot;
 import com.project.devsphere.solver.domain.SolverResult;
 import jakarta.persistence.EntityManager;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -56,6 +59,7 @@ public class PlanProposalService {
     private final JdbcTemplate jdbcTemplate;
     private final EntityManager entityManager;
     private final ObjectMapper objectMapper;
+    private final PostCommitCacheEvictor cacheEvictor;
 
     public PlanProposalService(
             PlanProposalRepository proposalRepository,
@@ -64,6 +68,18 @@ public class PlanProposalService {
             SchedulingSolver schedulingSolver,
             JdbcTemplate jdbcTemplate,
             EntityManager entityManager) {
+        this(proposalRepository, accessPolicy, capacitySnapshotReader, schedulingSolver, jdbcTemplate, entityManager, null);
+    }
+
+    @Autowired
+    public PlanProposalService(
+            PlanProposalRepository proposalRepository,
+            AccessPolicy accessPolicy,
+            ResourceCapacitySnapshotReader capacitySnapshotReader,
+            SchedulingSolver schedulingSolver,
+            JdbcTemplate jdbcTemplate,
+            EntityManager entityManager,
+            ObjectProvider<PostCommitCacheEvictor> cacheEvictorProvider) {
         this.proposalRepository = Objects.requireNonNull(proposalRepository, "proposalRepository must not be null");
         this.accessPolicy = Objects.requireNonNull(accessPolicy, "accessPolicy must not be null");
         this.capacitySnapshotReader = Objects.requireNonNull(capacitySnapshotReader, "capacitySnapshotReader must not be null");
@@ -71,6 +87,7 @@ public class PlanProposalService {
         this.jdbcTemplate = Objects.requireNonNull(jdbcTemplate, "jdbcTemplate must not be null");
         this.entityManager = Objects.requireNonNull(entityManager, "entityManager must not be null");
         this.objectMapper = new ObjectMapper().registerModule(new JavaTimeModule());
+        this.cacheEvictor = cacheEvictorProvider != null ? cacheEvictorProvider.getIfAvailable() : null;
     }
 
     /**
@@ -939,6 +956,10 @@ public class PlanProposalService {
         }
 
         entityManager.clear();
+
+        if (cacheEvictor != null) {
+            cacheEvictor.evictProjectCaches(projectId);
+        }
 
         return new ApplyPlanResponse(
                 proposalId,
