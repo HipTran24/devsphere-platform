@@ -5,13 +5,24 @@ import com.project.devsphere.administration.api.AccountAdministrationController;
 import com.project.devsphere.administration.application.AccountAdministrationService;
 import com.project.devsphere.administration.application.AdminException;
 import com.project.devsphere.administration.application.AuditLogService;
+import com.project.devsphere.codequality.application.QualityGateService;
 import com.project.devsphere.identity.application.AccessPolicy;
+import com.project.devsphere.monitoring.application.CpmAnalyzer;
 import com.project.devsphere.operations.api.OperationsAdminController;
 import com.project.devsphere.operations.application.OperationsAdminService;
 import com.project.devsphere.operations.application.OutboxDispatcherService;
+import com.project.devsphere.operations.infrastructure.metrics.OperationsMetrics;
 import com.project.devsphere.operations.infrastructure.persistence.BackgroundJobRepository;
 import com.project.devsphere.operations.infrastructure.persistence.JobQueue;
 import com.project.devsphere.operations.infrastructure.quartz.QuartzJobManagementService;
+import com.project.devsphere.planning.application.PlanProposalService;
+import com.project.devsphere.planning.infrastructure.persistence.PlanProposalRepository;
+import com.project.devsphere.resource.api.ResourceCapacitySnapshotReader;
+import com.project.devsphere.solver.application.SchedulingSolver;
+import com.project.devsphere.workitem.application.DependencyService;
+import com.project.devsphere.workitem.application.WorkItemService;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
@@ -54,6 +65,25 @@ class AdminServicesUnitTest {
         assertThat(opsController).isNotNull();
         assertThat(opsService.realtime().activeWebSocketSessions()).isZero();
         assertThat(opsService.realtime().activeUsers()).isZero();
+        assertThat(opsService.cacheStats().redisEnabled()).isFalse();
+
+        CpmAnalyzer legacyCpm = new CpmAnalyzer(jdbc);
+        WorkItemService legacyWorkItems = new WorkItemService(jdbc, accessPolicy, mock(QualityGateService.class));
+        DependencyService legacyDeps = new DependencyService(jdbc, accessPolicy);
+        PlanProposalService legacyProposals = new PlanProposalService(
+                mock(PlanProposalRepository.class),
+                accessPolicy,
+                mock(ResourceCapacitySnapshotReader.class),
+                mock(SchedulingSolver.class),
+                jdbc,
+                mock(EntityManager.class)
+        );
+        OperationsMetrics legacyMetrics = new OperationsMetrics(new SimpleMeterRegistry(), mock(ObjectProvider.class));
+        assertThat(legacyCpm).isNotNull();
+        assertThat(legacyWorkItems).isNotNull();
+        assertThat(legacyDeps).isNotNull();
+        assertThat(legacyProposals).isNotNull();
+        assertThat(legacyMetrics).isNotNull();
     }
 
     @Test
