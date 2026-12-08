@@ -41,3 +41,7 @@ build/
 # Local workflow evidence and Python cache
 .ai-runs/
 __pycache__/
+
+# macOS Finder metadata
+.DS_Store
+**/.DS_Store
