@@ -164,6 +164,28 @@ public class RealtimeSessionRegistry {
     }
 
     /**
+     * Immediately closes all active WebSocket sessions belonging to {@code userId}
+     * using {@link CloseStatus#POLICY_VIOLATION} (1008).
+     */
+    public int disconnectUser(UUID userId) {
+        if (userId == null) {
+            return 0;
+        }
+        Set<String> userSessions = sessionIdsByUser.get(userId);
+        if (userSessions == null || userSessions.isEmpty()) {
+            return 0;
+        }
+
+        int closed = 0;
+        for (String wsSessionId : List.copyOf(userSessions)) {
+            if (closeAndUnregister(wsSessionId, CloseStatus.POLICY_VIOLATION)) {
+                closed++;
+            }
+        }
+        return closed;
+    }
+
+    /**
      * Immediately closes all active WebSocket sessions bound to the given {@code authSessionId}
      * using {@link CloseStatus#POLICY_VIOLATION} (1008).
      */
@@ -183,6 +205,18 @@ public class RealtimeSessionRegistry {
             }
         }
         return closed;
+    }
+
+    public int activeWebSocketSessionCount() {
+        return liveWebSocketSessions.size();
+    }
+
+    public int activeAuthenticatedSessionCount() {
+        return sessionsById.size();
+    }
+
+    public int activeUserCount() {
+        return sessionIdsByUser.size();
     }
 
     public int getActiveSessionCount(UUID userId) {
