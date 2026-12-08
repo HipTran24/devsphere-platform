@@ -341,7 +341,7 @@ class OperationsAdminIntegrationTest {
                     .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
             mvc.perform(post(OPS + "/jobs/dispatch").param("maxJobs", "201").header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
                     .andExpect(status().isBadRequest());
-            mvc.perform(post(OPS + "/jobs/dispatch").param("jobKind", "SCHEDULE_SOLVE").header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+            mvc.perform(post(OPS + "/jobs/dispatch").param("jobKind", "AUTH_RESET_PASSWORD").header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
                     .andExpect(status().isBadRequest());
         }
 
