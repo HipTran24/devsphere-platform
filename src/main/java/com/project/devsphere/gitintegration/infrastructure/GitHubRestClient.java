@@ -2,6 +2,7 @@ package com.project.devsphere.gitintegration.infrastructure;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.project.devsphere.sharedkernel.security.OutboundIpPolicy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -30,7 +31,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
@@ -52,25 +52,7 @@ public class GitHubRestClient {
 
     private static final int MAX_RESPONSE_BYTES = 4 * 1024 * 1024; // 4 MB
     private static final int MAX_DRAIN_BYTES = 64 * 1024; // 64 KB
-    private static final Pattern IPV4_LITERAL = Pattern.compile("^\\d{1,3}(\\.\\d{1,3}){3}$");
-    private static final Pattern NON_CANONICAL_NUMERIC_HOST = Pattern.compile(
-            "^(?:\\d+|0x[0-9a-f]+|(?:0[0-7]+|0x[0-9a-f]+|\\d+)(?:\\.(?:0[0-7]+|0x[0-9a-f]+|\\d+)){1,3})$"
-    );
     private static final Pattern SAFE_SEGMENT = Pattern.compile("^[A-Za-z0-9._-]+$");
-    private static final Set<String> BLOCKED_METADATA_HOSTS = Set.of(
-            "metadata",
-            "metadata.google.internal",
-            "metadata.aws.internal",
-            "instance-data",
-            "instance-data.ec2.internal",
-            "169.254.169.254",
-            "169.254.170.2",
-            "100.100.100.200",
-            "fd00:ec2::254",
-            "::ffff:169.254.169.254",
-            "::ffff:a9fe:a9fe",
-            "0:0:0:0:0:ffff:a9fe:a9fe"
-    );
 
     private final GitHubAppProperties properties;
     private final GitHubInstallationTokenService tokenService;
@@ -119,6 +101,10 @@ public class GitHubRestClient {
                 .connectTimeout(Duration.ofMillis(connectMs))
                 .followRedirects(HttpClient.Redirect.NEVER)
                 .build();
+    }
+
+    public HttpClient.Redirect redirectPolicy() {
+        return httpClient.followRedirects();
     }
 
     static boolean isEffectiveAllowLoopbackApi(GitHubAppProperties properties, Environment environment) {
@@ -240,25 +226,25 @@ public class GitHubRestClient {
             throw new GitHubApiUnavailableException("GitHub apiBaseUrl must include a valid host");
         }
 
-        String normalized = normalizeHost(host);
-        if (normalized.isEmpty() || normalized.contains("%") || hasWhitespaceOrControl(normalized)) {
+        String normalized = OutboundIpPolicy.normalizeHost(host);
+        if (normalized.isEmpty() || normalized.contains("%") || OutboundIpPolicy.hasWhitespaceOrControl(normalized)) {
             throw new GitHubApiUnavailableException("GitHub apiBaseUrl contains an invalid host");
         }
 
-        if (BLOCKED_METADATA_HOSTS.contains(normalized)) {
+        if (OutboundIpPolicy.BLOCKED_METADATA_HOSTS.contains(normalized)) {
             throw new GitHubApiUnavailableException("GitHub apiBaseUrl targets a forbidden metadata host");
         }
 
-        boolean isIpv4Literal = IPV4_LITERAL.matcher(normalized).matches();
-        boolean isIpv6Literal = normalized.contains(":");
-        if (!isIpv4Literal && !isIpv6Literal && NON_CANONICAL_NUMERIC_HOST.matcher(normalized).matches()) {
+        boolean isIpv4Literal = OutboundIpPolicy.IPV4_LITERAL.matcher(normalized).matches();
+        boolean isIpv6Literal = OutboundIpPolicy.isIpv6Literal(normalized);
+        if (!isIpv4Literal && !isIpv6Literal && OutboundIpPolicy.NON_CANONICAL_NUMERIC_HOST.matcher(normalized).matches()) {
             throw new GitHubApiUnavailableException("GitHub apiBaseUrl uses a non-canonical numeric host");
         }
-        if (isIpv4Literal && hasLeadingZeroOctet(normalized)) {
+        if (isIpv4Literal && OutboundIpPolicy.hasLeadingZeroOctet(normalized)) {
             throw new GitHubApiUnavailableException("GitHub apiBaseUrl IPv4 octets must not contain leading zeros");
         }
 
-        boolean loopbackHost = isLoopbackHostname(normalized);
+        boolean loopbackHost = OutboundIpPolicy.isLoopbackHostname(normalized);
         if (isIpv4Literal || isIpv6Literal) {
             InetAddress address;
             try {
@@ -266,8 +252,9 @@ public class GitHubRestClient {
             } catch (UnknownHostException ex) {
                 throw new GitHubApiUnavailableException("GitHub apiBaseUrl contains an invalid IP address");
             }
-            validateAddress(address, allowLoopbackApi);
-            loopbackHost = address.isLoopbackAddress();
+            boolean ipv4MappedInput = OutboundIpPolicy.isIpv4MappedInput(normalized, address);
+            validateAddress(address, allowLoopbackApi, ipv4MappedInput);
+            loopbackHost = address.isLoopbackAddress() && !ipv4MappedInput;
         } else {
             if (loopbackHost && !allowLoopbackApi) {
                 throw new GitHubApiUnavailableException("GitHub apiBaseUrl loopback host is not permitted");
@@ -276,7 +263,7 @@ public class GitHubRestClient {
                 InetAddress[] resolvedAddresses = dnsResolver.resolveAll(normalized);
                 if (resolvedAddresses != null) {
                     for (InetAddress resolved : resolvedAddresses) {
-                        validateAddress(resolved, allowLoopbackApi);
+                        validateAddress(resolved, allowLoopbackApi, false);
                     }
                 }
             } catch (UnknownHostException ignored) {
@@ -471,94 +458,12 @@ public class GitHubRestClient {
         return URLEncoder.encode(trimmed, StandardCharsets.UTF_8);
     }
 
-    private static void validateAddress(InetAddress address, boolean allowLoopbackApi) {
-        if (isMetadataAddress(address)) {
-            throw new GitHubApiUnavailableException("GitHub apiBaseUrl targets a forbidden cloud metadata address");
+    private static void validateAddress(InetAddress address, boolean allowLoopbackApi, boolean ipv4MappedInputLiteral) {
+        String violation = OutboundIpPolicy.checkAddressViolation(
+                address, ipv4MappedInputLiteral, allowLoopbackApi, false);
+        if (violation != null) {
+            throw new GitHubApiUnavailableException("GitHub apiBaseUrl " + violation);
         }
-        if (address.isLinkLocalAddress() || address.isMulticastAddress() || address.isAnyLocalAddress()) {
-            throw new GitHubApiUnavailableException("GitHub apiBaseUrl targets a forbidden link-local, multicast, or unspecified address");
-        }
-        if (address.isLoopbackAddress()) {
-            if (!allowLoopbackApi) {
-                throw new GitHubApiUnavailableException("GitHub apiBaseUrl loopback address is not permitted");
-            }
-            return;
-        }
-        if (address.isSiteLocalAddress() || isUniqueLocalIpv6(address) || isCarrierGradeNat(address)) {
-            throw new GitHubApiUnavailableException("GitHub apiBaseUrl must not target private or internal IP ranges");
-        }
-    }
-
-    private static String normalizeHost(String host) {
-        String normalized = host == null ? "" : host.strip().toLowerCase(Locale.ROOT);
-        if (normalized.startsWith("[") && normalized.endsWith("]")) {
-            normalized = normalized.substring(1, normalized.length() - 1);
-        }
-        while (normalized.endsWith(".")) {
-            normalized = normalized.substring(0, normalized.length() - 1);
-        }
-        return normalized;
-    }
-
-    private static boolean isLoopbackHostname(String normalized) {
-        return "localhost".equals(normalized)
-                || "localhost.localdomain".equals(normalized)
-                || normalized.endsWith(".localhost");
-    }
-
-    private static boolean hasWhitespaceOrControl(String value) {
-        for (int i = 0; i < value.length(); i++) {
-            char c = value.charAt(i);
-            if (Character.isWhitespace(c) || Character.isISOControl(c)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static boolean hasLeadingZeroOctet(String ipv4) {
-        String[] parts = ipv4.split("\\.");
-        if (parts.length != 4) {
-            return true;
-        }
-        for (String part : parts) {
-            if (part.length() > 1 && part.startsWith("0")) {
-                return true;
-            }
-            int octet;
-            try {
-                octet = Integer.parseInt(part);
-            } catch (NumberFormatException ex) {
-                return true;
-            }
-            if (octet < 0 || octet > 255) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static boolean isMetadataAddress(InetAddress address) {
-        String text = address.getHostAddress().toLowerCase(Locale.ROOT);
-        int scope = text.indexOf('%');
-        if (scope >= 0) {
-            text = text.substring(0, scope);
-        }
-        return "169.254.169.254".equals(text)
-                || "169.254.170.2".equals(text)
-                || "100.100.100.200".equals(text)
-                || "fd00:ec2:0:0:0:0:0:254".equals(text)
-                || "0:0:0:0:0:ffff:a9fe:a9fe".equals(text);
-    }
-
-    private static boolean isUniqueLocalIpv6(InetAddress address) {
-        byte[] bytes = address.getAddress();
-        return bytes.length == 16 && (bytes[0] & 0xFE) == 0xFC;
-    }
-
-    private static boolean isCarrierGradeNat(InetAddress address) {
-        byte[] bytes = address.getAddress();
-        return bytes.length == 4 && (bytes[0] & 0xFF) == 100 && (bytes[1] & 0xC0) == 64;
     }
 
     private static URI stripTrailingSlash(URI uri) {

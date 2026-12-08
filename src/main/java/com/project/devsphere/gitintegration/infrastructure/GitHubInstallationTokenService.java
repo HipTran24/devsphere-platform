@@ -89,6 +89,10 @@ public class GitHubInstallationTokenService {
                 .build();
     }
 
+    public HttpClient.Redirect redirectPolicy() {
+        return httpClient.followRedirects();
+    }
+
     /**
      * Returns a valid installation access token for the given GitHub App installation ID,
      * refreshing when missing or within 5 minutes of {@code expires_at}.

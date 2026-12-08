@@ -1,5 +1,6 @@
 package com.project.devsphere.storage.infrastructure;
 
+import com.project.devsphere.sharedkernel.security.OutboundIpPolicy;
 import com.project.devsphere.storage.application.StorageException;
 import com.project.devsphere.storage.application.StorageObjectClient;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -18,8 +19,6 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.Locale;
 import java.util.Objects;
-import java.util.Set;
-import java.util.regex.Pattern;
 
 /**
  * {@link StorageObjectClient} backed by {@link java.net.http.HttpClient} with SSRF validation on
@@ -29,24 +28,6 @@ import java.util.regex.Pattern;
 public class HttpPresignedObjectClient implements StorageObjectClient {
 
     private static final long DEFAULT_TIMEOUT_MS = 10_000L;
-    private static final Pattern IPV4_LITERAL = Pattern.compile("^\\d{1,3}(\\.\\d{1,3}){3}$");
-    private static final Pattern NON_CANONICAL_NUMERIC_HOST = Pattern.compile(
-            "^(?:\\d+|0x[0-9a-f]+|(?:0[0-7]+|0x[0-9a-f]+|\\d+)(?:\\.(?:0[0-7]+|0x[0-9a-f]+|\\d+)){1,3})$"
-    );
-    private static final Set<String> BLOCKED_METADATA_HOSTS = Set.of(
-            "metadata",
-            "metadata.google.internal",
-            "metadata.aws.internal",
-            "instance-data",
-            "instance-data.ec2.internal",
-            "169.254.169.254",
-            "169.254.170.2",
-            "100.100.100.200",
-            "fd00:ec2::254",
-            "::ffff:169.254.169.254",
-            "::ffff:a9fe:a9fe",
-            "0:0:0:0:0:ffff:a9fe:a9fe"
-    );
 
     private final HttpClient httpClient;
     private final Duration requestTimeout;
@@ -81,6 +62,10 @@ public class HttpPresignedObjectClient implements StorageObjectClient {
                         .connectTimeout(this.requestTimeout)
                         .followRedirects(HttpClient.Redirect.NEVER)
                         .build();
+    }
+
+    public HttpClient.Redirect redirectPolicy() {
+        return httpClient.followRedirects();
     }
 
     private static boolean isProdProfile(Environment environment) {
@@ -149,7 +134,7 @@ public class HttpPresignedObjectClient implements StorageObjectClient {
     }
 
     /** Validates a presigned URL against SSRF targets while preserving signed query parameters. */
-    static URI validatePresignedUrl(String rawUrl, boolean allowInsecureEndpoint) {
+    public static URI validatePresignedUrl(String rawUrl, boolean allowInsecureEndpoint) {
         if (rawUrl == null || rawUrl.isBlank()) {
             throw StorageException.validationFailed("Presigned storage URL must not be blank");
         }
@@ -177,36 +162,38 @@ public class HttpPresignedObjectClient implements StorageObjectClient {
             throw StorageException.validationFailed("Presigned storage URL must include a host");
         }
 
-        String normalized = normalizeHost(host);
-        if (normalized.isEmpty() || normalized.contains("%") || hasWhitespaceOrControl(normalized)) {
+        String normalized = OutboundIpPolicy.normalizeHost(host);
+        if (normalized.isEmpty() || normalized.contains("%") || OutboundIpPolicy.hasWhitespaceOrControl(normalized)) {
             throw StorageException.validationFailed("Presigned storage URL contains an invalid host");
         }
-        if (BLOCKED_METADATA_HOSTS.contains(normalized)) {
+        if (OutboundIpPolicy.BLOCKED_METADATA_HOSTS.contains(normalized)) {
             throw StorageException.validationFailed("Presigned storage URL targets a forbidden metadata host");
         }
-        if (("localhost".equals(normalized) || normalized.endsWith(".localhost")) && !allowInsecureEndpoint) {
+        if (OutboundIpPolicy.isLoopbackHostname(normalized) && !allowInsecureEndpoint) {
             throw StorageException.validationFailed("Presigned storage URL loopback host is not permitted");
         }
 
-        boolean isIpv4Literal = IPV4_LITERAL.matcher(normalized).matches();
-        boolean isIpv6Literal = normalized.contains(":");
-        if (!isIpv4Literal && !isIpv6Literal && NON_CANONICAL_NUMERIC_HOST.matcher(normalized).matches()) {
+        boolean isIpv4Literal = OutboundIpPolicy.IPV4_LITERAL.matcher(normalized).matches();
+        boolean isIpv6Literal = OutboundIpPolicy.isIpv6Literal(normalized);
+        if (!isIpv4Literal && !isIpv6Literal && OutboundIpPolicy.NON_CANONICAL_NUMERIC_HOST.matcher(normalized).matches()) {
             throw StorageException.validationFailed("Presigned storage URL uses a non-canonical numeric host");
         }
-        if (isIpv4Literal && hasLeadingZeroOctet(normalized)) {
+        if (isIpv4Literal && OutboundIpPolicy.hasLeadingZeroOctet(normalized)) {
             throw StorageException.validationFailed("Presigned storage URL IPv4 octets must not contain leading zeros");
         }
 
         if (isIpv4Literal || isIpv6Literal) {
             try {
-                validateAddress(InetAddress.getByName(normalized), allowInsecureEndpoint);
+                InetAddress address = InetAddress.getByName(normalized);
+                boolean ipv4MappedInput = OutboundIpPolicy.isIpv4MappedInput(normalized, address);
+                validateAddress(address, allowInsecureEndpoint, ipv4MappedInput);
             } catch (UnknownHostException ex) {
                 throw StorageException.validationFailed("Presigned storage URL contains an invalid IP address");
             }
         } else {
             try {
                 for (InetAddress resolved : InetAddress.getAllByName(normalized)) {
-                    validateAddress(resolved, allowInsecureEndpoint);
+                    validateAddress(resolved, allowInsecureEndpoint, false);
                 }
             } catch (UnknownHostException ignored) {
                 // Defer unreachable host errors to HTTP transport -> 503 STORAGE_UNAVAILABLE.
@@ -215,59 +202,15 @@ public class HttpPresignedObjectClient implements StorageObjectClient {
         return uri;
     }
 
-    private static void validateAddress(InetAddress address, boolean allowInsecureEndpoint) {
-        if (isMetadataAddress(address)) {
-            throw StorageException.validationFailed("Presigned storage URL targets a forbidden cloud metadata address");
+    private static void validateAddress(
+            InetAddress address,
+            boolean allowInsecureEndpoint,
+            boolean ipv4MappedInputLiteral) {
+        String violation = OutboundIpPolicy.checkAddressViolation(
+                address, ipv4MappedInputLiteral, allowInsecureEndpoint, allowInsecureEndpoint);
+        if (violation != null) {
+            throw StorageException.validationFailed("Presigned storage URL " + violation);
         }
-        if (address.isLinkLocalAddress() || address.isMulticastAddress() || address.isAnyLocalAddress()) {
-            throw StorageException.validationFailed("Presigned storage URL targets a forbidden link-local, multicast, or unspecified address");
-        }
-        if (address.isLoopbackAddress() && !allowInsecureEndpoint) {
-            throw StorageException.validationFailed("Presigned storage URL loopback address is not permitted");
-        }
-    }
-
-    private static boolean isMetadataAddress(InetAddress address) {
-        String text = address.getHostAddress().toLowerCase(Locale.ROOT);
-        int scope = text.indexOf('%');
-        if (scope >= 0) {
-            text = text.substring(0, scope);
-        }
-        return "169.254.169.254".equals(text)
-                || "169.254.170.2".equals(text)
-                || "100.100.100.200".equals(text)
-                || "fd00:ec2:0:0:0:0:0:254".equals(text)
-                || "0:0:0:0:0:ffff:a9fe:a9fe".equals(text);
-    }
-
-    private static String normalizeHost(String host) {
-        String normalized = host.toLowerCase(Locale.ROOT);
-        if (normalized.startsWith("[") && normalized.endsWith("]")) {
-            normalized = normalized.substring(1, normalized.length() - 1);
-        }
-        while (normalized.endsWith(".")) {
-            normalized = normalized.substring(0, normalized.length() - 1);
-        }
-        return normalized;
-    }
-
-    private static boolean hasWhitespaceOrControl(String value) {
-        for (int i = 0; i < value.length(); i++) {
-            char c = value.charAt(i);
-            if (Character.isWhitespace(c) || Character.isISOControl(c)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static boolean hasLeadingZeroOctet(String ipv4) {
-        for (String part : ipv4.split("\\.", -1)) {
-            if (part.length() > 1 && part.startsWith("0")) {
-                return true;
-            }
-        }
-        return false;
     }
 
     /** Omits query string so signed URL credentials/signatures are never included in logs or errors. */
