@@ -4,6 +4,7 @@ import com.project.devsphere.codequality.domain.CiRun;
 import com.project.devsphere.codequality.infrastructure.persistence.CiRunRepository;
 import com.project.devsphere.identity.application.AccessPolicy;
 import com.project.devsphere.identity.application.SessionService;
+import com.project.devsphere.identity.domain.ProjectRole;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -13,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
@@ -47,7 +49,8 @@ public class CiRunService {
             RecordCiRunCommand command) {
         setActorId(principal);
         if (principal != null) {
-            accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+            accessPolicy.requireAnyProjectRole(
+                    principal, workspaceId, projectId, Set.of(ProjectRole.PM, ProjectRole.DEVELOPER));
         }
 
         if (command == null) {
@@ -193,7 +196,8 @@ public class CiRunService {
             UUID workItemId,
             Integer prNumber,
             String headSha) {
-        accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+        accessPolicy.requireAnyProjectRole(
+                principal, workspaceId, projectId, Set.of(ProjectRole.PM, ProjectRole.DEVELOPER, ProjectRole.VIEWER));
 
         if (workItemId != null) {
             return ciRunRepository.findByProjectIdAndWorkItemIdOrderByCreatedAtDesc(projectId, workItemId);
@@ -217,7 +221,8 @@ public class CiRunService {
             UUID workspaceId,
             UUID projectId,
             UUID ciRunId) {
-        accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+        accessPolicy.requireAnyProjectRole(
+                principal, workspaceId, projectId, Set.of(ProjectRole.PM, ProjectRole.DEVELOPER, ProjectRole.VIEWER));
         return ciRunRepository.findByIdAndProjectId(ciRunId, projectId)
                 .orElseThrow(() -> CodeQualityException.ciRunNotFound("CI run not found with ID: " + ciRunId));
     }

@@ -1,8 +1,12 @@
 package com.project.devsphere.administration.api;
 
 import com.project.devsphere.administration.api.dto.AdminAuditLogResponse;
+import com.project.devsphere.administration.api.dto.AdminOverviewResponse;
 import com.project.devsphere.administration.api.dto.AdminPageResponse;
+import com.project.devsphere.administration.api.dto.AdminSessionRevokeResponse;
+import com.project.devsphere.administration.api.dto.AdminUserDetailResponse;
 import com.project.devsphere.administration.api.dto.AdminUserResponse;
+import com.project.devsphere.administration.api.dto.AdminUserSessionResponse;
 import com.project.devsphere.administration.api.dto.UserStatusUpdateRequest;
 import com.project.devsphere.administration.application.AccountAdministrationService;
 import com.project.devsphere.administration.application.AdminException;
@@ -94,6 +98,49 @@ public class AccountAdministrationController {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(response);
+    }
+
+    @GetMapping("/users/{userId}")
+    public ResponseEntity<AdminUserDetailResponse> getUserDetail(
+            @AuthenticationPrincipal SessionService.Principal principal,
+            @PathVariable UUID userId) {
+
+        accessPolicy.requireSystemAdmin(principal);
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(accountAdministrationService.getUserDetail(userId));
+    }
+
+    @GetMapping("/users/{userId}/sessions")
+    public ResponseEntity<List<AdminUserSessionResponse>> getUserSessions(
+            @AuthenticationPrincipal SessionService.Principal principal,
+            @PathVariable UUID userId) {
+
+        accessPolicy.requireSystemAdmin(principal);
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(accountAdministrationService.getUserSessions(userId));
+    }
+
+    @PostMapping("/users/{userId}/sessions/revoke")
+    public ResponseEntity<AdminSessionRevokeResponse> revokeUserSessions(
+            @AuthenticationPrincipal SessionService.Principal principal,
+            @PathVariable UUID userId) {
+
+        accessPolicy.requireSystemAdmin(principal);
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(accountAdministrationService.revokeUserSessions(principal, userId));
+    }
+
+    @GetMapping("/overview")
+    public ResponseEntity<AdminOverviewResponse> getOverview(
+            @AuthenticationPrincipal SessionService.Principal principal) {
+
+        accessPolicy.requireSystemAdmin(principal);
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(accountAdministrationService.getOverview());
     }
 
     @PatchMapping("/users/{userId}/status")

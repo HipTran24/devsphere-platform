@@ -6,9 +6,13 @@ import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.project.devsphere.identity.application.AccessPolicy;
 import com.project.devsphere.identity.application.SessionService;
 import com.project.devsphere.identity.domain.ProjectRole;
+import com.project.devsphere.operations.application.OutboxService;
+import com.project.devsphere.operations.domain.BackgroundJob;
+import com.project.devsphere.operations.infrastructure.cache.PostCommitCacheEvictor;
 import com.project.devsphere.planning.api.dto.ApplyPlanRequest;
 import com.project.devsphere.planning.api.dto.ApplyPlanResponse;
 import com.project.devsphere.planning.api.dto.ApprovePlanProposalRequest;
+import com.project.devsphere.planning.api.dto.AsyncSolveResponse;
 import com.project.devsphere.planning.api.dto.CreatePlanProposalRequest;
 import com.project.devsphere.planning.api.dto.DeadlineConfirmationRequest;
 import com.project.devsphere.planning.api.dto.DeadlineConsentResponse;
@@ -22,12 +26,18 @@ import com.project.devsphere.planning.infrastructure.persistence.PlanProposalRep
 import com.project.devsphere.resource.api.ResourceCapacitySnapshot;
 import com.project.devsphere.resource.api.ResourceCapacitySnapshotReader;
 import com.project.devsphere.solver.application.SchedulingSolver;
+import com.project.devsphere.solver.application.SolverConcurrencyGuard;
 import com.project.devsphere.solver.domain.SolverInputSnapshot;
 import com.project.devsphere.solver.domain.SolverResult;
 import jakarta.persistence.EntityManager;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.sql.Timestamp;
 import java.time.Duration;
@@ -44,6 +54,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 @Service
 @Transactional
@@ -56,6 +67,11 @@ public class PlanProposalService {
     private final JdbcTemplate jdbcTemplate;
     private final EntityManager entityManager;
     private final ObjectMapper objectMapper;
+    private final PostCommitCacheEvictor cacheEvictor;
+    private final TransactionTemplate readTxTemplate;
+    private final TransactionTemplate writeTxTemplate;
+    private final SolverConcurrencyGuard concurrencyGuard;
+    private OutboxService outboxService;
 
     public PlanProposalService(
             PlanProposalRepository proposalRepository,
@@ -64,6 +80,32 @@ public class PlanProposalService {
             SchedulingSolver schedulingSolver,
             JdbcTemplate jdbcTemplate,
             EntityManager entityManager) {
+        this(proposalRepository, accessPolicy, capacitySnapshotReader, schedulingSolver, jdbcTemplate, entityManager, null, null, null);
+    }
+
+    public PlanProposalService(
+            PlanProposalRepository proposalRepository,
+            AccessPolicy accessPolicy,
+            ResourceCapacitySnapshotReader capacitySnapshotReader,
+            SchedulingSolver schedulingSolver,
+            JdbcTemplate jdbcTemplate,
+            EntityManager entityManager,
+            ObjectProvider<PostCommitCacheEvictor> cacheEvictorProvider) {
+        this(proposalRepository, accessPolicy, capacitySnapshotReader, schedulingSolver, jdbcTemplate, entityManager,
+                cacheEvictorProvider, null, null);
+    }
+
+    @Autowired
+    public PlanProposalService(
+            PlanProposalRepository proposalRepository,
+            AccessPolicy accessPolicy,
+            ResourceCapacitySnapshotReader capacitySnapshotReader,
+            SchedulingSolver schedulingSolver,
+            JdbcTemplate jdbcTemplate,
+            EntityManager entityManager,
+            ObjectProvider<PostCommitCacheEvictor> cacheEvictorProvider,
+            ObjectProvider<TransactionTemplate> transactionTemplateProvider,
+            ObjectProvider<SolverConcurrencyGuard> concurrencyGuardProvider) {
         this.proposalRepository = Objects.requireNonNull(proposalRepository, "proposalRepository must not be null");
         this.accessPolicy = Objects.requireNonNull(accessPolicy, "accessPolicy must not be null");
         this.capacitySnapshotReader = Objects.requireNonNull(capacitySnapshotReader, "capacitySnapshotReader must not be null");
@@ -71,6 +113,24 @@ public class PlanProposalService {
         this.jdbcTemplate = Objects.requireNonNull(jdbcTemplate, "jdbcTemplate must not be null");
         this.entityManager = Objects.requireNonNull(entityManager, "entityManager must not be null");
         this.objectMapper = new ObjectMapper().registerModule(new JavaTimeModule());
+        this.cacheEvictor = cacheEvictorProvider != null ? cacheEvictorProvider.getIfAvailable() : null;
+        TransactionTemplate sharedTx = transactionTemplateProvider != null ? transactionTemplateProvider.getIfAvailable() : null;
+        if (sharedTx != null && sharedTx.getTransactionManager() != null) {
+            PlatformTransactionManager txManager = sharedTx.getTransactionManager();
+            TransactionTemplate readTx = new TransactionTemplate(txManager);
+            readTx.setReadOnly(true);
+            this.readTxTemplate = readTx;
+            this.writeTxTemplate = new TransactionTemplate(txManager);
+        } else {
+            this.readTxTemplate = sharedTx;
+            this.writeTxTemplate = sharedTx;
+        }
+        this.concurrencyGuard = concurrencyGuardProvider != null ? concurrencyGuardProvider.getIfAvailable() : null;
+    }
+
+    @Autowired(required = false)
+    public void setOutboxService(OutboxService outboxService) {
+        this.outboxService = outboxService;
     }
 
     /**
@@ -89,6 +149,8 @@ public class PlanProposalService {
         if (request == null) {
             throw PlanProposalException.validationFailed("Request must not be null");
         }
+
+        validateScopedProposalReferences(projectId, request);
 
         Long actualProjectVersion = getProjectVersion(projectId);
         if (!Objects.equals(actualProjectVersion, request.expectedProjectVersion())) {
@@ -134,11 +196,56 @@ public class PlanProposalService {
     }
 
     /**
-     * Solves a proposal using SchedulingSolver and ResourceCapacitySnapshotReader.
-     * Executes the mandatory TWO-PHASE UPDATE to comply with ds_proposal_guard().
+     * Solves a proposal using SchedulingSolver and ResourceCapacitySnapshotReader without holding
+     * a database connection open during CP-SAT execution:
+     * Phase A (short read tx) -> Phase B (guarded CP-SAT outside tx) -> Phase C (short write tx + two-phase update).
      * Guarded by PM role.
      */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public PlanProposalResponse solveProposal(
+            SessionService.Principal principal,
+            UUID workspaceId,
+            UUID projectId,
+            UUID proposalId,
+            SolveProposalRequest request) {
+
+        return executeSplitSolve(
+                () -> accessPolicy.requireProjectRole(principal, workspaceId, projectId, ProjectRole.PM),
+                principal != null ? principal.userId() : null,
+                workspaceId,
+                projectId,
+                proposalId,
+                request
+        );
+    }
+
+    /**
+     * Executes the same split non-transactional CP-SAT solve for an authorized {@code SCHEDULE_SOLVE} background job
+     * whose workspace/project ownership and active PM role have already been verified.
+     */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public PlanProposalResponse solveProposalForJob(
+            UUID requestedBy,
+            UUID workspaceId,
+            UUID projectId,
+            UUID proposalId,
+            SolveProposalRequest request) {
+
+        return executeSplitSolve(
+                () -> {},
+                requestedBy,
+                workspaceId,
+                projectId,
+                proposalId,
+                request
+        );
+    }
+
+    /**
+     * Enqueues an asynchronous {@code SCHEDULE_SOLVE} background job in the transactional outbox.
+     * Guarded by PM role.
+     */
+    public AsyncSolveResponse enqueueSolveProposal(
             SessionService.Principal principal,
             UUID workspaceId,
             UUID projectId,
@@ -147,10 +254,7 @@ public class PlanProposalService {
 
         setActorId(principal);
         accessPolicy.requireProjectRole(principal, workspaceId, projectId, ProjectRole.PM);
-
-        if (request == null) {
-            throw PlanProposalException.validationFailed("Request must not be null");
-        }
+        validateSolveRequest(request);
 
         Long actualProjectVersion = getProjectVersion(projectId);
         if (!Objects.equals(actualProjectVersion, request.expectedProjectVersion())) {
@@ -160,48 +264,147 @@ public class PlanProposalService {
         PlanProposal proposal = proposalRepository.findByIdAndProjectId(proposalId, projectId)
                 .orElseThrow(() -> PlanProposalException.notFound("Plan proposal not found: " + proposalId));
 
+        if (proposal.getStatus() == PlanProposal.Status.APPLIED) {
+            throw PlanProposalException.proposalAlreadyApplied("Proposal is already applied");
+        }
+
         if (!Objects.equals(proposal.getVersion(), request.expectedProposalVersion())) {
             throw PlanProposalException.versionConflict("Proposal version is stale. Expected: " + request.expectedProposalVersion() + ", actual: " + proposal.getVersion());
         }
 
-        String timezoneStr = getProjectTimezone(projectId);
-        ZoneId zone = ZoneId.of(timezoneStr);
-        LocalDate horizonStart = request.horizonStart() != null ? request.horizonStart() : LocalDate.now(zone);
-        LocalDate horizonEnd = request.horizonEnd() != null ? request.horizonEnd() : horizonStart.plusDays(90);
-        if (horizonEnd.isBefore(horizonStart)) {
-            throw PlanProposalException.validationFailed("horizonEnd must not be before horizonStart");
-        }
-        if (java.time.temporal.ChronoUnit.DAYS.between(horizonStart, horizonEnd) > 365) {
-            throw PlanProposalException.validationFailed("Planning horizon window cannot exceed 365 days");
+        if (outboxService == null) {
+            throw new IllegalStateException("OutboxService is not available");
         }
 
-        int maxTimeSeconds = (request.solverLimitSeconds() != null && request.solverLimitSeconds() > 0)
+        int solverLimitSeconds = (request.solverLimitSeconds() != null && request.solverLimitSeconds() > 0)
                 ? Math.min(30, request.solverLimitSeconds())
                 : 30;
 
-        // Read resource capacity snapshot
-        ResourceCapacitySnapshot capacitySnapshot = capacitySnapshotReader.read(projectId, horizonStart, horizonEnd);
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("workspaceId", workspaceId.toString());
+        payload.put("projectId", projectId.toString());
+        payload.put("proposalId", proposalId.toString());
+        payload.put("requestedBy", principal.userId().toString());
+        payload.put("expectedProjectVersion", request.expectedProjectVersion());
+        payload.put("expectedProposalVersion", request.expectedProposalVersion());
+        payload.put("solverLimitSeconds", solverLimitSeconds);
+        if (request.horizonStart() != null) {
+            payload.put("horizonStart", request.horizonStart().toString());
+        }
+        if (request.horizonEnd() != null) {
+            payload.put("horizonEnd", request.horizonEnd().toString());
+        }
 
-        // Build solver input snapshot from proposal payload and capacity
-        SolverInputSnapshot inputSnapshot = buildSolverInputSnapshot(
-                projectId,
-                workspaceId,
-                actualProjectVersion,
-                timezoneStr,
-                horizonStart,
-                horizonEnd,
-                maxTimeSeconds,
-                proposal.getProposalPayload(),
-                capacitySnapshot
+        String idempotencyKey = OutboxService.idempotencyKey(
+                "schedule-solve",
+                projectId.toString(),
+                proposalId.toString(),
+                String.valueOf(request.expectedProjectVersion()),
+                String.valueOf(request.expectedProposalVersion()),
+                String.valueOf(solverLimitSeconds),
+                request.horizonStart() != null ? request.horizonStart().toString() : "",
+                request.horizonEnd() != null ? request.horizonEnd().toString() : ""
         );
 
-        // Execute solver
-        SolverResult solverResult = schedulingSolver.solve(inputSnapshot);
+        OutboxService.EnqueueResult enqueued = outboxService.enqueueJob(new OutboxService.EnqueueRequest(
+                BackgroundJob.JobKind.SCHEDULE_SOLVE,
+                workspaceId,
+                projectId,
+                principal.userId(),
+                idempotencyKey,
+                payload,
+                null
+        ));
 
-        // Apply solution to proposal payload
-        Map<String, Object> updatedPayload = applySolutionToPayload(proposal.getProposalPayload(), solverResult);
+        String jobStatus = jdbcTemplate.queryForObject(
+                "SELECT status FROM background_jobs WHERE id = ?",
+                String.class,
+                enqueued.jobId()
+        );
+        return new AsyncSolveResponse(enqueued.jobId(), jobStatus != null ? jobStatus : BackgroundJob.Status.QUEUED.name());
+    }
 
-        // Construct solver_details map
+    private PlanProposalResponse executeSplitSolve(
+            Runnable authorizationCheck,
+            UUID actorUserId,
+            UUID workspaceId,
+            UUID projectId,
+            UUID proposalId,
+            SolveProposalRequest request) {
+
+        validateSolveRequest(request);
+
+        // Phase A: Short read-only transaction to authorize, validate versions, and snapshot inputs
+        SolvePhaseAResult phaseA = executeInReadTx(() -> {
+            authorizationCheck.run();
+
+            Long actualProjectVersion = getProjectVersion(projectId);
+            if (!Objects.equals(actualProjectVersion, request.expectedProjectVersion())) {
+                throw PlanProposalException.planStale("Project version is stale. Expected: " + request.expectedProjectVersion() + ", actual: " + actualProjectVersion);
+            }
+
+            PlanProposal proposal = proposalRepository.findByIdAndProjectId(proposalId, projectId)
+                    .orElseThrow(() -> PlanProposalException.notFound("Plan proposal not found: " + proposalId));
+
+            if (proposal.getStatus() == PlanProposal.Status.APPLIED) {
+                throw PlanProposalException.proposalAlreadyApplied("Proposal is already applied");
+            }
+
+            if (!Objects.equals(proposal.getVersion(), request.expectedProposalVersion())) {
+                throw PlanProposalException.versionConflict("Proposal version is stale. Expected: " + request.expectedProposalVersion() + ", actual: " + proposal.getVersion());
+            }
+
+            String timezoneStr = getProjectTimezone(projectId);
+            ZoneId zone = ZoneId.of(timezoneStr);
+            LocalDate horizonStart = request.horizonStart() != null ? request.horizonStart() : LocalDate.now(zone);
+            LocalDate horizonEnd = request.horizonEnd() != null ? request.horizonEnd() : horizonStart.plusDays(90);
+            if (horizonEnd.isBefore(horizonStart)) {
+                throw PlanProposalException.validationFailed("horizonEnd must not be before horizonStart");
+            }
+            if (ChronoUnit.DAYS.between(horizonStart, horizonEnd) > 365) {
+                throw PlanProposalException.validationFailed("Planning horizon window cannot exceed 365 days");
+            }
+
+            int maxTimeSeconds = (request.solverLimitSeconds() != null && request.solverLimitSeconds() > 0)
+                    ? Math.min(30, request.solverLimitSeconds())
+                    : 30;
+
+            ResourceCapacitySnapshot capacitySnapshot = capacitySnapshotReader.read(projectId, horizonStart, horizonEnd);
+            Map<String, Object> originalPayload = proposal.getProposalPayload() != null
+                    ? new LinkedHashMap<>(proposal.getProposalPayload())
+                    : new LinkedHashMap<>();
+            List<Object> assumptions = proposal.getAssumptions() != null
+                    ? new ArrayList<>(proposal.getAssumptions())
+                    : List.of();
+
+            SolverInputSnapshot inputSnapshot = buildSolverInputSnapshot(
+                    projectId,
+                    workspaceId,
+                    actualProjectVersion,
+                    timezoneStr,
+                    horizonStart,
+                    horizonEnd,
+                    maxTimeSeconds,
+                    originalPayload,
+                    capacitySnapshot
+            );
+
+            return new SolvePhaseAResult(inputSnapshot, originalPayload, assumptions);
+        });
+
+        // Phase B: Execute CP-SAT solver outside any DB transaction, guarded by concurrency permits
+        SolverResult solverResult;
+        if (concurrencyGuard != null) {
+            try (SolverConcurrencyGuard.Permit ignored = concurrencyGuard.acquire(projectId)) {
+                solverResult = schedulingSolver.solve(phaseA.inputSnapshot());
+            }
+        } else {
+            solverResult = schedulingSolver.solve(phaseA.inputSnapshot());
+        }
+
+        // Prepare updated payload and diagnostics JSON outside the write transaction
+        Map<String, Object> updatedPayload = applySolutionToPayload(phaseA.originalPayload(), solverResult);
+
         Map<String, Object> solverDetails = new LinkedHashMap<>();
         solverDetails.put("schemaVersion", 1);
         solverDetails.put("rawNativeStatus", solverResult.diagnostics().rawNativeStatus());
@@ -219,54 +422,110 @@ public class PlanProposalService {
 
         PlanProposal.SolverStatus targetSolverStatus = PlanProposal.SolverStatus.valueOf(solverResult.status().name());
 
-        // MANDATORY TWO-PHASE UPDATE:
-        // Phase 1: Update proposal_payload, solver_details, assumptions (trigger resets solver_status to NOT_RUN)
         String payloadJson;
         String detailsJson;
         String assumptionsJson;
         try {
             payloadJson = objectMapper.writeValueAsString(updatedPayload);
             detailsJson = objectMapper.writeValueAsString(solverDetails);
-            assumptionsJson = objectMapper.writeValueAsString(proposal.getAssumptions() != null ? proposal.getAssumptions() : List.of());
+            assumptionsJson = objectMapper.writeValueAsString(phaseA.assumptions());
         } catch (JsonProcessingException ex) {
             throw PlanProposalException.invalidPayload("Failed to serialize proposal payload: " + ex.getMessage());
         }
 
-        jdbcTemplate.update("""
-                UPDATE plan_proposals
-                SET proposal_payload = ?::jsonb,
-                    solver_details = ?::jsonb,
-                    assumptions = ?::jsonb,
-                    updated_at = clock_timestamp()
-                WHERE id = ? AND project_id = ?
-                """,
-                payloadJson,
-                detailsJson,
-                assumptionsJson,
-                proposalId,
-                projectId
-        );
+        // Phase C: Short write transaction to re-verify optimistic locks and persist two-phase update
+        return executeInWriteTx(() -> {
+            setActorId(actorUserId);
 
-        // Phase 2: Update solver_status = targetSolverStatus (trigger does NOT reset on solver_status alone)
-        jdbcTemplate.update("""
-                UPDATE plan_proposals
-                SET solver_status = ?,
-                    updated_at = clock_timestamp()
-                WHERE id = ? AND project_id = ?
-                """,
-                targetSolverStatus.name(),
-                proposalId,
-                projectId
-        );
+            Long currentProjectVersion = getProjectVersion(projectId);
+            if (!Objects.equals(currentProjectVersion, request.expectedProjectVersion())) {
+                throw PlanProposalException.planStale("Project version changed concurrently. Expected: " + request.expectedProjectVersion() + ", actual: " + currentProjectVersion);
+            }
 
-        // Clear persistence context to load fresh state
-        entityManager.clear();
+            PlanProposal currentProposal = proposalRepository.findByIdAndProjectId(proposalId, projectId)
+                    .orElseThrow(() -> PlanProposalException.notFound("Plan proposal not found: " + proposalId));
+            if (currentProposal.getStatus() == PlanProposal.Status.APPLIED) {
+                throw PlanProposalException.proposalAlreadyApplied("Proposal is already applied");
+            }
+            if (!Objects.equals(currentProposal.getVersion(), request.expectedProposalVersion())) {
+                throw PlanProposalException.versionConflict("Proposal version changed concurrently. Expected: " + request.expectedProposalVersion() + ", actual: " + currentProposal.getVersion());
+            }
 
-        PlanProposal fresh = proposalRepository.findByIdAndProjectId(proposalId, projectId)
-                .orElseThrow(() -> PlanProposalException.notFound("Plan proposal not found after solve: " + proposalId));
+            // MANDATORY TWO-PHASE UPDATE:
+            // Phase 1: Update proposal_payload, solver_details, assumptions (trigger resets solver_status to NOT_RUN)
+            jdbcTemplate.update("""
+                    UPDATE plan_proposals
+                    SET proposal_payload = ?::jsonb,
+                        solver_details = ?::jsonb,
+                        assumptions = ?::jsonb,
+                        updated_at = clock_timestamp()
+                    WHERE id = ? AND project_id = ?
+                    """,
+                    payloadJson,
+                    detailsJson,
+                    assumptionsJson,
+                    proposalId,
+                    projectId
+            );
 
-        return PlanProposalResponse.from(fresh);
+            // Phase 2: Update solver_status = targetSolverStatus (trigger does NOT reset on solver_status alone)
+            jdbcTemplate.update("""
+                    UPDATE plan_proposals
+                    SET solver_status = ?,
+                        updated_at = clock_timestamp()
+                    WHERE id = ? AND project_id = ?
+                    """,
+                    targetSolverStatus.name(),
+                    proposalId,
+                    projectId
+            );
+
+            entityManager.clear();
+
+            PlanProposal fresh = proposalRepository.findByIdAndProjectId(proposalId, projectId)
+                    .orElseThrow(() -> PlanProposalException.notFound("Plan proposal not found after solve: " + proposalId));
+
+            if (cacheEvictor != null) {
+                cacheEvictor.evictProjectCaches(projectId);
+            }
+
+            return PlanProposalResponse.from(fresh);
+        });
     }
+
+    private void validateSolveRequest(SolveProposalRequest request) {
+        if (request == null) {
+            throw PlanProposalException.validationFailed("Request must not be null");
+        }
+        if (request.horizonStart() != null && request.horizonEnd() != null) {
+            if (request.horizonEnd().isBefore(request.horizonStart())) {
+                throw PlanProposalException.validationFailed("horizonEnd must not be before horizonStart");
+            }
+            if (ChronoUnit.DAYS.between(request.horizonStart(), request.horizonEnd()) > 365) {
+                throw PlanProposalException.validationFailed("Planning horizon window cannot exceed 365 days");
+            }
+        }
+    }
+
+    private <T> T executeInReadTx(Supplier<T> action) {
+        if (readTxTemplate != null) {
+            return readTxTemplate.execute(status -> action.get());
+        }
+        return action.get();
+    }
+
+    private <T> T executeInWriteTx(Supplier<T> action) {
+        if (writeTxTemplate != null) {
+            return writeTxTemplate.execute(status -> action.get());
+        }
+        return action.get();
+    }
+
+    private record SolvePhaseAResult(
+            SolverInputSnapshot inputSnapshot,
+            Map<String, Object> originalPayload,
+            List<Object> assumptions
+    ) {}
 
     /**
      * Retrieves a proposal by ID and project ID.
@@ -718,6 +977,34 @@ public class PlanProposalService {
             requirementId = proposal.getChangeRequestId();
         }
 
+        Set<UUID> existingTargetIds = new HashSet<>();
+        for (Object itemObj : items) {
+            if (itemObj instanceof Map<?, ?> itemMap && itemMap.get("targetId") != null) {
+                String targetIdStr = itemMap.get("targetId").toString();
+                if (!targetIdStr.isBlank()) {
+                    existingTargetIds.add(UUID.fromString(targetIdStr));
+                }
+            }
+        }
+        Map<UUID, String> existingItemStatuses = new HashMap<>();
+        if (!existingTargetIds.isEmpty()) {
+            UUID[] idArray = existingTargetIds.toArray(new UUID[0]);
+            jdbcTemplate.query(
+                    con -> {
+                        var ps = con.prepareStatement("SELECT id, status FROM work_items WHERE project_id = ? AND id = ANY(?)");
+                        ps.setObject(1, projectId);
+                        ps.setArray(2, con.createArrayOf("uuid", idArray));
+                        return ps;
+                    },
+                    rs -> {
+                        existingItemStatuses.put(rs.getObject("id", UUID.class), rs.getString("status"));
+                    }
+            );
+        }
+
+        List<Object[]> workItemUpdates = new ArrayList<>();
+        List<Object[]> workItemInserts = new ArrayList<>();
+
         for (Object itemObj : items) {
             if (!(itemObj instanceof Map<?, ?> itemMap)) continue;
             String tempKey = itemMap.get("tempKey") != null ? itemMap.get("tempKey").toString() : null;
@@ -728,20 +1015,23 @@ public class PlanProposalService {
                 workItemId = UUID.fromString(targetIdStr);
                 if (tempKey != null) tempKeyToWorkItemId.put(tempKey, workItemId);
 
-                String currentStatus = jdbcTemplate.queryForObject("SELECT status FROM work_items WHERE id = ?", String.class, workItemId);
+                String currentStatus = existingItemStatuses.get(workItemId);
+                if (currentStatus == null) {
+                    currentStatus = jdbcTemplate.queryForObject("SELECT status FROM work_items WHERE id = ?", String.class, workItemId);
+                }
                 if (!"DONE".equals(currentStatus)) {
                     UUID assigneeId = itemMap.get("developerId") != null ? UUID.fromString(itemMap.get("developerId").toString()) : null;
                     Instant finishAt = itemMap.get("finishAt") != null ? Instant.parse(itemMap.get("finishAt").toString()) : null;
                     Integer remainingMinutes = itemMap.get("remainingMinutes") instanceof Number n ? n.intValue() : null;
 
-                    if (assigneeId != null) {
-                        jdbcTemplate.update("UPDATE work_items SET assignee_id = ?, updated_at = now() WHERE id = ?", assigneeId, workItemId);
-                    }
-                    if (finishAt != null) {
-                        jdbcTemplate.update("UPDATE work_items SET due_at = ?, updated_at = now() WHERE id = ?", Timestamp.from(finishAt), workItemId);
-                    }
-                    if (remainingMinutes != null) {
-                        jdbcTemplate.update("UPDATE work_items SET remaining_minutes = ?, updated_at = now() WHERE id = ?", remainingMinutes, workItemId);
+                    if (assigneeId != null || finishAt != null || remainingMinutes != null) {
+                        workItemUpdates.add(new Object[]{
+                                assigneeId,
+                                finishAt != null ? Timestamp.from(finishAt) : null,
+                                remainingMinutes,
+                                workItemId,
+                                projectId
+                        });
                     }
                     updatedCount++;
                 }
@@ -758,45 +1048,74 @@ public class PlanProposalService {
                 UUID assigneeId = itemMap.get("developerId") != null ? UUID.fromString(itemMap.get("developerId").toString()) : null;
                 Instant finishAt = itemMap.get("finishAt") != null ? Instant.parse(itemMap.get("finishAt").toString()) : null;
 
-                jdbcTemplate.update("""
-                        INSERT INTO work_items (
-                            id, project_id, requirement_id, type, work_kind, title, description,
-                            status, estimate_minutes, remaining_minutes, assignee_id, due_at,
-                            created_at, updated_at, version
-                        ) VALUES (
-                            ?, ?, ?, ?, ?, ?, ?,
-                            'TO_DO', ?, ?, ?, ?,
-                            now(), now(), 0
-                        )
-                        """,
+                workItemInserts.add(new Object[]{
                         workItemId, projectId, requirementId, type, workKind, title, description,
                         estimateMinutes, remainingMinutes, assigneeId, finishAt != null ? Timestamp.from(finishAt) : null
-                );
+                });
                 createdCount++;
             }
         }
 
-        for (Object depObj : dependencies) {
-            if (!(depObj instanceof Map<?, ?> depMap)) continue;
-            String predKey = depMap.get("predecessorKey") != null ? depMap.get("predecessorKey").toString() : null;
-            String succKey = depMap.get("successorKey") != null ? depMap.get("successorKey").toString() : null;
-            int lagMinutes = depMap.get("lagMinutes") instanceof Number n ? n.intValue() : 0;
+        if (!workItemUpdates.isEmpty()) {
+            jdbcTemplate.batchUpdate("""
+                    UPDATE work_items
+                    SET assignee_id = COALESCE(?, assignee_id),
+                        due_at = COALESCE(?, due_at),
+                        remaining_minutes = COALESCE(?, remaining_minutes),
+                        updated_at = now()
+                    WHERE id = ? AND project_id = ?
+                    """,
+                    workItemUpdates
+            );
+        }
+        if (!workItemInserts.isEmpty()) {
+            jdbcTemplate.batchUpdate("""
+                    INSERT INTO work_items (
+                        id, project_id, requirement_id, type, work_kind, title, description,
+                        status, estimate_minutes, remaining_minutes, assignee_id, due_at,
+                        created_at, updated_at, version
+                    ) VALUES (
+                        ?, ?, ?, ?, ?, ?, ?,
+                        'TO_DO', ?, ?, ?, ?,
+                        now(), now(), 0
+                    )
+                    """,
+                    workItemInserts
+            );
+        }
 
-            UUID predId = tempKeyToWorkItemId.get(predKey);
-            UUID succId = tempKeyToWorkItemId.get(succKey);
-            if (predId != null && succId != null) {
-                Integer exists = jdbcTemplate.queryForObject(
-                        "SELECT count(*) FROM work_item_dependencies WHERE predecessor_id = ? AND successor_id = ?",
-                        Integer.class, predId, succId
-                );
-                if (exists == null || exists == 0) {
-                    jdbcTemplate.update("""
-                            INSERT INTO work_item_dependencies (id, project_id, predecessor_id, successor_id, link_type, lag_minutes, created_at)
-                            VALUES (gen_random_uuid(), ?, ?, ?, 'FINISH_TO_START', ?, now())
-                            """,
-                            projectId, predId, succId, lagMinutes
-                    );
+        if (!dependencies.isEmpty()) {
+            Set<String> existingEdges = new HashSet<>();
+            jdbcTemplate.query(
+                    "SELECT predecessor_id, successor_id FROM work_item_dependencies WHERE project_id = ?",
+                    rs -> {
+                        existingEdges.add(rs.getString("predecessor_id") + ":" + rs.getString("successor_id"));
+                    },
+                    projectId
+            );
+            List<Object[]> depInserts = new ArrayList<>();
+            for (Object depObj : dependencies) {
+                if (!(depObj instanceof Map<?, ?> depMap)) continue;
+                String predKey = depMap.get("predecessorKey") != null ? depMap.get("predecessorKey").toString() : null;
+                String succKey = depMap.get("successorKey") != null ? depMap.get("successorKey").toString() : null;
+                int lagMinutes = depMap.get("lagMinutes") instanceof Number n ? n.intValue() : 0;
+
+                UUID predId = tempKeyToWorkItemId.get(predKey);
+                UUID succId = tempKeyToWorkItemId.get(succKey);
+                if (predId != null && succId != null) {
+                    String edgeKey = predId + ":" + succId;
+                    if (existingEdges.add(edgeKey)) {
+                        depInserts.add(new Object[]{projectId, predId, succId, lagMinutes});
+                    }
                 }
+            }
+            if (!depInserts.isEmpty()) {
+                jdbcTemplate.batchUpdate("""
+                        INSERT INTO work_item_dependencies (id, project_id, predecessor_id, successor_id, link_type, lag_minutes, created_at)
+                        VALUES (gen_random_uuid(), ?, ?, ?, 'FINISH_TO_START', ?, now())
+                        """,
+                        depInserts
+                );
             }
         }
 
@@ -844,8 +1163,9 @@ public class PlanProposalService {
                 Timestamp.from(approvedAt), plannedFinish, forecastFinish, milestoneDelaysJson, baselineSnapshotJson
         );
 
-        // Step 3: Insert schedule_entries
+        // Step 3: Batch insert schedule_entries
         Set<UUID> handledWorkItemIds = new HashSet<>();
+        List<Object[]> scheduleEntryInserts = new ArrayList<>();
         for (Object itemObj : items) {
             if (!(itemObj instanceof Map<?, ?> itemMap)) continue;
             String tempKey = itemMap.get("tempKey") != null ? itemMap.get("tempKey").toString() : null;
@@ -855,19 +1175,11 @@ public class PlanProposalService {
 
             OldScheduleEntry oldEntry = activeOldEntries.get(workItemId);
             if (oldEntry != null && (oldEntry.frozen() || "DONE".equals(oldEntry.taskStatus()))) {
-                jdbcTemplate.update("""
-                        INSERT INTO schedule_entries (
-                            id, project_id, schedule_version_id, work_item_id, sprint_id,
-                            assignee_id, start_at, finish_at, remaining_minutes_snapshot, frozen, created_at
-                        ) VALUES (
-                            gen_random_uuid(), ?, ?, ?, ?,
-                            ?, ?, ?, ?, ?, now()
-                        )
-                        """,
+                scheduleEntryInserts.add(new Object[]{
                         projectId, newScheduleVersionId, workItemId, oldEntry.sprintId(),
                         oldEntry.assigneeId(), Timestamp.from(oldEntry.startAt()), Timestamp.from(oldEntry.finishAt()),
                         oldEntry.remainingMinutesSnapshot(), oldEntry.frozen()
-                );
+                });
             } else {
                 UUID assigneeId = itemMap.get("developerId") != null ? UUID.fromString(itemMap.get("developerId").toString()) : null;
                 UUID sprintId = itemMap.get("sprintId") != null ? UUID.fromString(itemMap.get("sprintId").toString()) : null;
@@ -877,38 +1189,36 @@ public class PlanProposalService {
                         : (itemMap.get("estimateMinutes") instanceof Number em ? em.intValue() : 0);
                 boolean frozen = Boolean.TRUE.equals(itemMap.get("frozen"));
 
-                jdbcTemplate.update("""
-                        INSERT INTO schedule_entries (
-                            id, project_id, schedule_version_id, work_item_id, sprint_id,
-                            assignee_id, start_at, finish_at, remaining_minutes_snapshot, frozen, created_at
-                        ) VALUES (
-                            gen_random_uuid(), ?, ?, ?, ?,
-                            ?, ?, ?, ?, ?, now()
-                        )
-                        """,
+                scheduleEntryInserts.add(new Object[]{
                         projectId, newScheduleVersionId, workItemId, sprintId,
                         assigneeId, Timestamp.from(startAt), Timestamp.from(finishAt),
                         remMinutes, frozen
-                );
+                });
             }
         }
 
         for (OldScheduleEntry oldEntry : activeOldEntries.values()) {
             if (!handledWorkItemIds.contains(oldEntry.workItemId()) && (oldEntry.frozen() || "DONE".equals(oldEntry.taskStatus()))) {
-                jdbcTemplate.update("""
-                        INSERT INTO schedule_entries (
-                            id, project_id, schedule_version_id, work_item_id, sprint_id,
-                            assignee_id, start_at, finish_at, remaining_minutes_snapshot, frozen, created_at
-                        ) VALUES (
-                            gen_random_uuid(), ?, ?, ?, ?,
-                            ?, ?, ?, ?, ?, now()
-                        )
-                        """,
+                scheduleEntryInserts.add(new Object[]{
                         projectId, newScheduleVersionId, oldEntry.workItemId(), oldEntry.sprintId(),
                         oldEntry.assigneeId(), Timestamp.from(oldEntry.startAt()), Timestamp.from(oldEntry.finishAt()),
                         oldEntry.remainingMinutesSnapshot(), oldEntry.frozen()
-                );
+                });
             }
+        }
+
+        if (!scheduleEntryInserts.isEmpty()) {
+            jdbcTemplate.batchUpdate("""
+                    INSERT INTO schedule_entries (
+                        id, project_id, schedule_version_id, work_item_id, sprint_id,
+                        assignee_id, start_at, finish_at, remaining_minutes_snapshot, frozen, created_at
+                    ) VALUES (
+                        gen_random_uuid(), ?, ?, ?, ?,
+                        ?, ?, ?, ?, ?, now()
+                    )
+                    """,
+                    scheduleEntryInserts
+            );
         }
 
         // Step 4: Update projects active_schedule_version_id and committed_deadline
@@ -939,6 +1249,10 @@ public class PlanProposalService {
         }
 
         entityManager.clear();
+
+        if (cacheEvictor != null) {
+            cacheEvictor.evictProjectCaches(projectId);
+        }
 
         return new ApplyPlanResponse(
                 proposalId,
@@ -1142,10 +1456,46 @@ public class PlanProposalService {
     }
 
     private void setActorId(SessionService.Principal principal) {
-        if (principal != null && principal.userId() != null) {
+        if (principal != null) {
+            setActorId(principal.userId());
+        }
+    }
+
+    private void setActorId(UUID actorUserId) {
+        if (actorUserId != null) {
             try {
-                jdbcTemplate.queryForObject("SELECT set_config('devsphere.actor_id', ?, true)", String.class, principal.userId().toString());
+                jdbcTemplate.queryForObject("SELECT set_config('devsphere.actor_id', ?, true)", String.class, actorUserId.toString());
             } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private void validateScopedProposalReferences(UUID projectId, CreatePlanProposalRequest request) {
+        if (request.baseScheduleVersionId() != null) {
+            Integer count = jdbcTemplate.queryForObject(
+                    "SELECT count(*) FROM schedule_versions WHERE id = ? AND project_id = ?",
+                    Integer.class, request.baseScheduleVersionId(), projectId
+            );
+            if (count == null || count == 0) {
+                throw PlanProposalException.notFound("Schedule version not found in project: " + request.baseScheduleVersionId());
+            }
+        }
+        if (request.requirementVersionId() != null) {
+            Integer count = jdbcTemplate.queryForObject(
+                    "SELECT count(*) FROM requirement_versions WHERE id = ? AND project_id = ?",
+                    Integer.class, request.requirementVersionId(), projectId
+            );
+            if (count == null || count == 0) {
+                throw PlanProposalException.notFound("Requirement version not found in project: " + request.requirementVersionId());
+            }
+        }
+        if (request.changeRequestId() != null) {
+            Integer count = jdbcTemplate.queryForObject(
+                    "SELECT count(*) FROM requirements WHERE id = ? AND project_id = ?",
+                    Integer.class, request.changeRequestId(), projectId
+            );
+            if (count == null || count == 0) {
+                throw PlanProposalException.notFound("Change request not found in project: " + request.changeRequestId());
             }
         }
     }

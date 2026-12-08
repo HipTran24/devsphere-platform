@@ -261,6 +261,41 @@ class InfraConfigTests(unittest.TestCase):
         self.assertIn("ignored_paths:", gg_content)
         self.assertIn('"src/test/**"', gg_content)
 
+    def test_env_example_documents_m9_variables_without_secrets(self):
+        """Verify .env.example documents Week 9 Redis/solver/security vars with zero secret literals."""
+        env_example = REPO_ROOT / ".env.example"
+        self.assertTrue(env_example.exists(), ".env.example not found")
+        content = env_example.read_text(encoding="utf-8")
+
+        for expected_var in (
+            "REDIS_ENABLED",
+            "REDIS_HOST",
+            "REDIS_PORT",
+            "REDIS_USERNAME",
+            "REDIS_TLS_ENABLED",
+            "SOLVER_MAX_CONCURRENT_GLOBAL",
+            "SOLVER_MAX_CONCURRENT_PER_PROJECT",
+            "SOLVER_ACQUIRE_TIMEOUT_MS",
+            "SECURITY_RATE_LIMIT_ENABLED",
+            "AUTH_RATE_LIMIT_PER_IP_5M",
+            "WEBHOOK_RATE_LIMIT_PER_IP_5M",
+        ):
+            with self.subTest(var=expected_var):
+                self.assertIn(expected_var, content)
+
+        forbidden_secret_patterns = [
+            re.compile(r"sk-[A-Za-z0-9_-]{12,}"),
+            re.compile(r"-----BEGIN (RSA|OPENSSH|EC|DSA|PRIVATE) KEY-----"),
+            re.compile(r"AKIA[0-9A-Z]{16}"),
+            re.compile(r"Password123!"),
+            re.compile(r"DevSphere\S*2026!"),
+        ]
+        for pat in forbidden_secret_patterns:
+            self.assertIsNone(
+                pat.search(content),
+                f".env.example contains forbidden secret-like pattern: {pat.pattern}",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

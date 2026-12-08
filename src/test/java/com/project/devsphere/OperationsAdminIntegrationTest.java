@@ -163,11 +163,14 @@ class OperationsAdminIntegrationTest {
 
         @Test
         void nonAdminsAreForbiddenEverywhere() throws Exception {
-            for (String path : new String[]{"/health", "/jobs", "/outbox/stats", "/quartz/triggers"}) {
+            for (String path : new String[]{"/health", "/jobs", "/outbox/stats", "/quartz/triggers", "/cache/stats"}) {
                 mvc.perform(get(OPS + path).header(HttpHeaders.AUTHORIZATION, bearer(userToken)))
                         .andExpect(status().isForbidden())
                         .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"));
             }
+            mvc.perform(post(OPS + "/cache/evict").header(HttpHeaders.AUTHORIZATION, bearer(userToken)))
+                    .andExpect(status().isForbidden())
+                    .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"));
             mvc.perform(post(OPS + "/quartz/triggers/nightlyBackupCheck/trigger").header(HttpHeaders.AUTHORIZATION, bearer(userToken)))
                     .andExpect(status().isForbidden());
             mvc.perform(get("/api/v1/admin/audit-logs/summary").header(HttpHeaders.AUTHORIZATION, bearer(userToken)))
@@ -189,6 +192,25 @@ class OperationsAdminIntegrationTest {
     @Nested
     @DisplayName("Queue inspection")
     class QueueInspection {
+
+        @Test
+        void cacheStatsAndEvictAreAuditedAndNoStore() throws Exception {
+            mvc.perform(get(OPS + "/cache/stats").header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                    .andExpect(status().isOk())
+                    .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                    .andExpect(jsonPath("$.redisEnabled").value(false))
+                    .andExpect(jsonPath("$.redisCircuitState").value("DISABLED"))
+                    .andExpect(jsonPath("$.caches.length()").value(3));
+
+            mvc.perform(post(OPS + "/cache/evict").header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                    .andExpect(status().isOk())
+                    .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                    .andExpect(jsonPath("$.scope").value("ALL"));
+
+            assertThat(jdbc.queryForObject(
+                    "select count(*) from audit_logs where action='OPERATIONS_CACHE_EVICTED' and actor_id=?",
+                    Integer.class, adminId)).isEqualTo(1);
+        }
 
         @Test
         void healthReportsDatabaseSchedulerAndQueueState() throws Exception {
@@ -319,7 +341,7 @@ class OperationsAdminIntegrationTest {
                     .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
             mvc.perform(post(OPS + "/jobs/dispatch").param("maxJobs", "201").header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
                     .andExpect(status().isBadRequest());
-            mvc.perform(post(OPS + "/jobs/dispatch").param("jobKind", "SCHEDULE_SOLVE").header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+            mvc.perform(post(OPS + "/jobs/dispatch").param("jobKind", "AUTH_RESET_PASSWORD").header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
                     .andExpect(status().isBadRequest());
         }
 

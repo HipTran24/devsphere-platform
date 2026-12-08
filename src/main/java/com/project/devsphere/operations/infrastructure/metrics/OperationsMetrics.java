@@ -14,6 +14,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -36,6 +37,10 @@ public class OperationsMetrics {
     public static final String JOBS_RUNNING = "devsphere.jobs.running";
     public static final String JOBS_FAILED = "devsphere.jobs.failed";
     public static final String BACKUP_LAST_SUCCESS = "devsphere.backup.last.success.timestamp";
+    public static final String CACHE_REQUESTS = "devsphere.cache.requests";
+    public static final String CACHE_EVICTIONS = "devsphere.cache.evictions";
+    public static final String SOLVER_ACTIVE_RUNS = "devsphere.solver.active.runs";
+    public static final String SOLVER_REJECTED = "devsphere.solver.rejected";
 
     public static final String PROMETHEUS_QUARTZ_JOB_EXECUTIONS = "devsphere_quartz_job_executions_total";
     public static final String PROMETHEUS_OUTBOX_DISPATCHED = "devsphere_outbox_dispatched_total";
@@ -47,6 +52,10 @@ public class OperationsMetrics {
     public static final String PROMETHEUS_JOBS_RUNNING = "devsphere_jobs_running";
     public static final String PROMETHEUS_JOBS_FAILED = "devsphere_jobs_failed";
     public static final String PROMETHEUS_BACKUP_LAST_SUCCESS = "devsphere_backup_last_success_timestamp_seconds";
+    public static final String PROMETHEUS_CACHE_REQUESTS = "devsphere_cache_requests_total";
+    public static final String PROMETHEUS_CACHE_EVICTIONS = "devsphere_cache_evictions_total";
+    public static final String PROMETHEUS_SOLVER_ACTIVE_RUNS = "devsphere_solver_active_runs";
+    public static final String PROMETHEUS_SOLVER_REJECTED = "devsphere_solver_rejected_total";
 
     static final Duration QUEUE_SNAPSHOT_TTL = Duration.ofSeconds(15);
 
@@ -55,6 +64,7 @@ public class OperationsMetrics {
     private final Clock clock;
     private final AtomicReference<QueueSnapshot> queueSnapshot = new AtomicReference<>(QueueSnapshot.EMPTY);
     private final AtomicLong backupLastSuccessEpochSeconds = new AtomicLong();
+    private final AtomicInteger activeSolverRuns = new AtomicInteger();
 
     @Autowired
     public OperationsMetrics(MeterRegistry registry, ObjectProvider<JobQueue> jobQueue) {
@@ -74,6 +84,9 @@ public class OperationsMetrics {
         Gauge.builder(BACKUP_LAST_SUCCESS, backupLastSuccessEpochSeconds, AtomicLong::doubleValue)
                 .description("Unix time of the last successful backup check")
                 .baseUnit("seconds")
+                .register(registry);
+        Gauge.builder(SOLVER_ACTIVE_RUNS, activeSolverRuns, AtomicInteger::doubleValue)
+                .description("Number of active CP-SAT solver runs currently holding concurrency permits")
                 .register(registry);
     }
 
@@ -127,8 +140,71 @@ public class OperationsMetrics {
                 .record(Math.max(durationNanos, 0), TimeUnit.NANOSECONDS);
     }
 
+    public void incrementActiveSolverRuns() {
+        activeSolverRuns.incrementAndGet();
+    }
+
+    public void decrementActiveSolverRuns() {
+        activeSolverRuns.updateAndGet(cur -> Math.max(0, cur - 1));
+    }
+
+    /** Records a solver concurrency rejection using strictly bounded reason tags. */
+    public void recordSolverRejected(String reason) {
+        Counter.builder(SOLVER_REJECTED)
+                .description("Scheduling solver requests rejected due to concurrency guardrails")
+                .tag("reason", boundedSolverRejectReason(reason))
+                .register(registry)
+                .increment();
+    }
+
+    private static String boundedSolverRejectReason(String reason) {
+        if ("project_busy".equals(reason) || "global_busy".equals(reason)) {
+            return reason;
+        }
+        return "unknown";
+    }
+
     public void recordBackupSuccess(Instant checkedAt) {
         backupLastSuccessEpochSeconds.set((checkedAt == null ? clock.instant() : checkedAt).getEpochSecond());
+    }
+
+    /** Records a cache lookup outcome using strictly bounded tag values. */
+    public void recordCacheRequest(String cacheName, String outcome) {
+        Counter.builder(CACHE_REQUESTS)
+                .description("Tiered cache lookup requests")
+                .tag("cache", boundedCacheTag(cacheName))
+                .tag("outcome", boundedOutcomeTag(outcome))
+                .register(registry)
+                .increment();
+    }
+
+    /** Records a cache eviction using strictly bounded tag values. */
+    public void recordCacheEviction(String cacheName) {
+        Counter.builder(CACHE_EVICTIONS)
+                .description("Tiered cache evictions")
+                .tag("cache", boundedCacheTag(cacheName))
+                .register(registry)
+                .increment();
+    }
+
+    private static String boundedCacheTag(String cacheName) {
+        if (cacheName == null) {
+            return "unknown";
+        }
+        return switch (cacheName.strip()) {
+            case "control-tower-cpm", "project-summary", "workspace-ai-config" -> cacheName.strip();
+            default -> "unknown";
+        };
+    }
+
+    private static String boundedOutcomeTag(String outcome) {
+        if (outcome == null) {
+            return "unknown";
+        }
+        return switch (outcome.strip()) {
+            case "hit", "miss", "fallback_hit", "error" -> outcome.strip();
+            default -> "unknown";
+        };
     }
 
     /** Pushes a fresh queue snapshot (e.g. after a dispatch run) so gauges do not wait for the TTL. */

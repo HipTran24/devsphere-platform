@@ -7,6 +7,7 @@ import com.project.devsphere.ai.domain.AiJob;
 import com.project.devsphere.ai.infrastructure.persistence.AiJobRepository;
 import com.project.devsphere.identity.application.AccessPolicy;
 import com.project.devsphere.identity.application.SessionService;
+import com.project.devsphere.identity.domain.ProjectRole;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
@@ -38,7 +39,8 @@ public class AiJobService {
             UUID projectId,
             CreateAiJobRequest request) {
 
-        accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+        accessPolicy.requireAnyProjectRole(
+                principal, workspaceId, projectId, Set.of(ProjectRole.PM, ProjectRole.DEVELOPER));
 
         if (request == null || request.jobType() == null || request.jobType().isBlank()) {
             throw AiException.invalidInput("jobType must not be blank");
@@ -101,7 +103,8 @@ public class AiJobService {
             UUID jobId,
             CompleteAiJobRequest request) {
 
-        accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+        accessPolicy.requireAnyProjectRole(
+                principal, workspaceId, projectId, Set.of(ProjectRole.PM, ProjectRole.DEVELOPER));
 
         AiJob job = aiJobRepository.findByIdAndProjectId(jobId, projectId)
                 .orElseThrow(() -> AiException.notFound("AI Job not found: " + jobId));
@@ -130,7 +133,8 @@ public class AiJobService {
             UUID projectId,
             UUID jobId) {
 
-        accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+        accessPolicy.requireAnyProjectRole(
+                principal, workspaceId, projectId, Set.of(ProjectRole.PM, ProjectRole.DEVELOPER, ProjectRole.VIEWER));
 
         AiJob job = aiJobRepository.findByIdAndProjectId(jobId, projectId)
                 .orElseThrow(() -> AiException.notFound("AI Job not found: " + jobId));
@@ -144,7 +148,8 @@ public class AiJobService {
             UUID workspaceId,
             UUID projectId) {
 
-        accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+        accessPolicy.requireAnyProjectRole(
+                principal, workspaceId, projectId, Set.of(ProjectRole.PM, ProjectRole.DEVELOPER, ProjectRole.VIEWER));
 
         return aiJobRepository.findAllByProjectId(projectId, PageRequest.of(0, 100, Sort.by(Sort.Direction.DESC, "createdAt")))
                 .stream()

@@ -52,6 +52,55 @@ paths:
           $ref: '#/components/responses/ForbiddenProblem'
         '409':
           $ref: '#/components/responses/ConflictProblem'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsProblem'
+
+  /workspaces/{workspaceId}/projects/{projectId}/plan-proposals/{proposalId}/solve-async:
+    post:
+      summary: Enqueue asynchronous proposal solve job
+      description: >-
+        Validates PM role and optimistic versions, then enqueues a SCHEDULE_SOLVE background job
+        executed outside database transactions by ScheduleSolveJobHandler.
+      parameters:
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: proposalId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SolveProposalRequest'
+      responses:
+        '202':
+          description: Asynchronous solve job enqueued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AsyncSolveResponse'
+        '400':
+          $ref: '#/components/responses/BadRequestProblem'
+        '403':
+          $ref: '#/components/responses/ForbiddenProblem'
+        '404':
+          $ref: '#/components/responses/NotFoundProblem'
+        '409':
+          $ref: '#/components/responses/ConflictProblem'
         '422':
           $ref: '#/components/responses/UnprocessableProblem'
 
@@ -154,6 +203,55 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/PlanProposalResponse'
+        '400':
+          $ref: '#/components/responses/BadRequestProblem'
+        '403':
+          $ref: '#/components/responses/ForbiddenProblem'
+        '404':
+          $ref: '#/components/responses/NotFoundProblem'
+        '409':
+          $ref: '#/components/responses/ConflictProblem'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsProblem'
+
+  /workspaces/{workspaceId}/projects/{projectId}/plan-proposals/{proposalId}/solve-async:
+    post:
+      summary: Enqueue asynchronous proposal solve job
+      description: >-
+        Validates PM role and optimistic versions, then enqueues a SCHEDULE_SOLVE background job
+        executed outside database transactions by ScheduleSolveJobHandler.
+      parameters:
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: proposalId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SolveProposalRequest'
+      responses:
+        '202':
+          description: Asynchronous solve job enqueued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AsyncSolveResponse'
         '400':
           $ref: '#/components/responses/BadRequestProblem'
         '403':
@@ -420,6 +518,20 @@ components:
           format: uri
         code:
           type: string
+        reason:
+          type: string
+
+    AsyncSolveResponse:
+      type: object
+      required:
+        - jobId
+        - status
+      properties:
+        jobId:
+          type: string
+          format: uuid
+        status:
+          type: string
 
   responses:
     BadRequestProblem:
@@ -448,6 +560,12 @@ components:
             $ref: '#/components/schemas/ProblemDetail'
     UnprocessableProblem:
       description: Semantic error in proposal payload structure or dependency cycle
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+    TooManyRequestsProblem:
+      description: Solver concurrency guard limit reached (code RATE_LIMITED)
       content:
         application/problem+json:
           schema:

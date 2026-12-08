@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.project.devsphere.identity.application.AccessPolicy;
 import com.project.devsphere.identity.application.SessionService;
+import com.project.devsphere.identity.domain.ProjectRole;
 import com.project.devsphere.monitoring.api.dto.CodeEvidenceDto;
 import com.project.devsphere.monitoring.api.dto.ProgressEvaluationResponse;
 import com.project.devsphere.workitem.domain.AcceptanceCriterion;
@@ -20,6 +21,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -53,7 +55,8 @@ public class ProgressEvaluationService {
             UUID projectId,
             UUID workItemId) {
 
-        accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+        accessPolicy.requireAnyProjectRole(
+                principal, workspaceId, projectId, Set.of(ProjectRole.PM, ProjectRole.DEVELOPER));
 
         // 1. Fetch work item
         String itemSql = """

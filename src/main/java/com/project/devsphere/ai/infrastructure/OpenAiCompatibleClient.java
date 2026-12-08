@@ -68,6 +68,10 @@ public class OpenAiCompatibleClient {
                 .build();
     }
 
+    public HttpClient.Redirect redirectPolicy() {
+        return httpClient.followRedirects();
+    }
+
     public CompletionResult chatCompletion(CompletionRequest request) {
         if (request == null) {
             throw AiException.invalidInput("CompletionRequest must not be null");

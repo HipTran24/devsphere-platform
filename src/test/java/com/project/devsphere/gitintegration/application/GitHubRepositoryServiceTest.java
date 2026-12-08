@@ -184,7 +184,8 @@ class GitHubRepositoryServiceTest {
 
         List<GitHubRepository> list = service.listRepositories(principal, workspaceId, projectId);
 
-        verify(accessPolicy).requireProjectMember(principal, workspaceId, projectId);
+        verify(accessPolicy).requireAnyProjectRole(
+                principal, workspaceId, projectId, Set.of(ProjectRole.PM, ProjectRole.DEVELOPER, ProjectRole.VIEWER));
         assertThat(list).hasSize(2);
         assertThat(list.get(0).getFullName()).isEqualTo("org/repo-1");
     }

@@ -12,6 +12,7 @@ import com.project.devsphere.ai.infrastructure.OpenAiCompatibleClient.Completion
 import com.project.devsphere.ai.infrastructure.persistence.AiJobRepository;
 import com.project.devsphere.identity.application.AccessPolicy;
 import com.project.devsphere.identity.application.SessionService;
+import com.project.devsphere.identity.domain.ProjectRole;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -25,6 +26,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -188,7 +190,8 @@ public class AiExecutionService {
             UUID workspaceId,
             UUID projectId,
             UUID jobId) {
-        accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+        accessPolicy.requireAnyProjectRole(
+                principal, workspaceId, projectId, Set.of(ProjectRole.PM, ProjectRole.DEVELOPER));
 
         AiJob job = aiJobRepository.findByIdAndProjectId(jobId, projectId)
                 .orElseThrow(() -> AiException.notFound("AI Job not found: " + jobId));

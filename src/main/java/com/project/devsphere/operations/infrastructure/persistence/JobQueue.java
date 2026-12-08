@@ -161,6 +161,17 @@ public class JobQueue {
                 """, id) == 1;
     }
 
+    /** Atomically re-queues a FAILED or dead-lettered dispatchable job scheduled immediately at clock_timestamp(). */
+    @Transactional
+    public boolean requeueFailed(UUID id) {
+        return jdbc.update("""
+                update background_jobs set status='QUEUED',attempts=0,scheduled_at=clock_timestamp(),last_error=null,
+                  started_at=null,finished_at=null,locked_by=null,locked_until=null,updated_at=clock_timestamp()
+                where id=? and status='FAILED'
+                  and job_kind not in ('IDEMPOTENCY', 'AUTH_VERIFY_EMAIL', 'AUTH_RESET_PASSWORD')
+                """, id) == 1;
+    }
+
     /** Aggregated queue counters for operations dashboards. */
     @Transactional(readOnly = true)
     public Stats stats() {

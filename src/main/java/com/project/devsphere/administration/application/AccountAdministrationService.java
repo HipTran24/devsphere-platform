@@ -3,16 +3,26 @@ package com.project.devsphere.administration.application;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.project.devsphere.administration.api.dto.AdminAuditLogResponse;
+import com.project.devsphere.administration.api.dto.AdminOverviewResponse;
 import com.project.devsphere.administration.api.dto.AdminPageResponse;
+import com.project.devsphere.administration.api.dto.AdminSessionRevokeResponse;
+import com.project.devsphere.administration.api.dto.AdminUserDetailResponse;
 import com.project.devsphere.administration.api.dto.AdminUserResponse;
+import com.project.devsphere.administration.api.dto.AdminUserSessionResponse;
 import com.project.devsphere.administration.api.dto.UserStatusUpdateRequest;
 import com.project.devsphere.identity.application.AccessPolicy;
 import com.project.devsphere.identity.application.SessionService;
 import com.project.devsphere.identity.domain.User;
 import com.project.devsphere.operations.api.dto.AuditSummaryResponse;
+import com.project.devsphere.operations.domain.BackgroundJob;
+import com.project.devsphere.operations.infrastructure.persistence.JobQueue;
+import com.project.devsphere.realtime.application.RealtimeSessionRegistry;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.sql.ResultSet;
@@ -54,16 +64,42 @@ public class AccountAdministrationService {
     private final TransactionTemplate transactionTemplate;
     private final ObjectMapper objectMapper;
     private final AccessPolicy accessPolicy;
+    private final ObjectProvider<RealtimeSessionRegistry> realtimeSessionRegistryProvider;
+    private final ObjectProvider<AuditLogService> auditLogServiceProvider;
 
     public AccountAdministrationService(
             JdbcTemplate jdbcTemplate,
             TransactionTemplate transactionTemplate,
             ObjectProvider<ObjectMapper> objectMapperProvider,
             AccessPolicy accessPolicy) {
+        this(jdbcTemplate, transactionTemplate, objectMapperProvider, accessPolicy, null, null);
+    }
+
+    public AccountAdministrationService(
+            JdbcTemplate jdbcTemplate,
+            TransactionTemplate transactionTemplate,
+            ObjectProvider<ObjectMapper> objectMapperProvider,
+            AccessPolicy accessPolicy,
+            ObjectProvider<RealtimeSessionRegistry> realtimeSessionRegistryProvider) {
+        this(jdbcTemplate, transactionTemplate, objectMapperProvider, accessPolicy, realtimeSessionRegistryProvider, null);
+    }
+
+    @Autowired
+    public AccountAdministrationService(
+            JdbcTemplate jdbcTemplate,
+            TransactionTemplate transactionTemplate,
+            ObjectProvider<ObjectMapper> objectMapperProvider,
+            AccessPolicy accessPolicy,
+            ObjectProvider<RealtimeSessionRegistry> realtimeSessionRegistryProvider,
+            ObjectProvider<AuditLogService> auditLogServiceProvider) {
         this.jdbcTemplate = jdbcTemplate;
         this.transactionTemplate = transactionTemplate;
-        this.objectMapper = objectMapperProvider.getIfAvailable(ObjectMapper::new);
+        this.objectMapper = objectMapperProvider != null
+                ? objectMapperProvider.getIfAvailable(ObjectMapper::new)
+                : new ObjectMapper();
         this.accessPolicy = accessPolicy;
+        this.realtimeSessionRegistryProvider = realtimeSessionRegistryProvider;
+        this.auditLogServiceProvider = auditLogServiceProvider;
     }
 
     public AdminPageResponse<AdminUserResponse> getUsers(
@@ -278,6 +314,14 @@ public class AccountAdministrationService {
                 throw AdminException.concurrentChange("Concurrent modification detected during update");
             }
 
+            if (newStatus == User.Status.LOCKED) {
+                jdbcTemplate.update(
+                        "UPDATE auth_sessions SET revoked_at = clock_timestamp() WHERE user_id = ? AND revoked_at IS NULL",
+                        targetUserId
+                );
+                scheduleDisconnectUser(targetUserId);
+            }
+
             // 11. Fetch updated target user
             TargetUserData updated = jdbcTemplate.queryForObject(
                     "SELECT id, email, display_name, status, system_role, email_verified_at, created_at, updated_at, version " +
@@ -308,6 +352,232 @@ public class AccountAdministrationService {
                     updated.version()
             );
         });
+    }
+
+    public AdminUserDetailResponse getUserDetail(UUID userId) {
+        if (userId == null) {
+            throw AdminException.validationFailed("userId is required");
+        }
+        String sql = """
+                SELECT u.id, u.email, u.display_name, u.status, u.system_role,
+                       u.email_verified_at, u.created_at, u.updated_at, u.version,
+                       (SELECT count(*) FROM auth_sessions s
+                        WHERE s.user_id = u.id AND s.revoked_at IS NULL AND s.expires_at > clock_timestamp()) AS active_session_count,
+                       (SELECT count(*) FROM workspace_members wm
+                        WHERE wm.user_id = u.id AND wm.status = 'ACTIVE') AS active_workspace_count,
+                       (SELECT count(*) FROM workspaces w
+                        WHERE w.owner_id = u.id) AS owned_workspace_count,
+                       (SELECT count(*) FROM project_members pm
+                        WHERE pm.user_id = u.id AND pm.status = 'ACTIVE') AS active_project_count
+                FROM users u
+                WHERE u.id = ?
+                """;
+        List<AdminUserDetailResponse> rows = jdbcTemplate.query(
+                sql,
+                (rs, rowNum) -> new AdminUserDetailResponse(
+                        (UUID) rs.getObject("id"),
+                        rs.getString("email"),
+                        rs.getString("display_name"),
+                        User.Status.valueOf(rs.getString("status")),
+                        User.SystemRole.valueOf(rs.getString("system_role")),
+                        getInstant(rs, "email_verified_at"),
+                        getInstant(rs, "created_at"),
+                        getInstant(rs, "updated_at"),
+                        rs.getLong("version"),
+                        rs.getLong("active_session_count"),
+                        rs.getLong("active_workspace_count"),
+                        rs.getLong("owned_workspace_count"),
+                        rs.getLong("active_project_count")
+                ),
+                userId
+        );
+        if (rows.isEmpty()) {
+            throw AdminException.notFound("Target user not found");
+        }
+        return rows.get(0);
+    }
+
+    public List<AdminUserSessionResponse> getUserSessions(UUID userId) {
+        if (userId == null) {
+            throw AdminException.validationFailed("userId is required");
+        }
+        Boolean exists = jdbcTemplate.queryForObject("SELECT EXISTS(SELECT 1 FROM users WHERE id = ?)", Boolean.class, userId);
+        if (!Boolean.TRUE.equals(exists)) {
+            throw AdminException.notFound("Target user not found");
+        }
+        String sql = """
+                SELECT id, session_family_id, issued_at, expires_at, created_at, user_agent, host(ip) AS ip_address
+                FROM auth_sessions
+                WHERE user_id = ?
+                  AND revoked_at IS NULL
+                  AND expires_at > clock_timestamp()
+                ORDER BY issued_at DESC, id ASC
+                LIMIT 100
+                """;
+        return jdbcTemplate.query(
+                sql,
+                (rs, rowNum) -> new AdminUserSessionResponse(
+                        (UUID) rs.getObject("id"),
+                        (UUID) rs.getObject("session_family_id"),
+                        getInstant(rs, "issued_at"),
+                        getInstant(rs, "expires_at"),
+                        getInstant(rs, "created_at"),
+                        rs.getString("user_agent"),
+                        rs.getString("ip_address")
+                ),
+                userId
+        );
+    }
+
+    public AdminSessionRevokeResponse revokeUserSessions(SessionService.Principal principal, UUID targetUserId) {
+        if (principal == null) {
+            throw AdminException.unauthorized("Authentication required");
+        }
+        if (targetUserId == null) {
+            throw AdminException.validationFailed("userId is required");
+        }
+        accessPolicy.requireSystemAdmin(principal);
+
+        return transactionTemplate.execute(status -> {
+            List<UUID> lockedUser = jdbcTemplate.query(
+                    "SELECT id FROM users WHERE id = ? FOR UPDATE",
+                    (rs, rowNum) -> (UUID) rs.getObject("id"),
+                    targetUserId
+            );
+            if (lockedUser.isEmpty()) {
+                throw AdminException.notFound("Target user not found");
+            }
+
+            jdbcTemplate.queryForObject(
+                    "SELECT set_config('devsphere.actor_id', ?, true)",
+                    String.class,
+                    principal.userId().toString()
+            );
+
+            List<UUID> revokedIds = jdbcTemplate.query(
+                    "UPDATE auth_sessions SET revoked_at = clock_timestamp() WHERE user_id = ? AND revoked_at IS NULL RETURNING id",
+                    (rs, rowNum) -> (UUID) rs.getObject("id"),
+                    targetUserId
+            );
+            int revokedCount = revokedIds.size();
+
+            AuditLogService auditLogService = auditLogServiceProvider == null ? null : auditLogServiceProvider.getIfAvailable();
+            if (auditLogService != null) {
+                auditLogService.record(
+                        principal.userId(),
+                        "ADMIN_USER_SESSIONS_REVOKED",
+                        "user",
+                        targetUserId,
+                        Map.of("revokedSessions", revokedCount)
+                );
+            } else {
+                jdbcTemplate.update(
+                        "INSERT INTO audit_logs (actor_id, action, entity_type, entity_id, metadata) " +
+                                "VALUES (?, 'ADMIN_USER_SESSIONS_REVOKED', 'user', ?, ?::jsonb)",
+                        principal.userId(),
+                        targetUserId,
+                        "{\"schemaVersion\":1,\"source\":\"application\",\"revokedSessions\":" + revokedCount + "}"
+                );
+            }
+
+            scheduleDisconnectUser(targetUserId);
+
+            Timestamp ts = jdbcTemplate.queryForObject("SELECT clock_timestamp()", Timestamp.class);
+            Instant revokedAt = ts != null ? ts.toInstant() : Instant.now();
+            return new AdminSessionRevokeResponse(targetUserId, revokedCount, revokedAt);
+        });
+    }
+
+    public AdminOverviewResponse getOverview() {
+        Map<String, Long> usersByStatus = new LinkedHashMap<>();
+        for (User.Status status : User.Status.values()) {
+            usersByStatus.put(status.name(), 0L);
+        }
+        jdbcTemplate.query("SELECT status, count(*) AS cnt FROM users GROUP BY status", rs -> {
+            usersByStatus.put(rs.getString("status"), rs.getLong("cnt"));
+        });
+        long totalUsers = usersByStatus.values().stream().mapToLong(Long::longValue).sum();
+
+        Map<String, Object> wsCounts = jdbcTemplate.queryForMap(
+                "SELECT count(*) AS total, count(*) FILTER (WHERE status = 'ACTIVE') AS active FROM workspaces"
+        );
+        long totalWorkspaces = ((Number) wsCounts.get("total")).longValue();
+        long activeWorkspaces = ((Number) wsCounts.get("active")).longValue();
+
+        Map<String, Long> projectsByStatus = new LinkedHashMap<>();
+        jdbcTemplate.query("SELECT status, count(*) AS cnt FROM projects GROUP BY status ORDER BY status", rs -> {
+            projectsByStatus.put(rs.getString("status"), rs.getLong("cnt"));
+        });
+        long totalProjects = projectsByStatus.values().stream().mapToLong(Long::longValue).sum();
+
+        Long activeSessionsObj = jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM auth_sessions WHERE revoked_at IS NULL AND expires_at > clock_timestamp()",
+                Long.class
+        );
+        long activeAuthSessions = activeSessionsObj != null ? activeSessionsObj : 0L;
+
+        RealtimeSessionRegistry registry = realtimeSessionRegistryProvider == null
+                ? null
+                : realtimeSessionRegistryProvider.getIfAvailable();
+        int activeWebSocketSessions = registry != null ? registry.activeWebSocketSessionCount() : 0;
+        int activeAuthenticatedWebSocketSessions = registry != null ? registry.activeAuthenticatedSessionCount() : 0;
+        int activeRealtimeUsers = registry != null ? registry.activeUserCount() : 0;
+
+        Map<String, Long> backgroundJobsByStatus = new LinkedHashMap<>();
+        for (BackgroundJob.Status status : BackgroundJob.Status.values()) {
+            backgroundJobsByStatus.put(status.name(), 0L);
+        }
+        jdbcTemplate.query(
+                "SELECT status, count(*) AS cnt FROM background_jobs " +
+                        "WHERE job_kind NOT IN ('IDEMPOTENCY', 'AUTH_VERIFY_EMAIL', 'AUTH_RESET_PASSWORD') GROUP BY status",
+                (org.springframework.jdbc.core.RowCallbackHandler) rs ->
+                        backgroundJobsByStatus.put(rs.getString("status"), rs.getLong("cnt"))
+        );
+        Long deadObj = jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM background_jobs WHERE status = 'FAILED' AND attempts >= ? " +
+                        "AND job_kind NOT IN ('IDEMPOTENCY', 'AUTH_VERIFY_EMAIL', 'AUTH_RESET_PASSWORD')",
+                Long.class,
+                JobQueue.MAX_ATTEMPTS
+        );
+        long deadLetteredJobs = deadObj != null ? deadObj : 0L;
+
+        return new AdminOverviewResponse(
+                totalUsers,
+                usersByStatus,
+                totalWorkspaces,
+                activeWorkspaces,
+                totalProjects,
+                projectsByStatus,
+                activeAuthSessions,
+                activeWebSocketSessions,
+                activeAuthenticatedWebSocketSessions,
+                activeRealtimeUsers,
+                backgroundJobsByStatus,
+                deadLetteredJobs,
+                Instant.now()
+        );
+    }
+
+    private void scheduleDisconnectUser(UUID userId) {
+        if (userId == null) {
+            return;
+        }
+        RealtimeSessionRegistry registry = realtimeSessionRegistryProvider == null
+                ? null
+                : realtimeSessionRegistryProvider.getIfAvailable();
+        if (registry == null) {
+            return;
+        }
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    registry.disconnectUser(userId);
+                }
+            });
+        } else {
+            registry.disconnectUser(userId);
+        }
     }
 
     public AdminPageResponse<AdminAuditLogResponse> getAuditLogs(

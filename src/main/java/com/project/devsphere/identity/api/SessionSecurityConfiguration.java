@@ -1,6 +1,8 @@
 package com.project.devsphere.identity.api;
 
+import com.project.devsphere.identity.application.DistributedRateLimiter;
 import com.project.devsphere.identity.application.SessionService;
+import com.project.devsphere.operations.infrastructure.redis.RedisRespClient;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -10,6 +12,8 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -17,6 +21,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -28,7 +33,10 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.security.web.csrf.CsrfFilter;
 import org.springframework.security.web.csrf.XorCsrfTokenRequestAttributeHandler;
+import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
+import org.springframework.security.web.header.writers.StaticHeadersWriter;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
@@ -74,7 +82,17 @@ public class SessionSecurityConfiguration {
     @Bean
     public SecurityFilterChain securityFilterChain(
             HttpSecurity http,
-            SessionService sessionService) throws Exception {
+            SessionService sessionService,
+            ObjectProvider<DistributedRateLimiter> rateLimiterProvider,
+            @Value("${devsphere.security.rate-limit.enabled:true}") boolean rateLimitEnabled,
+            @Value("${devsphere.security.rate-limit.auth-per-ip-5m:120}") int authRateLimitPerIp5m,
+            @Value("${devsphere.security.rate-limit.webhook-per-ip-5m:120}") int webhookRateLimitPerIp5m,
+            @Value("${devsphere.security.rate-limit.trust-forwarded-for:false}") boolean trustForwardedFor) throws Exception {
+
+        DistributedRateLimiter rateLimiter = rateLimiterProvider.getIfAvailable(
+                () -> new DistributedRateLimiter((RedisRespClient) null));
+        PublicEndpointRateLimitFilter rateLimitFilter = new PublicEndpointRateLimitFilter(
+                rateLimiter, rateLimitEnabled, authRateLimitPerIp5m, webhookRateLimitPerIp5m, trustForwardedFor);
 
         CookieCsrfTokenRepository csrfTokenRepository = new CookieCsrfTokenRepository();
         csrfTokenRepository.setCookieName("__Host-devsphere-csrf");
@@ -115,6 +133,12 @@ public class SessionSecurityConfiguration {
             .sessionManagement(session -> session
                 .sessionCreationPolicy(SessionCreationPolicy.STATELESS)
             )
+            .headers(headers -> headers
+                .contentTypeOptions(Customizer.withDefaults())
+                .frameOptions(frame -> frame.deny())
+                .referrerPolicy(referrer -> referrer.policy(ReferrerPolicyHeaderWriter.ReferrerPolicy.NO_REFERRER))
+                .addHeaderWriter(new StaticHeadersWriter("Permissions-Policy", "geolocation=(), microphone=(), camera=()"))
+            )
             .formLogin(AbstractHttpConfigurer::disable)
             .httpBasic(AbstractHttpConfigurer::disable)
             .logout(AbstractHttpConfigurer::disable)
@@ -145,6 +169,10 @@ public class SessionSecurityConfiguration {
                 .requestMatchers(BEARER_ENDPOINTS).authenticated()
                 .requestMatchers("/api/**").denyAll()
                 .anyRequest().permitAll()
+            )
+            .addFilterBefore(
+                rateLimitFilter,
+                CsrfFilter.class
             )
             .addFilterBefore(
                 new SessionBearerAuthenticationFilter(sessionService),

@@ -185,7 +185,7 @@ class RequirementServiceTest {
         assertThat(response).isNotNull();
         verify(accessPolicy).requireProjectRole(pmPrincipal, workspaceId, projectId, ProjectRole.PM);
         verify(jdbcTemplate).update(contains("INSERT INTO requirement_versions"), any(), eq(projectId), eq(reqId), eq(2), eq("New Desc"), eq("New Acc"), eq("Scope change"), any());
-        verify(jdbcTemplate).update(contains("UPDATE requirements"), eq("New Title"), eq("New Desc"), eq(2), any(), eq(reqId));
+        verify(jdbcTemplate).update(contains("UPDATE requirements"), eq("New Title"), eq("New Desc"), eq(2), any(), eq(reqId), eq(projectId));
     }
 
     @Test
@@ -206,7 +206,7 @@ class RequirementServiceTest {
 
         assertThat(response).isNotNull();
         verify(accessPolicy).requireProjectRole(pmPrincipal, workspaceId, projectId, ProjectRole.PM);
-        verify(jdbcTemplate).update(contains("UPDATE requirement_versions SET approved_at = ?"), any(), eq(reqId), eq(2));
-        verify(jdbcTemplate).update(contains("UPDATE requirements SET status = 'APPROVED'"), eq(userId), any(), eq(reqId));
+        verify(jdbcTemplate).update(contains("UPDATE requirement_versions SET approved_at = ?"), any(), eq(reqId), eq(projectId), eq(2));
+        verify(jdbcTemplate).update(contains("UPDATE requirements SET status = 'APPROVED'"), eq(userId), any(), eq(reqId), eq(projectId));
     }
 }

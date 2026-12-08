@@ -151,7 +151,7 @@ public class AttachmentService {
             case TASK_FILE -> {
                 workItemId = command.parentId();
                 Integer count = jdbcTemplate.queryForObject(
-                        "SELECT COUNT(1) FROM work_items WHERE id = ? AND project_id = ?",
+                        "SELECT COUNT(1) FROM work_items WHERE id = ? AND project_id = ? AND deleted_at IS NULL",
                         Integer.class, workItemId, projectId
                 );
                 if (count == null || count == 0) {
@@ -161,8 +161,10 @@ public class AttachmentService {
             case CHAT_FILE -> {
                 chatMessageId = command.parentId();
                 Integer count = jdbcTemplate.queryForObject(
-                        "SELECT COUNT(1) FROM chat_messages WHERE id = ? AND workspace_id = ? AND project_id = ?",
-                        Integer.class, chatMessageId, workspaceId, projectId
+                        "SELECT COUNT(1) FROM chat_messages m " +
+                                "JOIN chat_channel_members cm ON cm.channel_id = m.channel_id " +
+                                "WHERE m.id = ? AND m.workspace_id = ? AND m.project_id = ? AND cm.user_id = ?",
+                        Integer.class, chatMessageId, workspaceId, projectId, principal.userId()
                 );
                 if (count == null || count == 0) {
                     throw StorageException.invalidParentTarget("Chat message not found in this project scope: " + chatMessageId);
@@ -396,9 +398,11 @@ public class AttachmentService {
             Boolean isMember = jdbcTemplate.queryForObject(
                     "SELECT EXISTS(SELECT 1 FROM chat_messages m " +
                             "JOIN chat_channel_members cm ON cm.channel_id = m.channel_id " +
-                            "WHERE m.id = ? AND cm.user_id = ?)",
+                            "WHERE m.id = ? AND m.workspace_id = ? AND m.project_id = ? AND cm.user_id = ?)",
                     Boolean.class,
                     attachment.getChatMessageId(),
+                    workspaceId,
+                    projectId,
                     principal.userId()
             );
             if (!Boolean.TRUE.equals(isMember)) {

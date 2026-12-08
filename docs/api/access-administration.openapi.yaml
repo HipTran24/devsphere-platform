@@ -208,6 +208,300 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
 
+  /admin/overview:
+    get:
+      summary: Get system-wide administrative overview
+      description: Returns consolidated platform counters covering users, workspaces, projects, active auth sessions, live STOMP WebSocket sessions/users, and background job queue states.
+      operationId: getAdminOverview
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Consolidated system overview
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminOverviewResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /admin/users/{userId}:
+    get:
+      summary: Get detailed administrator view of a user
+      description: Returns user account metadata alongside active auth session, workspace, owned workspace, and project membership counts.
+      operationId: getAdminUserDetail
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Detailed user record
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminUserDetailResponse'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ResourceNotFound'
+
+  /admin/users/{userId}/sessions:
+    get:
+      summary: List redacted active sessions for a user
+      description: Returns active non-expired auth_sessions metadata for the target user. Refresh token hashes and raw tokens are never exposed.
+      operationId: getAdminUserSessions
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Active sessions metadata
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AdminUserSessionResponse'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ResourceNotFound'
+
+  /admin/users/{userId}/sessions/revoke:
+    post:
+      summary: Revoke all active sessions and disconnect live WebSockets for a user
+      description: Atomically revokes all active auth_sessions for the user, emits an ADMIN_USER_SESSIONS_REVOKED audit log, and disconnects live STOMP WebSocket sessions post-commit with CloseStatus.POLICY_VIOLATION (1008).
+      operationId: revokeAdminUserSessions
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Sessions revoked
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminSessionRevokeResponse'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ResourceNotFound'
+
+  /admin/webhooks:
+    get:
+      summary: List redacted GitHub webhook deliveries
+      description: Returns paginated GitHub webhook event summaries without exposing raw webhook payloads or signature headers.
+      operationId: listAdminWebhooks
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 10000
+            default: 0
+        - name: size
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/GitHubEventProcessStatus'
+        - name: eventType
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: repositoryId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: workspaceId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: projectId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: deliveryId
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: from
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: Paginated redacted webhook events
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminWebhookEventPageResponse'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /admin/webhooks/stats:
+    get:
+      summary: Get GitHub webhook delivery and repository sync statistics
+      operationId: getAdminWebhookStats
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Webhook statistics
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminWebhookStatsResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /admin/webhooks/{eventId}/retry:
+    post:
+      summary: Retry a FAILED GitHub webhook delivery
+      description: Resets a FAILED event to RECEIVED with attempts=0, idempotently enqueues a WEBHOOK_RETRY outbox job, and records WEBHOOK_EVENT_RETRIED.
+      operationId: retryAdminWebhookEvent
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: eventId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Event reset and retry job enqueued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminWebhookEventResponse'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ResourceNotFound'
+        '409':
+          description: Conflict (event is not in FAILED status or changed concurrently)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+
+  /admin/ai/usage:
+    get:
+      summary: Get aggregated AI usage telemetry and workspace privacy governance
+      description: Aggregates ai_jobs and workspace AI privacy policies/connection counts inside PostgreSQL without exposing encryptedCredential or secret material.
+      operationId: getAdminAiUsage
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: workspaceId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: projectId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: from
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: AI usage and governance summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminAiUsageResponse'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
 components:
   securitySchemes:
     BearerAuth:
@@ -409,6 +703,363 @@ components:
           type: string
         code:
           type: string
+
+    GitHubEventProcessStatus:
+      type: string
+      enum:
+        - RECEIVED
+        - PROCESSING
+        - DONE
+        - FAILED
+
+    AdminOverviewResponse:
+      type: object
+      required:
+        - totalUsers
+        - usersByStatus
+        - totalWorkspaces
+        - activeWorkspaces
+        - totalProjects
+        - projectsByStatus
+        - activeAuthSessions
+        - activeWebSocketSessions
+        - activeAuthenticatedWebSocketSessions
+        - activeRealtimeUsers
+        - backgroundJobsByStatus
+        - deadLetteredJobs
+        - generatedAt
+      properties:
+        totalUsers:
+          type: integer
+          format: int64
+        usersByStatus:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+        totalWorkspaces:
+          type: integer
+          format: int64
+        activeWorkspaces:
+          type: integer
+          format: int64
+        totalProjects:
+          type: integer
+          format: int64
+        projectsByStatus:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+        activeAuthSessions:
+          type: integer
+          format: int64
+        activeWebSocketSessions:
+          type: integer
+        activeAuthenticatedWebSocketSessions:
+          type: integer
+        activeRealtimeUsers:
+          type: integer
+        backgroundJobsByStatus:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+        deadLetteredJobs:
+          type: integer
+          format: int64
+        generatedAt:
+          type: string
+          format: date-time
+
+    AdminUserDetailResponse:
+      type: object
+      required:
+        - id
+        - email
+        - displayName
+        - status
+        - systemRole
+        - createdAt
+        - updatedAt
+        - version
+        - activeSessionCount
+        - activeWorkspaceCount
+        - ownedWorkspaceCount
+        - activeProjectCount
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        displayName:
+          type: string
+        status:
+          $ref: '#/components/schemas/UserStatus'
+        systemRole:
+          $ref: '#/components/schemas/SystemRole'
+        emailVerifiedAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        version:
+          type: integer
+          format: int64
+        activeSessionCount:
+          type: integer
+          format: int64
+        activeWorkspaceCount:
+          type: integer
+          format: int64
+        ownedWorkspaceCount:
+          type: integer
+          format: int64
+        activeProjectCount:
+          type: integer
+          format: int64
+
+    AdminUserSessionResponse:
+      type: object
+      required:
+        - sessionId
+        - sessionFamilyId
+        - issuedAt
+        - expiresAt
+        - createdAt
+      properties:
+        sessionId:
+          type: string
+          format: uuid
+        sessionFamilyId:
+          type: string
+          format: uuid
+        issuedAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        userAgent:
+          type: string
+          nullable: true
+        ipAddress:
+          type: string
+          nullable: true
+
+    AdminSessionRevokeResponse:
+      type: object
+      required:
+        - userId
+        - revokedSessions
+        - revokedAt
+      properties:
+        userId:
+          type: string
+          format: uuid
+        revokedSessions:
+          type: integer
+        revokedAt:
+          type: string
+          format: date-time
+
+    AdminWebhookEventResponse:
+      type: object
+      required:
+        - id
+        - workspaceId
+        - projectId
+        - repositoryId
+        - repositoryFullName
+        - deliveryId
+        - eventType
+        - processStatus
+        - attempts
+        - maxAttempts
+        - receivedAt
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        workspaceId:
+          type: string
+          format: uuid
+        projectId:
+          type: string
+          format: uuid
+        repositoryId:
+          type: string
+          format: uuid
+        repositoryFullName:
+          type: string
+        deliveryId:
+          type: string
+        eventType:
+          type: string
+        action:
+          type: string
+          nullable: true
+        processStatus:
+          type: string
+        attempts:
+          type: integer
+        maxAttempts:
+          type: integer
+        receivedAt:
+          type: string
+          format: date-time
+        processedAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    AdminWebhookEventPageResponse:
+      type: object
+      required:
+        - items
+        - content
+        - page
+        - size
+        - totalElements
+        - totalPages
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminWebhookEventResponse'
+        content:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminWebhookEventResponse'
+        page:
+          type: integer
+        size:
+          type: integer
+        totalElements:
+          type: integer
+          format: int64
+        totalPages:
+          type: integer
+        effectiveFrom:
+          type: string
+          format: date-time
+          nullable: true
+        effectiveTo:
+          type: string
+          format: date-time
+          nullable: true
+
+    AdminWebhookStatsResponse:
+      type: object
+      required:
+        - countsByStatus
+        - totalEvents
+        - failedEvents
+        - activeRepositories
+        - staleRepositories
+        - generatedAt
+      properties:
+        countsByStatus:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+        totalEvents:
+          type: integer
+          format: int64
+        failedEvents:
+          type: integer
+          format: int64
+        activeRepositories:
+          type: integer
+          format: int64
+        staleRepositories:
+          type: integer
+          format: int64
+        oldestFailedAt:
+          type: string
+          format: date-time
+          nullable: true
+        generatedAt:
+          type: string
+          format: date-time
+
+    AdminAiUsageResponse:
+      type: object
+      required:
+        - totalJobs
+        - countsByJobType
+        - countsByStatus
+        - countsByValidationStatus
+        - totalTokensIn
+        - totalTokensOut
+        - countsByErrorCode
+        - workspacesByPrivacyPolicy
+        - configuredConnectionsCount
+        - enabledConnectionsCount
+        - generatedAt
+      properties:
+        totalJobs:
+          type: integer
+          format: int64
+        countsByJobType:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+        countsByStatus:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+        countsByValidationStatus:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+        totalTokensIn:
+          type: integer
+          format: int64
+        totalTokensOut:
+          type: integer
+          format: int64
+        countsByErrorCode:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+        workspacesByPrivacyPolicy:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+        configuredConnectionsCount:
+          type: integer
+          format: int64
+        enabledConnectionsCount:
+          type: integer
+          format: int64
+        generatedAt:
+          type: string
+          format: date-time
 
   responses:
     ValidationFailed:

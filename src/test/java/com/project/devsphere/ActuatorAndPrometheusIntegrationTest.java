@@ -6,6 +6,7 @@ import com.project.devsphere.identity.domain.SessionTokens;
 import com.project.devsphere.operations.application.OperationsScanService;
 import com.project.devsphere.operations.application.OutboxDispatcherService;
 import com.project.devsphere.operations.domain.BackgroundJob;
+import com.project.devsphere.operations.infrastructure.cache.DevSphereCacheManager;
 import com.project.devsphere.operations.infrastructure.metrics.OperationsMetrics;
 import com.project.devsphere.operations.infrastructure.quartz.NightlyBackupCheckJob;
 import com.project.devsphere.solver.application.SchedulingSolver;
@@ -62,6 +63,7 @@ class ActuatorAndPrometheusIntegrationTest {
     @Autowired private OutboxDispatcherService dispatcher;
     @Autowired private GitHubWebhookService webhookService;
     @Autowired private List<SchedulingSolver> solvers;
+    @Autowired private DevSphereCacheManager cacheManager;
 
     private final SecureRandom random = new SecureRandom();
     private UUID adminId;
@@ -125,6 +127,8 @@ class ActuatorAndPrometheusIntegrationTest {
                 .andExpect(jsonPath("$.components.jobQueue.details.degraded").value(false))
                 .andExpect(jsonPath("$.components.storage.status").value("UP"))
                 .andExpect(jsonPath("$.components.storage.details.mode").value("local"))
+                .andExpect(jsonPath("$.components.redis.status").value("UP"))
+                .andExpect(jsonPath("$.components.redis.details.mode").value("in-memory-fallback"))
                 .andExpect(jsonPath("$.components.quartz.status").value("UNKNOWN"))
                 .andExpect(jsonPath("$.components.quartz.details.jobs").value(6))
                 .andExpect(jsonPath("$.components.quartz.details.standby").value(true));
@@ -132,6 +136,7 @@ class ActuatorAndPrometheusIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.components.readinessState.status").value("UP"))
                 .andExpect(jsonPath("$.components.jobQueue").exists())
+                .andExpect(jsonPath("$.components.redis.status").value("UP"))
                 .andExpect(jsonPath("$.components.quartz").doesNotExist());
     }
 
@@ -161,6 +166,11 @@ class ActuatorAndPrometheusIntegrationTest {
                 LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 31), 5, 1, 1, List.of(), List.of(), List.of(), List.of());
         solvers.forEach(solver -> solver.solve(empty));
         runNightlyBackupJob();
+        var cache = cacheManager.getCache(DevSphereCacheManager.CACHE_PROJECT_SUMMARY);
+        cache.get("probe");
+        cache.put("probe", "ok");
+        cache.get("probe");
+        cache.evict("probe");
 
         String scrape = mvc.perform(get("/actuator/prometheus").header(HttpHeaders.AUTHORIZATION, adminToken))
                 .andExpect(status().isOk())
@@ -176,7 +186,9 @@ class ActuatorAndPrometheusIntegrationTest {
                 OperationsMetrics.PROMETHEUS_JOBS_QUEUED + "{",
                 OperationsMetrics.PROMETHEUS_JOBS_RUNNING + "{",
                 OperationsMetrics.PROMETHEUS_JOBS_FAILED + "{",
-                OperationsMetrics.PROMETHEUS_BACKUP_LAST_SUCCESS + "{");
+                OperationsMetrics.PROMETHEUS_BACKUP_LAST_SUCCESS + "{",
+                OperationsMetrics.PROMETHEUS_CACHE_REQUESTS + "{",
+                OperationsMetrics.PROMETHEUS_CACHE_EVICTIONS + "{");
         assertThat(scrape).contains("job=\"nightlyBackupCheck\"", "outcome=\"success\"", "kind=\"BACKUP_CHECK\"",
                 "reason=\"invalid_signature\"", "solver=\"cp-sat\"", "application=\"devsphere\"");
         assertThat(scrape).doesNotContain(OperationsMetrics.PROMETHEUS_BACKUP_LAST_SUCCESS + "{application=\"devsphere\"} 0.0");

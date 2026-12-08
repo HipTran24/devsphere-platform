@@ -70,8 +70,8 @@ public class RescheduleTriggerService {
         List<Map<String, Object>> projectRows = jdbcTemplate.queryForList("""
                 SELECT version, timezone, active_schedule_version_id, planned_start, committed_deadline
                 FROM projects
-                WHERE id = ?
-                """, projectId);
+                WHERE id = ? AND workspace_id = ?
+                """, projectId, workspaceId);
 
         if (projectRows.isEmpty()) {
             throw AlertException.notFound("Project not found: " + projectId);
