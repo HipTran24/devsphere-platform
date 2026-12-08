@@ -14,6 +14,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -38,6 +39,8 @@ public class OperationsMetrics {
     public static final String BACKUP_LAST_SUCCESS = "devsphere.backup.last.success.timestamp";
     public static final String CACHE_REQUESTS = "devsphere.cache.requests";
     public static final String CACHE_EVICTIONS = "devsphere.cache.evictions";
+    public static final String SOLVER_ACTIVE_RUNS = "devsphere.solver.active.runs";
+    public static final String SOLVER_REJECTED = "devsphere.solver.rejected";
 
     public static final String PROMETHEUS_QUARTZ_JOB_EXECUTIONS = "devsphere_quartz_job_executions_total";
     public static final String PROMETHEUS_OUTBOX_DISPATCHED = "devsphere_outbox_dispatched_total";
@@ -51,6 +54,8 @@ public class OperationsMetrics {
     public static final String PROMETHEUS_BACKUP_LAST_SUCCESS = "devsphere_backup_last_success_timestamp_seconds";
     public static final String PROMETHEUS_CACHE_REQUESTS = "devsphere_cache_requests_total";
     public static final String PROMETHEUS_CACHE_EVICTIONS = "devsphere_cache_evictions_total";
+    public static final String PROMETHEUS_SOLVER_ACTIVE_RUNS = "devsphere_solver_active_runs";
+    public static final String PROMETHEUS_SOLVER_REJECTED = "devsphere_solver_rejected_total";
 
     static final Duration QUEUE_SNAPSHOT_TTL = Duration.ofSeconds(15);
 
@@ -59,6 +64,7 @@ public class OperationsMetrics {
     private final Clock clock;
     private final AtomicReference<QueueSnapshot> queueSnapshot = new AtomicReference<>(QueueSnapshot.EMPTY);
     private final AtomicLong backupLastSuccessEpochSeconds = new AtomicLong();
+    private final AtomicInteger activeSolverRuns = new AtomicInteger();
 
     @Autowired
     public OperationsMetrics(MeterRegistry registry, ObjectProvider<JobQueue> jobQueue) {
@@ -78,6 +84,9 @@ public class OperationsMetrics {
         Gauge.builder(BACKUP_LAST_SUCCESS, backupLastSuccessEpochSeconds, AtomicLong::doubleValue)
                 .description("Unix time of the last successful backup check")
                 .baseUnit("seconds")
+                .register(registry);
+        Gauge.builder(SOLVER_ACTIVE_RUNS, activeSolverRuns, AtomicInteger::doubleValue)
+                .description("Number of active CP-SAT solver runs currently holding concurrency permits")
                 .register(registry);
     }
 
@@ -129,6 +138,30 @@ public class OperationsMetrics {
                 .tag("status", boundedTag(status))
                 .register(registry)
                 .record(Math.max(durationNanos, 0), TimeUnit.NANOSECONDS);
+    }
+
+    public void incrementActiveSolverRuns() {
+        activeSolverRuns.incrementAndGet();
+    }
+
+    public void decrementActiveSolverRuns() {
+        activeSolverRuns.updateAndGet(cur -> Math.max(0, cur - 1));
+    }
+
+    /** Records a solver concurrency rejection using strictly bounded reason tags. */
+    public void recordSolverRejected(String reason) {
+        Counter.builder(SOLVER_REJECTED)
+                .description("Scheduling solver requests rejected due to concurrency guardrails")
+                .tag("reason", boundedSolverRejectReason(reason))
+                .register(registry)
+                .increment();
+    }
+
+    private static String boundedSolverRejectReason(String reason) {
+        if ("project_busy".equals(reason) || "global_busy".equals(reason)) {
+            return reason;
+        }
+        return "unknown";
     }
 
     public void recordBackupSuccess(Instant checkedAt) {

@@ -181,7 +181,7 @@ public class WorkItemService {
         }
 
         evictProjectCaches(projectId);
-        return getWorkItem(principal, workspaceId, projectId, id);
+        return fetchWorkItem(projectId, id);
     }
 
     /**
@@ -250,7 +250,10 @@ public class WorkItemService {
             UUID workItemId) {
 
         accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+        return fetchWorkItem(projectId, workItemId);
+    }
 
+    private WorkItemResponse fetchWorkItem(UUID projectId, UUID workItemId) {
         String sql = """
                 SELECT id, project_id, item_key, parent_id, requirement_id, sprint_id, milestone_id,
                        type, work_kind, title, description, status, is_blocked, blocked_reason,
@@ -358,7 +361,7 @@ public class WorkItemService {
         }
 
         evictProjectCaches(projectId);
-        return getWorkItem(principal, workspaceId, projectId, workItemId);
+        return fetchWorkItem(projectId, workItemId);
     }
 
     /**
@@ -453,7 +456,7 @@ public class WorkItemService {
         }
 
         evictProjectCaches(projectId);
-        return getWorkItem(principal, workspaceId, projectId, workItemId);
+        return fetchWorkItem(projectId, workItemId);
     }
 
     /**
@@ -520,7 +523,7 @@ public class WorkItemService {
         }
 
         evictProjectCaches(projectId);
-        return getWorkItem(principal, workspaceId, projectId, workItemId);
+        return fetchWorkItem(projectId, workItemId);
     }
 
     /**
@@ -567,7 +570,7 @@ public class WorkItemService {
         }
 
         evictProjectCaches(projectId);
-        return getWorkItem(principal, workspaceId, projectId, workItemId);
+        return fetchWorkItem(projectId, workItemId);
     }
 
     /**
@@ -605,7 +608,7 @@ public class WorkItemService {
         }
 
         evictProjectCaches(projectId);
-        return getWorkItem(principal, workspaceId, projectId, workItemId);
+        return fetchWorkItem(projectId, workItemId);
     }
 
     /**
@@ -665,7 +668,7 @@ public class WorkItemService {
         }
 
         evictProjectCaches(projectId);
-        return getWorkItem(principal, workspaceId, projectId, workItemId);
+        return fetchWorkItem(projectId, workItemId);
     }
 
     /**

@@ -1,9 +1,11 @@
 package com.project.devsphere.planning.api;
 
 import com.project.devsphere.identity.application.SessionService;
+import com.project.devsphere.operations.application.OperationsException;
 import com.project.devsphere.planning.api.dto.ApplyPlanRequest;
 import com.project.devsphere.planning.api.dto.ApplyPlanResponse;
 import com.project.devsphere.planning.api.dto.ApprovePlanProposalRequest;
+import com.project.devsphere.planning.api.dto.AsyncSolveResponse;
 import com.project.devsphere.planning.api.dto.CreatePlanProposalRequest;
 import com.project.devsphere.planning.api.dto.DeadlineConfirmationRequest;
 import com.project.devsphere.planning.api.dto.DeadlineConsentResponse;
@@ -13,6 +15,7 @@ import com.project.devsphere.planning.api.dto.SolveProposalRequest;
 import com.project.devsphere.planning.api.dto.SolverDiagnosticsResponse;
 import com.project.devsphere.planning.application.PlanProposalException;
 import com.project.devsphere.planning.application.PlanProposalService;
+import com.project.devsphere.solver.application.SolverBusyException;
 import jakarta.validation.Valid;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -65,6 +68,18 @@ public class PlanProposalController {
 
         PlanProposalResponse response = proposalService.solveProposal(principal, workspaceId, projectId, proposalId, request);
         return ResponseEntity.ok(response);
+    }
+
+    @PostMapping(path = "/{proposalId}/solve-async", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<AsyncSolveResponse> solveProposalAsync(
+            @AuthenticationPrincipal SessionService.Principal principal,
+            @PathVariable UUID workspaceId,
+            @PathVariable UUID projectId,
+            @PathVariable UUID proposalId,
+            @Valid @RequestBody SolveProposalRequest request) {
+
+        AsyncSolveResponse response = proposalService.enqueueSolveProposal(principal, workspaceId, projectId, proposalId, request);
+        return ResponseEntity.status(HttpStatus.ACCEPTED).body(response);
     }
 
     @GetMapping("/{proposalId}")
@@ -155,6 +170,25 @@ public class PlanProposalController {
 
         ApplyPlanResponse response = proposalService.applyProposal(principal, workspaceId, projectId, proposalId, request);
         return ResponseEntity.ok(response);
+    }
+
+    @ExceptionHandler(SolverBusyException.class)
+    public ResponseEntity<ProblemDetail> handleSolverBusy(SolverBusyException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.TOO_MANY_REQUESTS, ex.getMessage());
+        problem.setTitle("RATE_LIMITED");
+        problem.setProperty("code", "RATE_LIMITED");
+        if (ex.getReason() != null) {
+            problem.setProperty("reason", ex.getReason());
+        }
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).body(problem);
+    }
+
+    @ExceptionHandler(OperationsException.class)
+    public ResponseEntity<ProblemDetail> handleOperationsException(OperationsException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(ex.getStatus(), ex.getMessage());
+        problem.setTitle(ex.getCode());
+        problem.setProperty("code", ex.getCode());
+        return ResponseEntity.status(ex.getStatus()).body(problem);
     }
 
     @ExceptionHandler(PlanProposalException.class)
