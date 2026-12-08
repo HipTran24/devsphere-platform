@@ -7,6 +7,7 @@ import com.project.devsphere.operations.api.dto.BackgroundJobResponse;
 import com.project.devsphere.operations.api.dto.DispatchResultResponse;
 import com.project.devsphere.operations.api.dto.JobQueueStatsResponse;
 import com.project.devsphere.operations.api.dto.OperationsHealthResponse;
+import com.project.devsphere.operations.api.dto.OperationsRealtimeResponse;
 import com.project.devsphere.operations.api.dto.QuartzTriggerResponse;
 import com.project.devsphere.operations.application.DemoSeedDataService;
 import com.project.devsphere.operations.application.DemoSeedResultResponse;
@@ -78,6 +79,12 @@ public class OperationsAdminController {
         return noStore(HttpStatus.OK, operationsAdminService.health());
     }
 
+    @GetMapping("/realtime")
+    public ResponseEntity<OperationsRealtimeResponse> realtime(@AuthenticationPrincipal SessionService.Principal principal) {
+        accessPolicy.requireSystemAdmin(principal);
+        return noStore(HttpStatus.OK, operationsAdminService.realtime());
+    }
+
     @GetMapping("/jobs")
     public ResponseEntity<AdminPageResponse<BackgroundJobResponse>> jobs(
             @AuthenticationPrincipal SessionService.Principal principal,
@@ -97,6 +104,14 @@ public class OperationsAdminController {
             @PathVariable UUID jobId) {
         accessPolicy.requireSystemAdmin(principal);
         return noStore(HttpStatus.OK, operationsAdminService.retryJob(jobId, principal));
+    }
+
+    @PostMapping("/jobs/{jobId}/requeue")
+    public ResponseEntity<BackgroundJobResponse> requeue(
+            @AuthenticationPrincipal SessionService.Principal principal,
+            @PathVariable UUID jobId) {
+        accessPolicy.requireSystemAdmin(principal);
+        return noStore(HttpStatus.OK, operationsAdminService.requeueJob(jobId, principal));
     }
 
     @PostMapping("/jobs/dispatch")

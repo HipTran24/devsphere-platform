@@ -1,5 +1,7 @@
 package com.project.devsphere.operations.application;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.project.devsphere.administration.api.dto.AdminPageResponse;
 import com.project.devsphere.administration.application.AuditLogService;
 import com.project.devsphere.identity.application.SessionService;
@@ -7,19 +9,28 @@ import com.project.devsphere.operations.api.dto.BackgroundJobResponse;
 import com.project.devsphere.operations.api.dto.DispatchResultResponse;
 import com.project.devsphere.operations.api.dto.JobQueueStatsResponse;
 import com.project.devsphere.operations.api.dto.OperationsHealthResponse;
+import com.project.devsphere.operations.api.dto.OperationsRealtimeResponse;
 import com.project.devsphere.operations.api.dto.QuartzTriggerResponse;
+import com.project.devsphere.operations.application.handlers.WebhookRetryJobHandler;
 import com.project.devsphere.operations.domain.BackgroundJob;
 import com.project.devsphere.operations.infrastructure.persistence.BackgroundJobRepository;
 import com.project.devsphere.operations.infrastructure.persistence.JobQueue;
 import com.project.devsphere.operations.infrastructure.quartz.QuartzJobManagementService;
 import com.project.devsphere.operations.infrastructure.quartz.QuartzSchedulerConfig;
+import com.project.devsphere.realtime.application.RealtimeSessionRegistry;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataAccessException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -30,12 +41,15 @@ import java.util.UUID;
 @Service
 public class OperationsAdminService {
 
+    private static final ObjectMapper JSON = new ObjectMapper();
+
     private final JobQueue jobQueue;
     private final BackgroundJobRepository jobRepository;
     private final OutboxDispatcherService dispatcher;
     private final QuartzJobManagementService quartzJobs;
     private final AuditLogService auditLogService;
     private final JdbcTemplate jdbc;
+    private final ObjectProvider<RealtimeSessionRegistry> realtimeSessionRegistryProvider;
 
     public OperationsAdminService(
             JobQueue jobQueue,
@@ -44,12 +58,25 @@ public class OperationsAdminService {
             QuartzJobManagementService quartzJobs,
             AuditLogService auditLogService,
             JdbcTemplate jdbc) {
+        this(jobQueue, jobRepository, dispatcher, quartzJobs, auditLogService, jdbc, null);
+    }
+
+    @Autowired
+    public OperationsAdminService(
+            JobQueue jobQueue,
+            BackgroundJobRepository jobRepository,
+            OutboxDispatcherService dispatcher,
+            QuartzJobManagementService quartzJobs,
+            AuditLogService auditLogService,
+            JdbcTemplate jdbc,
+            ObjectProvider<RealtimeSessionRegistry> realtimeSessionRegistryProvider) {
         this.jobQueue = jobQueue;
         this.jobRepository = jobRepository;
         this.dispatcher = dispatcher;
         this.quartzJobs = quartzJobs;
         this.auditLogService = auditLogService;
         this.jdbc = jdbc;
+        this.realtimeSessionRegistryProvider = realtimeSessionRegistryProvider;
     }
 
     public OperationsHealthResponse health() {
@@ -111,6 +138,152 @@ public class OperationsAdminService {
                 .orElseThrow(() -> OperationsException.notFound("Background job not found"));
         return BackgroundJobResponse.from(reloaded, JobQueue.MAX_ATTEMPTS);
     }
+
+    public OperationsRealtimeResponse realtime() {
+        RealtimeSessionRegistry registry = realtimeSessionRegistryProvider == null
+                ? null
+                : realtimeSessionRegistryProvider.getIfAvailable();
+        if (registry == null) {
+            return new OperationsRealtimeResponse(0, 0, 0, 0, Instant.now());
+        }
+        return new OperationsRealtimeResponse(
+                registry.activeWebSocketSessionCount(),
+                registry.activeAuthenticatedSessionCount(),
+                registry.activeUserCount(),
+                registry.getMaxSessionsPerUser(),
+                Instant.now()
+        );
+    }
+
+    @Transactional
+    public BackgroundJobResponse requeueJob(UUID jobId, SessionService.Principal actor) {
+        if (actor == null) {
+            throw OperationsException.validationFailed("Authentication required");
+        }
+        List<LockedJobSnapshot> found = jdbc.query("""
+                SELECT id, job_kind, status, workspace_id, project_id, attempts, payload::text AS payload_json
+                FROM background_jobs
+                WHERE id = ?
+                FOR UPDATE
+                """,
+                (rs, rowNum) -> new LockedJobSnapshot(
+                        rs.getObject("id", UUID.class),
+                        BackgroundJob.JobKind.valueOf(rs.getString("job_kind")),
+                        BackgroundJob.Status.valueOf(rs.getString("status")),
+                        rs.getObject("workspace_id", UUID.class),
+                        rs.getObject("project_id", UUID.class),
+                        rs.getInt("attempts"),
+                        rs.getString("payload_json")
+                ),
+                jobId
+        );
+        if (found.isEmpty() || JobQueue.NON_DISPATCHABLE_KINDS.contains(found.get(0).kind())) {
+            throw OperationsException.notFound("Background job not found");
+        }
+        LockedJobSnapshot job = found.get(0);
+        if (job.status() != BackgroundJob.Status.FAILED) {
+            throw OperationsException.stateTransitionInvalid("Only FAILED jobs can be requeued");
+        }
+        if (!jobQueue.requeueFailed(jobId)) {
+            throw OperationsException.stateTransitionInvalid("Job changed state concurrently; reload and retry");
+        }
+
+        if (job.kind() == BackgroundJob.JobKind.WEBHOOK_RETRY) {
+            UUID githubEventId = extractGithubEventId(job.payloadJson());
+            if (githubEventId != null) {
+                jdbc.update("""
+                        UPDATE github_events
+                        SET process_status = 'RECEIVED',
+                            attempts = 0,
+                            processed_at = NULL,
+                            updated_at = clock_timestamp(),
+                            version = version + 1
+                        WHERE id = ?
+                          AND process_status <> 'DONE'
+                          AND (process_status = 'FAILED' OR attempts >= ?)
+                        """,
+                        githubEventId,
+                        WebhookRetryJobHandler.MAX_EVENT_ATTEMPTS
+                );
+            }
+        }
+
+        UUID auditWorkspaceId = job.workspaceId();
+        UUID auditProjectId = auditWorkspaceId != null ? job.projectId() : null;
+        auditLogService.record(new AuditLogService.AuditEvent(
+                auditWorkspaceId,
+                auditProjectId,
+                actor.userId(),
+                "BACKGROUND_JOB_REQUEUED",
+                "background_job",
+                jobId,
+                Map.of("status", job.status().name(), "attempts", job.attempts()),
+                Map.of("status", BackgroundJob.Status.QUEUED.name(), "attempts", 0),
+                Map.of("jobKind", job.kind().name(), "previousAttempts", job.attempts())
+        ));
+
+        return jdbc.queryForObject("""
+                SELECT id, job_kind, status, workspace_id, project_id, requested_by, idempotency_key,
+                       attempts, scheduled_at, started_at, finished_at, locked_by, locked_until,
+                       last_error, created_at, updated_at
+                FROM background_jobs
+                WHERE id = ?
+                """,
+                OperationsAdminService::mapBackgroundJobResponse,
+                jobId
+        );
+    }
+
+    private static UUID extractGithubEventId(String payloadJson) {
+        if (payloadJson == null || payloadJson.isBlank()) {
+            return null;
+        }
+        try {
+            JsonNode root = JSON.readTree(payloadJson);
+            JsonNode node = root.get("githubEventId");
+            if (node != null && node.isTextual() && !node.asText().isBlank()) {
+                return UUID.fromString(node.asText().trim());
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
+    }
+
+    private static BackgroundJobResponse mapBackgroundJobResponse(ResultSet rs, int rowNum) throws SQLException {
+        return new BackgroundJobResponse(
+                rs.getObject("id", UUID.class),
+                rs.getString("job_kind"),
+                rs.getString("status"),
+                rs.getObject("workspace_id", UUID.class),
+                rs.getObject("project_id", UUID.class),
+                rs.getObject("requested_by", UUID.class),
+                rs.getString("idempotency_key"),
+                rs.getInt("attempts"),
+                JobQueue.MAX_ATTEMPTS,
+                toInstant(rs.getTimestamp("scheduled_at")),
+                toInstant(rs.getTimestamp("started_at")),
+                toInstant(rs.getTimestamp("finished_at")),
+                rs.getString("locked_by"),
+                toInstant(rs.getTimestamp("locked_until")),
+                rs.getString("last_error"),
+                toInstant(rs.getTimestamp("created_at")),
+                toInstant(rs.getTimestamp("updated_at"))
+        );
+    }
+
+    private static Instant toInstant(Timestamp ts) {
+        return ts != null ? ts.toInstant() : null;
+    }
+
+    private record LockedJobSnapshot(
+            UUID id,
+            BackgroundJob.JobKind kind,
+            BackgroundJob.Status status,
+            UUID workspaceId,
+            UUID projectId,
+            int attempts,
+            String payloadJson
+    ) {}
 
     public DispatchResultResponse dispatch(int maxJobs, BackgroundJob.JobKind jobKind, SessionService.Principal actor) {
         OutboxDispatcherService.DispatchSummary summary = jobKind == null
