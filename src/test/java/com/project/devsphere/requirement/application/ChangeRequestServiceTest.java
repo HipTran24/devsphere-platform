@@ -211,7 +211,7 @@ class ChangeRequestServiceTest {
         assertThat(response.proposalId()).isNotNull();
 
         verify(accessPolicy).requireProjectRole(pmPrincipal, workspaceId, projectId, ProjectRole.PM);
-        verify(jdbcTemplate).update(contains("UPDATE requirements"), eq("APPROVED"), eq("APPROVED"), eq(pmPrincipal.userId()), anyString(), any(), eq(crId));
+        verify(jdbcTemplate).update(contains("UPDATE requirements"), eq("APPROVED"), eq("APPROVED"), eq(pmPrincipal.userId()), anyString(), any(), eq(crId), eq(projectId));
         // TC-33: Inserts draft plan_proposals without altering project baseline
         verify(jdbcTemplate).update(contains("INSERT INTO plan_proposals"), eq(response.proposalId()), eq(projectId), eq(3L), eq(crId), eq(pmPrincipal.userId()), any(), any());
     }

@@ -60,6 +60,16 @@ public class RequirementService {
             throw WorkspaceProjectException.notFound("Project not found in designated workspace");
         }
 
+        if (request.parentRequirementId() != null) {
+            Integer parentCount = jdbcTemplate.queryForObject(
+                    "SELECT count(*) FROM requirements WHERE id = ? AND project_id = ?",
+                    Integer.class, request.parentRequirementId(), projectId
+            );
+            if (parentCount == null || parentCount == 0) {
+                throw WorkspaceProjectException.notFound("Parent requirement not found in this project");
+            }
+        }
+
         // Monotonic sequence generation: REQ-<seq>
         String seqSql = """
                 SELECT COALESCE(MAX(CAST(SUBSTRING(code FROM 5) AS integer)), 0) + 1
@@ -345,7 +355,7 @@ public class RequirementService {
                 UPDATE requirements
                 SET title = ?, description = ?, current_version = ?, status = 'DRAFT',
                     version = version + 1, updated_at = ?
-                WHERE id = ?
+                WHERE id = ? AND project_id = ?
                 """;
         jdbcTemplate.update(
                 updateReqSql,
@@ -353,7 +363,8 @@ public class RequirementService {
                 newDesc,
                 nextVersionNo,
                 Timestamp.from(now),
-                requirementId
+                requirementId,
+                projectId
         );
 
         return getRequirement(principal, workspaceId, projectId, requirementId);
@@ -382,17 +393,19 @@ public class RequirementService {
         Instant now = Instant.now();
 
         jdbcTemplate.update(
-                "UPDATE requirement_versions SET approved_at = ? WHERE requirement_id = ? AND version_no = ? AND approved_at IS NULL",
+                "UPDATE requirement_versions SET approved_at = ? WHERE requirement_id = ? AND project_id = ? AND version_no = ? AND approved_at IS NULL",
                 Timestamp.from(now),
                 requirementId,
+                projectId,
                 currentVer
         );
 
         jdbcTemplate.update(
-                "UPDATE requirements SET status = 'APPROVED', approved_by = ?, updated_at = ? WHERE id = ?",
+                "UPDATE requirements SET status = 'APPROVED', approved_by = ?, updated_at = ? WHERE id = ? AND project_id = ?",
                 principal.userId(),
                 Timestamp.from(now),
-                requirementId
+                requirementId,
+                projectId
         );
 
         return getRequirement(principal, workspaceId, projectId, requirementId);

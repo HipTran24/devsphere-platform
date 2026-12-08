@@ -150,6 +150,8 @@ public class PlanProposalService {
             throw PlanProposalException.validationFailed("Request must not be null");
         }
 
+        validateScopedProposalReferences(projectId, request);
+
         Long actualProjectVersion = getProjectVersion(projectId);
         if (!Objects.equals(actualProjectVersion, request.expectedProjectVersion())) {
             throw PlanProposalException.planStale("Project version is stale. Expected: " + request.expectedProjectVersion() + ", actual: " + actualProjectVersion);
@@ -1464,6 +1466,36 @@ public class PlanProposalService {
             try {
                 jdbcTemplate.queryForObject("SELECT set_config('devsphere.actor_id', ?, true)", String.class, actorUserId.toString());
             } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private void validateScopedProposalReferences(UUID projectId, CreatePlanProposalRequest request) {
+        if (request.baseScheduleVersionId() != null) {
+            Integer count = jdbcTemplate.queryForObject(
+                    "SELECT count(*) FROM schedule_versions WHERE id = ? AND project_id = ?",
+                    Integer.class, request.baseScheduleVersionId(), projectId
+            );
+            if (count == null || count == 0) {
+                throw PlanProposalException.notFound("Schedule version not found in project: " + request.baseScheduleVersionId());
+            }
+        }
+        if (request.requirementVersionId() != null) {
+            Integer count = jdbcTemplate.queryForObject(
+                    "SELECT count(*) FROM requirement_versions WHERE id = ? AND project_id = ?",
+                    Integer.class, request.requirementVersionId(), projectId
+            );
+            if (count == null || count == 0) {
+                throw PlanProposalException.notFound("Requirement version not found in project: " + request.requirementVersionId());
+            }
+        }
+        if (request.changeRequestId() != null) {
+            Integer count = jdbcTemplate.queryForObject(
+                    "SELECT count(*) FROM requirements WHERE id = ? AND project_id = ?",
+                    Integer.class, request.changeRequestId(), projectId
+            );
+            if (count == null || count == 0) {
+                throw PlanProposalException.notFound("Change request not found in project: " + request.changeRequestId());
             }
         }
     }

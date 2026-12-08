@@ -136,6 +136,16 @@ public class ReportService {
             throw ReportException.invalidPeriod("periodEnd cannot be before periodStart");
         }
 
+        if (request.milestoneId() != null) {
+            Integer milestoneCount = jdbcTemplate.queryForObject(
+                    "SELECT count(*) FROM milestones WHERE id = ? AND project_id = ?",
+                    Integer.class, request.milestoneId(), projectId
+            );
+            if (milestoneCount == null || milestoneCount == 0) {
+                throw ReportException.notFound("Milestone not found in this project: " + request.milestoneId());
+            }
+        }
+
         if (request.aiJobId() != null) {
             Integer validAiJobs = jdbcTemplate.queryForObject(
                     "SELECT count(*) FROM ai_jobs WHERE id = ? AND project_id = ? AND status = 'SUCCESS' AND validation_status = 'VALID'",
@@ -232,7 +242,8 @@ public class ReportService {
         ProjectScope scope = accessPolicy.requireProjectMember(principal, workspaceId, projectId);
         boolean isClientOnly = scope.hasRole(ProjectRole.CLIENT)
                 && !scope.hasRole(ProjectRole.PM)
-                && !scope.hasRole(ProjectRole.DEVELOPER);
+                && !scope.hasRole(ProjectRole.DEVELOPER)
+                && !scope.hasRole(ProjectRole.VIEWER);
 
         if (isClientOnly) {
             List<ReportResponse> published = jdbcTemplate.query("""
@@ -288,7 +299,8 @@ public class ReportService {
 
         boolean isClientOnly = scope.hasRole(ProjectRole.CLIENT)
                 && !scope.hasRole(ProjectRole.PM)
-                && !scope.hasRole(ProjectRole.DEVELOPER);
+                && !scope.hasRole(ProjectRole.DEVELOPER)
+                && !scope.hasRole(ProjectRole.VIEWER);
 
         if (isClientOnly && (!Boolean.TRUE.equals(report.getVisibleToClient()) || report.getStatus() != Report.Status.PUBLISHED)) {
             throw ReportException.accessDenied("Report is not published or visible to client: " + reportId);
@@ -311,7 +323,8 @@ public class ReportService {
 
         boolean isClientOnly = scope.hasRole(ProjectRole.CLIENT)
                 && !scope.hasRole(ProjectRole.PM)
-                && !scope.hasRole(ProjectRole.DEVELOPER);
+                && !scope.hasRole(ProjectRole.DEVELOPER)
+                && !scope.hasRole(ProjectRole.VIEWER);
 
         if (isClientOnly && (!Boolean.TRUE.equals(report.getVisibleToClient()) || report.getStatus() != Report.Status.PUBLISHED)) {
             throw ReportException.accessDenied("Report is not published or visible to client: " + reportId);

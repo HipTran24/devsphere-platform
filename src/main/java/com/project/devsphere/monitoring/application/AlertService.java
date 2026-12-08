@@ -182,6 +182,7 @@ public class AlertService {
                         alert.setAcknowledgedBy(principal.userId());
                     }
                     if (request.assignedTo() != null) {
+                        validateProjectAssignee(workspaceId, projectId, request.assignedTo());
                         alert.setAssignedTo(request.assignedTo());
                     }
                 }
@@ -193,6 +194,7 @@ public class AlertService {
             }
         } else {
             if (request.assignedTo() != null) {
+                validateProjectAssignee(workspaceId, projectId, request.assignedTo());
                 alert.setAssignedTo(request.assignedTo());
             }
         }
@@ -282,6 +284,20 @@ public class AlertService {
         }
 
         return history;
+    }
+
+    private void validateProjectAssignee(UUID workspaceId, UUID projectId, UUID assigneeId) {
+        JdbcTemplate jdbc = jdbcTemplate == null ? null : jdbcTemplate.getIfAvailable();
+        if (jdbc == null || assigneeId == null) {
+            return;
+        }
+        Integer count = jdbc.queryForObject(
+                "SELECT count(*) FROM project_members WHERE project_id = ? AND workspace_id = ? AND user_id = ? AND status = 'ACTIVE'",
+                Integer.class, projectId, workspaceId, assigneeId
+        );
+        if (count == null || count == 0) {
+            throw AlertException.validationFailed("Assigned user must be an active member of this project");
+        }
     }
 
     private UUID resolveWorkspaceId(UUID projectId) {

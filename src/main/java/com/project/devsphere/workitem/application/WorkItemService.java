@@ -124,6 +124,7 @@ public class WorkItemService {
         if (request.sprintId() != null) {
             validateSprintNotClosed(projectId, request.sprintId());
         }
+        validateScopedReferences(projectId, request.parentId(), request.requirementId(), request.milestoneId());
 
         // Calculate next backlog rank
         BigDecimal rank = jdbcTemplate.queryForObject(
@@ -328,6 +329,7 @@ public class WorkItemService {
             params.add(request.labels());
         }
         if (request.parentId() != null) {
+            validateScopedReferences(projectId, request.parentId(), null, null);
             sql.append(", parent_id = ?");
             params.add(request.parentId());
         }
@@ -337,10 +339,12 @@ public class WorkItemService {
             params.add(request.sprintId());
         }
         if (request.milestoneId() != null) {
+            validateScopedReferences(projectId, null, null, request.milestoneId());
             sql.append(", milestone_id = ?");
             params.add(request.milestoneId());
         }
         if (request.requirementId() != null) {
+            validateScopedReferences(projectId, null, request.requirementId(), null);
             sql.append(", requirement_id = ?");
             params.add(request.requirementId());
         }
@@ -723,8 +727,41 @@ public class WorkItemService {
                 (rs, rowNum) -> rs.getString("status"),
                 sprintId, projectId
         );
-        if (!statuses.isEmpty() && "CLOSED".equalsIgnoreCase(statuses.get(0))) {
+        if (statuses.isEmpty()) {
+            throw WorkspaceProjectException.notFound("Sprint not found in this project");
+        }
+        if ("CLOSED".equalsIgnoreCase(statuses.get(0))) {
             throw WorkspaceProjectException.validationFailed("Cannot assign work item to a CLOSED sprint");
+        }
+    }
+
+    private void validateScopedReferences(UUID projectId, UUID parentId, UUID requirementId, UUID milestoneId) {
+        if (parentId != null) {
+            Integer count = jdbcTemplate.queryForObject(
+                    "SELECT count(*) FROM work_items WHERE id = ? AND project_id = ? AND deleted_at IS NULL",
+                    Integer.class, parentId, projectId
+            );
+            if (count == null || count == 0) {
+                throw WorkspaceProjectException.notFound("Parent work item not found in this project");
+            }
+        }
+        if (requirementId != null) {
+            Integer count = jdbcTemplate.queryForObject(
+                    "SELECT count(*) FROM requirements WHERE id = ? AND project_id = ?",
+                    Integer.class, requirementId, projectId
+            );
+            if (count == null || count == 0) {
+                throw WorkspaceProjectException.notFound("Requirement not found in this project");
+            }
+        }
+        if (milestoneId != null) {
+            Integer count = jdbcTemplate.queryForObject(
+                    "SELECT count(*) FROM milestones WHERE id = ? AND project_id = ?",
+                    Integer.class, milestoneId, projectId
+            );
+            if (count == null || count == 0) {
+                throw WorkspaceProjectException.notFound("Milestone not found in this project");
+            }
         }
     }
 
