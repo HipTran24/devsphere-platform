@@ -1,11 +1,12 @@
 openapi: 3.1.0
 info:
   title: DevSphere Operations, Cache, Realtime & Background Jobs Admin API
-  version: 1.1.0
+  version: 1.2.0
   description: >-
     System-administrator operations console endpoints for queue health, live WebSocket telemetry,
-    tiered Redis/fallback cache stats and eviction, background job inspection/retry/requeue/dispatch,
-    Quartz trigger management, and non-prod demo seeding. Every response carries Cache-Control: no-store.
+    tiered Redis/fallback cache stats and eviction, external integration circuit-breaker status and reset,
+    background job inspection/retry/requeue/dispatch, Quartz trigger management, and non-prod demo seeding.
+    Every response carries Cache-Control: no-store.
 servers:
   - url: /api/v1/admin/operations
     description: Operations Admin base path
@@ -102,6 +103,55 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
 
+  /resilience:
+    get:
+      summary: Get external integration circuit-breaker and bulkhead status
+      description: >-
+        Returns live state, failure counters, short-circuit/bulkhead rejection counts, and concurrency limits
+        for all registered outbound integration circuit breakers (ai, github).
+      operationId: getOperationsResilience
+      responses:
+        '200':
+          description: Circuit-breaker status snapshot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResilienceStatusResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /resilience/{name}/reset:
+    post:
+      summary: Manually reset an external integration circuit breaker to CLOSED
+      description: >-
+        Resets the named integration circuit breaker (ai or github) back to CLOSED, zeroes
+        consecutiveFailures, clears openedAt, and records a CIRCUIT_BREAKER_RESET audit log entry.
+      operationId: resetOperationsCircuitBreaker
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [ai, github]
+      responses:
+        '200':
+          description: Circuit breaker reset to CLOSED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BreakerStatus'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
   /jobs:
     get:
       summary: Search dispatchable background jobs
@@ -159,6 +209,55 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+
+  /resilience:
+    get:
+      summary: Get external integration circuit-breaker and bulkhead status
+      description: >-
+        Returns live state, failure counters, short-circuit/bulkhead rejection counts, and concurrency limits
+        for all registered outbound integration circuit breakers (ai, github).
+      operationId: getOperationsResilience
+      responses:
+        '200':
+          description: Circuit-breaker status snapshot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResilienceStatusResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /resilience/{name}/reset:
+    post:
+      summary: Manually reset an external integration circuit breaker to CLOSED
+      description: >-
+        Resets the named integration circuit breaker (ai or github) back to CLOSED, zeroes
+        consecutiveFailures, clears openedAt, and records a CIRCUIT_BREAKER_RESET audit log entry.
+      operationId: resetOperationsCircuitBreaker
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [ai, github]
+      responses:
+        '200':
+          description: Circuit breaker reset to CLOSED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BreakerStatus'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
 
   /jobs/{jobId}/retry:
     post:
@@ -538,6 +637,73 @@ components:
         evictedAt:
           type: string
           format: date-time
+
+    ResilienceStatusResponse:
+      type: object
+      required:
+        - breakers
+        - capturedAt
+      properties:
+        breakers:
+          type: array
+          items:
+            $ref: '#/components/schemas/BreakerStatus'
+        capturedAt:
+          type: string
+          format: date-time
+
+    BreakerStatus:
+      type: object
+      required:
+        - name
+        - state
+        - stateCode
+        - consecutiveFailures
+        - failureThreshold
+        - openCooldownMs
+        - maxConcurrentCalls
+        - activeCalls
+        - totalSuccesses
+        - totalFailures
+        - totalShortCircuited
+        - totalBulkheadRejected
+      properties:
+        name:
+          type: string
+          enum: [ai, github]
+        state:
+          type: string
+          enum: [CLOSED, HALF_OPEN, OPEN]
+        stateCode:
+          type: integer
+          description: Numeric state code (0=CLOSED, 1=HALF_OPEN, 2=OPEN)
+        consecutiveFailures:
+          type: integer
+        failureThreshold:
+          type: integer
+        openCooldownMs:
+          type: integer
+          format: int64
+        maxConcurrentCalls:
+          type: integer
+        activeCalls:
+          type: integer
+        totalSuccesses:
+          type: integer
+          format: int64
+        totalFailures:
+          type: integer
+          format: int64
+        totalShortCircuited:
+          type: integer
+          format: int64
+        totalBulkheadRejected:
+          type: integer
+          format: int64
+        openedAt:
+          type: string
+          format: date-time
+          nullable: true
 
     BackgroundJobResponse:
       type: object

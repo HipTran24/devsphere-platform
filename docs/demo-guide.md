@@ -60,15 +60,23 @@ This guide walks through the end-to-end demonstration of the Week 6 Operational 
 2. Inspect the generated pre-signed URL verifying AWS SigV4 query parameters.
 
 ### Step 5: Metrics, Prometheus & Grafana Dashboards
-1. Access `/actuator/health` to view component health indicators (`quartz`, `jobQueue`, `storage`, `db`).
-2. Open Grafana at `http://localhost:3000` (or through reverse proxy):
-   - **DevSphere API & JVM Dashboard**: Real-time HTTP RPS, latency percentiles, JVM heap utilization.
-   - **Jobs & Solver Dashboard**: Outbox dispatch rate, Quartz job executions, CP-SAT duration.
-   - **Database & Backup Dashboard**: Connection pool active/idle, time since last successful backup.
+1. Access `/actuator/health` and `/actuator/health/readiness` to view component health indicators (`quartz`, `jobQueue`, `storage`, `db`, `redis`).
+2. Inspect Prometheus metrics at `/actuator/prometheus` (14 alert rules in `infra/monitoring/prometheus/alerts.yml`, including `DevSphereExternalCircuitBreakerOpen`, `DevSphereRedisCacheErrorSpike`, `DevSphereDeadLetterJobsPresent`, and `DevSphereExpiredJobLeases`).
+3. Open Grafana at `http://localhost:3000` (or through reverse proxy):
+   - **DevSphere API & JVM Dashboard (`devsphere-api-jvm.json`)**: Real-time HTTP RPS, latency percentiles, JVM heap utilization, `devsphere_cache_requests_total` hit/miss/fallback rates, and `devsphere_external_requests_total` / `devsphere_external_duration_seconds_bucket` AI/GitHub provider telemetry.
+   - **Jobs & Solver Dashboard (`devsphere-jobs-solver.json`)**: Zero-idle-TX `OutboxDispatcherService` dispatch rate (`SCHEDULE_SOLVE`, `NOTIFICATION_EMAIL`, `WEBHOOK_RETRY`), `devsphere_jobs_dead_lettered`, `devsphere_jobs_expired_leases`, `devsphere_solver_active_runs`, `devsphere_solver_rejected_total`, and `devsphere_circuit_breaker_state` (`ai`, `github`).
+   - **Database & Backup Dashboard (`devsphere-database-backup.json`)**: HikariCP active/idle connections, `nightlyBackupCheck` Quartz telemetry, and `devsphere_backup_last_success_timestamp_seconds`.
 
-### Step 6: Disaster Recovery Drill
-Execute a live restore test:
-```bash
-./infra/backup/restore-verify.sh
-```
-Observe the verification report verifying 36+ schema tables, Flyway version 10 integrity, and RTO metric under 5 seconds.
+### Step 6: Integration Resilience, Summary Caching & Disaster Recovery Drill
+1. Inspect live AI & GitHub circuit-breaker status and reset a tripped breaker:
+   ```bash
+   curl -H "Authorization: Bearer $TOKEN" http://localhost:8080/api/v1/admin/operations/resilience
+   curl -X POST -H "Authorization: Bearer $TOKEN" http://localhost:8080/api/v1/admin/operations/resilience/ai/reset
+   ```
+2. Verify `CACHE_PROJECT_SUMMARY` (`project-summary`) cache hits on `GET /api/v1/client-portal/workspaces/{ws}/projects/{proj}/overview` and post-commit invalidation on project/milestone/report updates.
+3. Execute a live encrypted backup and hardened restore drill (`--exit-on-error`):
+   ```bash
+   ./infra/backup/backup-postgres.sh --local-only
+   ./infra/backup/restore-verify.sh
+   ```
+   Observe the verification report verifying 36+ schema tables, Flyway `10:t` integrity, `Restored entity rows: users=... projects=... work_items=...`, and RTO.
