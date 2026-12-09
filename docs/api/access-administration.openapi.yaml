@@ -502,6 +502,298 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
 
+  /auth/google/start:
+    get:
+      summary: Start Google OAuth2 PKCE login handshake
+      description: Issues a single-use OAuth state and S256 PKCE code challenge stored in Redis/memory with a 600-second TTL and returns the Google authorization URL. Rate-limited per client IP.
+      operationId: startGoogleOAuth
+      responses:
+        '200':
+          description: PKCE authorization challenge issued
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                example: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OAuthStartResult'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          description: Google OAuth2 provider not configured (OAUTH_NOT_CONFIGURED)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+
+  /auth/google/callback:
+    get:
+      summary: Complete Google OAuth2 PKCE login callback
+      description: Exchanges the authorization code with PKCE code_verifier, enforces verified email and active account status, creates or links the user without automatic workspace/project privileges, sets the __Secure-devsphere-refresh HttpOnly cookie, and returns a short-lived Bearer access token.
+      operationId: completeGoogleOAuthCallback
+      parameters:
+        - name: code
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: state
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Google OAuth2 login succeeded
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                example: no-store
+            Set-Cookie:
+              description: __Secure-devsphere-refresh HttpOnly, Secure, SameSite=Lax, Path=/api/v1/auth
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GoogleCallbackResponse'
+        '401':
+          description: Invalid or replayed OAuth state (OAUTH_STATE_INVALID)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '403':
+          description: Provider email is not verified (EMAIL_UNVERIFIED)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '409':
+          description: Conflicting Google subject already linked to email (OAUTH_ACCOUNT_CONFLICT)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '423':
+          description: Account is locked (ACCOUNT_LOCKED)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '502':
+          description: Upstream provider exchange failed (OAUTH_PROVIDER_ERROR)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+
+  /auth/github/start:
+    get:
+      summary: Start GitHub OAuth2 PKCE identity linking handshake
+      description: Requires an authenticated Bearer session. Issues a single-use OAuth state bound to the authenticated userId and S256 PKCE challenge.
+      operationId: startGitHubOAuthLink
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: PKCE authorization challenge issued for GitHub linking
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                example: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OAuthStartResult'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          description: GitHub OAuth2 provider not configured (OAUTH_NOT_CONFIGURED)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+
+  /auth/github/callback:
+    get:
+      summary: Complete GitHub OAuth2 PKCE identity linking callback
+      description: Exchanges the authorization code with PKCE code_verifier, links the GitHub identity into oauth_accounts for the state-bound user, and records GITHUB_ACCOUNT_LINKED in audit_logs. Used by PostgreSQL V006 ds_review_evidence trigger for human PR review independence.
+      operationId: completeGitHubOAuthCallback
+      parameters:
+        - name: code
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: state
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: GitHub account linked
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                example: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GitHubLinkResult'
+        '401':
+          description: Invalid or replayed OAuth state (OAUTH_STATE_INVALID)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '409':
+          description: GitHub account already linked to another user (OAUTH_ACCOUNT_CONFLICT)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '502':
+          description: Upstream provider exchange failed (OAUTH_PROVIDER_ERROR)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+
+  /users/me:
+    get:
+      summary: Get authenticated user profile and linked OAuth accounts
+      operationId: getMyProfile
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Current user profile
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                example: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfileResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    patch:
+      summary: Update authenticated user display name or avatar key
+      description: Enforces optimistic locking via expectedVersion and path-traversal validation on avatarKey.
+      operationId: updateMyProfile
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateUserProfileRequest'
+      responses:
+        '200':
+          description: Updated user profile
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                example: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfileResponse'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          description: Optimistic version conflict (VERSION_CONFLICT)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+
+  /users/me/sessions:
+    get:
+      summary: List active session families for the authenticated user
+      operationId: listMySessions
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Active session families
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                example: no-store
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SessionSummary'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /users/me/sessions/{familyId}:
+    delete:
+      summary: Revoke a specific session family owned by the authenticated user
+      operationId: revokeMySession
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: familyId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Session family revoked
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: Active session family not found (SESSION_NOT_FOUND)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+
+  /users/me/github:
+    delete:
+      summary: Unlink GitHub OAuth account from authenticated user
+      description: Rejects unlinking with 409 LAST_AUTH_METHOD if GitHub is the user's sole authentication method.
+      operationId: unlinkMyGitHub
+      security:
+        - BearerAuth: []
+      responses:
+        '204':
+          description: GitHub identity unlinked
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: No linked GitHub account found (OAUTH_LINK_NOT_FOUND)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '409':
+          description: Cannot remove sole authentication method (LAST_AUTH_METHOD)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+
 components:
   securitySchemes:
     BearerAuth:
@@ -1061,6 +1353,177 @@ components:
           type: string
           format: date-time
 
+    OAuthStartResult:
+      type: object
+      required:
+        - provider
+        - authorizationUrl
+        - state
+        - expiresInSeconds
+      properties:
+        provider:
+          type: string
+          enum: [GOOGLE, GITHUB]
+        authorizationUrl:
+          type: string
+          format: uri
+        state:
+          type: string
+        expiresInSeconds:
+          type: integer
+          format: int64
+
+    AuthenticatedUserSummary:
+      type: object
+      required:
+        - userId
+        - email
+        - displayName
+        - systemRole
+      properties:
+        userId:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        displayName:
+          type: string
+        systemRole:
+          $ref: '#/components/schemas/SystemRole'
+
+    GoogleCallbackResponse:
+      type: object
+      required:
+        - accessToken
+        - expiresAt
+        - newAccount
+        - user
+      properties:
+        accessToken:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+        newAccount:
+          type: boolean
+        user:
+          $ref: '#/components/schemas/AuthenticatedUserSummary'
+
+    GitHubLinkResult:
+      type: object
+      required:
+        - githubLogin
+        - providerSubject
+        - linked
+        - linkedAt
+      properties:
+        githubLogin:
+          type: string
+        providerSubject:
+          type: string
+        linked:
+          type: boolean
+        linkedAt:
+          type: string
+          format: date-time
+
+    LinkedOAuthSummary:
+      type: object
+      required:
+        - provider
+        - linkedAt
+      properties:
+        provider:
+          type: string
+          enum: [GOOGLE, GITHUB]
+        providerLogin:
+          type: string
+          nullable: true
+        linkedAt:
+          type: string
+          format: date-time
+
+    UserProfileResponse:
+      type: object
+      required:
+        - userId
+        - email
+        - displayName
+        - systemRole
+        - status
+        - version
+        - hasPassword
+        - oauthAccounts
+      properties:
+        userId:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        displayName:
+          type: string
+        avatarKey:
+          type: string
+          nullable: true
+        systemRole:
+          $ref: '#/components/schemas/SystemRole'
+        status:
+          $ref: '#/components/schemas/UserStatus'
+        emailVerifiedAt:
+          type: string
+          format: date-time
+          nullable: true
+        version:
+          type: integer
+          format: int64
+        hasPassword:
+          type: boolean
+        oauthAccounts:
+          type: array
+          items:
+            $ref: '#/components/schemas/LinkedOAuthSummary'
+
+    UpdateUserProfileRequest:
+      type: object
+      required:
+        - expectedVersion
+      properties:
+        displayName:
+          type: string
+          nullable: true
+        avatarKey:
+          type: string
+          nullable: true
+        clearAvatar:
+          type: boolean
+          nullable: true
+        expectedVersion:
+          type: integer
+          format: int64
+          minimum: 0
+
+    SessionSummary:
+      type: object
+      required:
+        - familyId
+        - issuedAt
+        - expiresAt
+        - current
+      properties:
+        familyId:
+          type: string
+          format: uuid
+        issuedAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+        current:
+          type: boolean
+
   responses:
     ValidationFailed:
       description: Input validation failed or out-of-bounds parameter
@@ -1085,6 +1548,13 @@ components:
 
     ResourceNotFound:
       description: Target entity was not found
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+
+    RateLimited:
+      description: Public endpoint IP rate limit exceeded (RATE_LIMITED)
       content:
         application/problem+json:
           schema:

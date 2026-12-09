@@ -40,7 +40,10 @@ public class PublicEndpointRateLimitFilter extends OncePerRequestFilter {
             ROUTES.matcher(HttpMethod.POST, "/api/v1/auth/forgot-password/verify"),
             ROUTES.matcher(HttpMethod.POST, "/api/v1/auth/reset-password"),
             ROUTES.matcher(HttpMethod.POST, "/api/v1/auth/refresh"),
-            ROUTES.matcher(HttpMethod.POST, "/api/v1/auth/logout")
+            ROUTES.matcher(HttpMethod.POST, "/api/v1/auth/logout"),
+            ROUTES.matcher(HttpMethod.GET, "/api/v1/auth/google/start"),
+            ROUTES.matcher(HttpMethod.GET, "/api/v1/auth/google/callback"),
+            ROUTES.matcher(HttpMethod.GET, "/api/v1/auth/github/callback")
     );
     private static final RequestMatcher WEBHOOK_ENDPOINTS =
             ROUTES.matcher(HttpMethod.POST, "/api/v1/github/webhook");

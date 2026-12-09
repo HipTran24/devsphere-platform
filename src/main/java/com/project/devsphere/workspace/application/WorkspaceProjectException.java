@@ -105,6 +105,10 @@ public class WorkspaceProjectException extends RuntimeException {
         return new WorkspaceProjectException(HttpStatus.CONFLICT, "INVALID_STATE_TRANSITION", message);
     }
 
+    public static WorkspaceProjectException stateTransitionInvalid(String message) {
+        return new WorkspaceProjectException(HttpStatus.CONFLICT, "STATE_TRANSITION_INVALID", message);
+    }
+
     public static WorkspaceProjectException taskAcceptanceRequiresPm(String message) {
         return new WorkspaceProjectException(HttpStatus.FORBIDDEN, "TASK_ACCEPTANCE_REQUIRES_PM", message);
     }

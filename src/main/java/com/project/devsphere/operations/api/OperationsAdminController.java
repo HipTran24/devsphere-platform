@@ -4,6 +4,7 @@ import com.project.devsphere.administration.api.dto.AdminPageResponse;
 import com.project.devsphere.identity.application.AccessPolicy;
 import com.project.devsphere.identity.application.SessionService;
 import com.project.devsphere.operations.api.dto.BackgroundJobResponse;
+import com.project.devsphere.operations.api.dto.BackupStatusResponse;
 import com.project.devsphere.operations.api.dto.CacheEvictRequest;
 import com.project.devsphere.operations.api.dto.CacheEvictResponse;
 import com.project.devsphere.operations.api.dto.CacheStatsResponse;
@@ -13,6 +14,7 @@ import com.project.devsphere.operations.api.dto.OperationsHealthResponse;
 import com.project.devsphere.operations.api.dto.OperationsRealtimeResponse;
 import com.project.devsphere.operations.api.dto.QuartzTriggerResponse;
 import com.project.devsphere.operations.api.dto.ResilienceStatusResponse;
+import com.project.devsphere.operations.api.dto.RetentionPurgeResponse;
 import com.project.devsphere.operations.application.DemoSeedDataService;
 import com.project.devsphere.operations.application.DemoSeedResultResponse;
 import com.project.devsphere.operations.application.OperationsAdminService;
@@ -182,6 +184,24 @@ public class OperationsAdminController {
             @PathVariable String jobName) {
         accessPolicy.requireSystemAdmin(principal);
         return noStore(HttpStatus.ACCEPTED, operationsAdminService.triggerJob(jobName, principal));
+    }
+
+    @GetMapping("/backups")
+    public ResponseEntity<BackupStatusResponse> backups(@AuthenticationPrincipal SessionService.Principal principal) {
+        accessPolicy.requireSystemAdmin(principal);
+        return noStore(HttpStatus.OK, operationsAdminService.backupStatus());
+    }
+
+    @PostMapping("/backups/verify")
+    public ResponseEntity<BackupStatusResponse> verifyBackup(@AuthenticationPrincipal SessionService.Principal principal) {
+        accessPolicy.requireSystemAdmin(principal);
+        return noStore(HttpStatus.OK, operationsAdminService.verifyBackupNow(principal));
+    }
+
+    @PostMapping("/maintenance/purge-expired")
+    public ResponseEntity<RetentionPurgeResponse> purgeExpired(@AuthenticationPrincipal SessionService.Principal principal) {
+        accessPolicy.requireSystemAdmin(principal);
+        return noStore(HttpStatus.OK, operationsAdminService.purgeExpiredOperationsData(principal));
     }
 
     @PostMapping("/seed-demo")

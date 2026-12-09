@@ -522,6 +522,79 @@ class InfraConfigTests(unittest.TestCase):
             with self.subTest(var=expected):
                 self.assertIn(expected, content)
 
+    def test_release_verify_script_and_ci_cd_wiring(self):
+        """verify-release-v1.sh must exist, be executable/valid, and be wired into CI and CD gates."""
+        script_path = REPO_ROOT / "infra" / "release" / "verify-release-v1.sh"
+        self.assertTrue(script_path.exists(), "infra/release/verify-release-v1.sh not found")
+        self.assertTrue(os.access(script_path, os.X_OK), "verify-release-v1.sh must be executable")
+
+        res = subprocess.run(["bash", "-n", str(script_path)], capture_output=True, text=True)
+        self.assertEqual(res.returncode, 0, f"bash -n failed for verify-release-v1.sh:\n{res.stderr}")
+
+        ci_content = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        self.assertIn("infra/release/verify-release-v1.sh", ci_content)
+
+        cd_content = (REPO_ROOT / ".github" / "workflows" / "cd-aws-deploy.yml").read_text(encoding="utf-8")
+        self.assertIn("infra/release/verify-release-v1.sh", cd_content)
+
+    def test_spring_environment_profiles_and_backup_retention_properties(self):
+        """local, staging, and prod profiles must enforce environment-appropriate defaults with zero secrets."""
+        resources_dir = REPO_ROOT / "src" / "main" / "resources"
+        local_props = (resources_dir / "application-local.properties").read_text(encoding="utf-8")
+        staging_props = (resources_dir / "application-staging.properties").read_text(encoding="utf-8")
+        prod_props = (resources_dir / "application-prod.properties").read_text(encoding="utf-8")
+        base_props = (resources_dir / "application.properties").read_text(encoding="utf-8")
+
+        self.assertIn("devsphere.storage.s3.mode=${STORAGE_MODE:local}", local_props)
+        self.assertIn("devsphere.ai.allow-loopback-self-host=true", local_props)
+        self.assertIn("devsphere.github.app.allow-loopback-api=true", local_props)
+        self.assertIn("devsphere.auth.oauth.allow-loopback=true", local_props)
+
+        for env_name, content in (("staging", staging_props), ("prod", prod_props)):
+            with self.subTest(profile=env_name):
+                self.assertIn("management.server.port=8081", content)
+                self.assertIn("server.forward-headers-strategy=framework", content)
+                self.assertIn("devsphere.ai.allow-loopback-self-host=false", content)
+                self.assertIn("devsphere.github.app.allow-loopback-api=false", content)
+                self.assertIn("devsphere.auth.oauth.allow-loopback=false", content)
+
+        self.assertIn("devsphere.storage.s3.mode=${STORAGE_MODE:aws}", staging_props)
+        self.assertIn("devsphere.seed.demo.enabled=${DEVSPHERE_SEED_DEMO_ENABLED:false}", staging_props)
+        self.assertIn("devsphere.seed.demo.enabled=false", prod_props)
+
+        for expected in (
+            "devsphere.backup.directory=${BACKUP_DIRECTORY:}",
+            "devsphere.operations.retention.sessions-days=${RETENTION_SESSIONS_DAYS:30}",
+            "devsphere.operations.retention.tokens-days=${RETENTION_TOKENS_DAYS:7}",
+            "devsphere.operations.retention.jobs-days=${RETENTION_JOBS_DAYS:30}",
+            "devsphere.operations.retention.github-events-days=${RETENTION_GITHUB_EVENTS_DAYS:90}",
+        ):
+            with self.subTest(prop=expected):
+                self.assertIn(expected, base_props)
+
+        forbidden = [
+            re.compile(r"-----BEGIN (RSA|OPENSSH|EC|DSA|PRIVATE) KEY-----"),
+            re.compile(r"AKIA[0-9A-Z]{16}"),
+            re.compile(r"sk-[A-Za-z0-9_-]{12,}"),
+        ]
+        for name, content in (("local", local_props), ("staging", staging_props), ("prod", prod_props)):
+            for pat in forbidden:
+                self.assertIsNone(pat.search(content), f"application-{name}.properties contains secret pattern")
+
+    def test_ai_golden_evals_wired_in_ci_and_cd(self):
+        """AI golden eval suite must exist and be wired into both CI and CD verification gates."""
+        dataset_path = REPO_ROOT / "tests" / "ai-evals" / "golden_dataset.json"
+        eval_test_path = REPO_ROOT / "tests" / "ai-evals" / "test_ai_golden_evals.py"
+        self.assertTrue(dataset_path.exists(), "tests/ai-evals/golden_dataset.json not found")
+        self.assertTrue(eval_test_path.exists(), "tests/ai-evals/test_ai_golden_evals.py not found")
+
+        expected_cmd = "python3 -m unittest discover -s tests/ai-evals -v"
+        ci_content = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        self.assertIn(expected_cmd, ci_content)
+
+        cd_content = (REPO_ROOT / ".github" / "workflows" / "cd-aws-deploy.yml").read_text(encoding="utf-8")
+        self.assertIn(expected_cmd, cd_content)
+
 
 if __name__ == "__main__":
     unittest.main()

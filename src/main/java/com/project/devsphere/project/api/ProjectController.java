@@ -2,7 +2,10 @@ package com.project.devsphere.project.api;
 
 import com.project.devsphere.identity.application.SessionService;
 import com.project.devsphere.project.api.dto.ActivateProjectRequest;
+import com.project.devsphere.project.api.dto.ArchiveProjectRequest;
+import com.project.devsphere.project.api.dto.CompleteProjectRequest;
 import com.project.devsphere.project.api.dto.CreateProjectRequest;
+import com.project.devsphere.project.api.dto.HoldProjectRequest;
 import com.project.devsphere.project.api.dto.ProjectResponse;
 import com.project.devsphere.project.api.dto.UpdateProjectRequest;
 import com.project.devsphere.project.application.ActivateProjectCommand;
@@ -12,7 +15,6 @@ import com.project.devsphere.project.application.UpdateProjectCommand;
 import com.project.devsphere.project.domain.Project;
 import com.project.devsphere.workspace.application.WorkspaceProjectException;
 import jakarta.validation.Valid;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
@@ -75,10 +77,7 @@ public class ProjectController {
             throw WorkspaceProjectException.accessDenied("Authentication required");
         }
 
-        List<Project> projects = projectService.listProjects(principal, workspaceId);
-        List<ProjectResponse> responses = projects.stream()
-                .map(this::toResponse)
-                .toList();
+        List<ProjectResponse> responses = projectService.listProjectResponses(principal, workspaceId);
 
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
@@ -95,10 +94,10 @@ public class ProjectController {
             throw WorkspaceProjectException.accessDenied("Authentication required");
         }
 
-        Project project = projectService.getProject(principal, workspaceId, projectId);
+        ProjectResponse response = projectService.getProjectResponse(principal, workspaceId, projectId);
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
-                .body(toResponse(project));
+                .body(response);
     }
 
     @PatchMapping("/{projectId}")
@@ -148,6 +147,57 @@ public class ProjectController {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(toResponse(project));
+    }
+
+    @PostMapping("/{projectId}/hold")
+    public ResponseEntity<ProjectResponse> holdProject(
+            @AuthenticationPrincipal SessionService.Principal principal,
+            @PathVariable UUID workspaceId,
+            @PathVariable UUID projectId,
+            @Valid @RequestBody HoldProjectRequest request) {
+
+        if (principal == null) {
+            throw WorkspaceProjectException.accessDenied("Authentication required");
+        }
+
+        ProjectResponse response = projectService.holdProject(principal, workspaceId, projectId, request);
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(response);
+    }
+
+    @PostMapping("/{projectId}/complete")
+    public ResponseEntity<ProjectResponse> completeProject(
+            @AuthenticationPrincipal SessionService.Principal principal,
+            @PathVariable UUID workspaceId,
+            @PathVariable UUID projectId,
+            @Valid @RequestBody CompleteProjectRequest request) {
+
+        if (principal == null) {
+            throw WorkspaceProjectException.accessDenied("Authentication required");
+        }
+
+        ProjectResponse response = projectService.completeProject(principal, workspaceId, projectId, request);
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(response);
+    }
+
+    @PostMapping("/{projectId}/archive")
+    public ResponseEntity<ProjectResponse> archiveProject(
+            @AuthenticationPrincipal SessionService.Principal principal,
+            @PathVariable UUID workspaceId,
+            @PathVariable UUID projectId,
+            @Valid @RequestBody ArchiveProjectRequest request) {
+
+        if (principal == null) {
+            throw WorkspaceProjectException.accessDenied("Authentication required");
+        }
+
+        ProjectResponse response = projectService.archiveProject(principal, workspaceId, projectId, request);
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(response);
     }
 
     private ProjectResponse toResponse(Project p) {

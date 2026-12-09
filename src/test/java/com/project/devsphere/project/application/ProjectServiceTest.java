@@ -3,6 +3,10 @@ package com.project.devsphere.project.application;
 import com.project.devsphere.identity.application.AccessPolicy;
 import com.project.devsphere.identity.application.SessionService;
 import com.project.devsphere.identity.domain.ProjectRole;
+import com.project.devsphere.project.api.dto.ArchiveProjectRequest;
+import com.project.devsphere.project.api.dto.CompleteProjectRequest;
+import com.project.devsphere.project.api.dto.HoldProjectRequest;
+import com.project.devsphere.project.api.dto.ProjectResponse;
 import com.project.devsphere.project.domain.Project;
 import com.project.devsphere.project.domain.ProjectMember;
 import com.project.devsphere.project.domain.ProjectMemberRole;
@@ -33,6 +37,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -359,5 +364,78 @@ class ProjectServiceTest {
                     assertThat(wpe.getCode()).isEqualTo("VALIDATION_FAILED");
                     assertThat(wpe.getMessage()).contains("Designated deadline approver must be an active CLIENT member of the project");
                 });
+    }
+
+    @Test
+    void holdProject_activeToOnHold_succeeds() {
+        Project p = new Project();
+        p.setId(projectId);
+        p.setWorkspaceId(workspaceId);
+        p.setStatus(Project.Status.ACTIVE);
+        p.setVersion(2L);
+
+        when(projectRepository.findById(projectId)).thenReturn(Optional.of(p));
+        when(projectRepository.save(any(Project.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        ProjectResponse response = projectService.holdProject(
+                principal, workspaceId, projectId, new HoldProjectRequest("Pause for dependency", 2L)
+        );
+
+        assertThat(response.status()).isEqualTo(Project.Status.ON_HOLD);
+        verify(accessPolicy).requireProjectRole(principal, workspaceId, projectId, ProjectRole.PM);
+        verify(projectRepository).flush();
+    }
+
+    @Test
+    void completeProject_activeSprintOpen_throwsStateTransitionInvalid() {
+        Project p = new Project();
+        p.setId(projectId);
+        p.setWorkspaceId(workspaceId);
+        p.setStatus(Project.Status.ACTIVE);
+        p.setVersion(4L);
+
+        when(projectRepository.findById(projectId)).thenReturn(Optional.of(p));
+        when(jdbcTemplate.queryForObject(
+                eq("SELECT count(*) FROM sprints WHERE project_id = ? AND status = 'ACTIVE'"),
+                eq(Integer.class),
+                eq(projectId)
+        )).thenReturn(1);
+
+        assertThatThrownBy(() -> projectService.completeProject(
+                principal, workspaceId, projectId, new CompleteProjectRequest(true, 4L)
+        ))
+                .isInstanceOf(WorkspaceProjectException.class)
+                .satisfies(ex -> {
+                    WorkspaceProjectException wpe = (WorkspaceProjectException) ex;
+                    assertThat(wpe.getStatus()).isEqualTo(HttpStatus.CONFLICT);
+                    assertThat(wpe.getCode()).isEqualTo("STATE_TRANSITION_INVALID");
+                });
+        verify(projectRepository, never()).save(any());
+    }
+
+    @Test
+    void archiveProject_activeWithZeroActivePms_emergencyOrphanCleanupSucceeds() {
+        Project p = new Project();
+        p.setId(projectId);
+        p.setWorkspaceId(workspaceId);
+        p.setStatus(Project.Status.ACTIVE);
+        p.setVersion(5L);
+
+        when(projectRepository.findById(projectId)).thenReturn(Optional.of(p));
+        when(jdbcTemplate.queryForObject(
+                eq("SELECT count(*) FROM project_members m WHERE m.project_id = ? AND ds_has_project_role(?, m.user_id, 'PM')"),
+                eq(Integer.class),
+                eq(projectId),
+                eq(projectId)
+        )).thenReturn(0);
+        when(projectRepository.save(any(Project.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        ProjectResponse response = projectService.archiveProject(
+                principal, workspaceId, projectId, new ArchiveProjectRequest(true, 5L)
+        );
+
+        assertThat(response.status()).isEqualTo(Project.Status.ARCHIVED);
+        verify(accessPolicy).requireWorkspaceOwner(principal, workspaceId);
+        verify(projectRepository).flush();
     }
 }

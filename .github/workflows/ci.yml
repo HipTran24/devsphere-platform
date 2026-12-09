@@ -196,9 +196,17 @@ jobs:
         run: |
           python3 -m unittest discover -s tests/ai -v
 
+      - name: Run AI Golden Eval Dataset Tests
+        run: |
+          python3 -m unittest discover -s tests/ai-evals -v
+
       - name: Run Infrastructure & Security Configuration Tests
         run: |
           python3 -m unittest discover -s tests/infra -v
+
+      - name: Run Release Readiness Verification Gate
+        run: |
+          bash infra/release/verify-release-v1.sh
 
   docker-package-verify:
     name: Docker Image Build & Non-Root Verify
