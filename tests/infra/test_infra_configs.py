@@ -385,6 +385,111 @@ class InfraConfigTests(unittest.TestCase):
                 f"cd-aws-deploy.yml contains forbidden literal matching {pat.pattern}",
             )
 
+    def test_nginx_websocket_exact_location_and_body_size(self):
+        """Nginx must route exact /ws STOMP endpoint to backend, enforce 20m body size, and restrict /actuator."""
+        nginx_conf = (REPO_ROOT / "infra" / "nginx" / "nginx.conf").read_text(encoding="utf-8")
+        self.assertIn("client_max_body_size 20m;", nginx_conf)
+
+        devsphere_conf = (REPO_ROOT / "infra" / "nginx" / "conf.d" / "devsphere.conf").read_text(encoding="utf-8")
+        self.assertIn("location = /ws", devsphere_conf)
+        self.assertIn("location /ws/", devsphere_conf)
+        self.assertLess(
+            devsphere_conf.index("location = /ws"),
+            devsphere_conf.index("location /ws/"),
+            "location = /ws must appear above location /ws/",
+        )
+        self.assertIn("client_max_body_size 20m;", devsphere_conf)
+        self.assertIn("limit_conn conn_per_ip 10;", devsphere_conf)
+        self.assertIn("include /etc/nginx/snippets/proxy-backend.conf;", devsphere_conf)
+        self.assertIn("proxy_set_header Upgrade $http_upgrade;", devsphere_conf)
+        self.assertIn("proxy_set_header Connection $connection_upgrade;", devsphere_conf)
+        self.assertIn("proxy_read_timeout 3600s;", devsphere_conf)
+        self.assertIn("proxy_send_timeout 3600s;", devsphere_conf)
+        self.assertIn("location ^~ /actuator/", devsphere_conf)
+        self.assertIn("deny all;", devsphere_conf)
+
+    def test_deploy_sh_hardening_rollback_and_ws_smoke_check(self):
+        """deploy.sh must harden Secrets Manager parsing, snapshot state, support --rollback, and smoke-check /ws."""
+        deploy_path = REPO_ROOT / "infra" / "aws" / "deploy.sh"
+        self.assertTrue(deploy_path.exists(), "infra/aws/deploy.sh not found")
+        self.assertTrue(os.access(deploy_path, os.X_OK), "infra/aws/deploy.sh must be executable")
+        content = deploy_path.read_text(encoding="utf-8")
+
+        for expected in (
+            "--from-secrets-manager",
+            "--skip-backup",
+            "--rollback",
+            "^[A-Z_][A-Z0-9_]*$",
+            "os.replace",
+            "0o600",
+            ".deploy-previous-state",
+            "IMAGE_TAG",
+            "/healthz",
+            "/actuator/health",
+            "/ws",
+            "Upgrade: websocket",
+            "text/html",
+        ):
+            with self.subTest(expected=expected):
+                self.assertIn(expected, content)
+
+    def test_rotate_secrets_script_and_governance_files(self):
+        """rotate-secrets.sh must be valid/executable and all root governance files must exist."""
+        rotate_path = REPO_ROOT / "infra" / "aws" / "rotate-secrets.sh"
+        self.assertTrue(rotate_path.exists(), "infra/aws/rotate-secrets.sh not found")
+        self.assertTrue(os.access(rotate_path, os.X_OK), "infra/aws/rotate-secrets.sh must be executable")
+
+        res = subprocess.run(["bash", "-n", str(rotate_path)], capture_output=True, text=True)
+        self.assertEqual(res.returncode, 0, f"bash -n failed for rotate-secrets.sh:\n{res.stderr}")
+
+        content = rotate_path.read_text(encoding="utf-8")
+        for expected in (
+            "--secret-id",
+            "--rotate",
+            "--dry-run",
+            "--redeploy",
+            "AUTH_SESSION_SIGNING_KEY",
+            "AUTH_OTP_HMAC_KEY",
+            "BACKUP_ENCRYPTION_KEY",
+            "STORAGE_SIGNING_SECRET",
+            "openssl rand -base64 48",
+            "file:///dev/stdin",
+            "--from-secrets-manager",
+            "--skip-build",
+            "--skip-backup",
+        ):
+            with self.subTest(expected=expected):
+                self.assertIn(expected, content)
+
+        for gov_file in ("LICENSE", "CODE_OF_CONDUCT.md", "SECURITY.md", "CONTRIBUTING.md", "README.md"):
+            with self.subTest(file=gov_file):
+                path = REPO_ROOT / gov_file
+                self.assertTrue(path.exists(), f"{gov_file} missing from repository root")
+                self.assertGreater(len(path.read_text(encoding="utf-8").strip()), 0)
+
+        license_text = (REPO_ROOT / "LICENSE").read_text(encoding="utf-8")
+        self.assertIn("MIT License", license_text)
+        self.assertIn("DevSphere Platform", license_text)
+
+        coc_text = (REPO_ROOT / "CODE_OF_CONDUCT.md").read_text(encoding="utf-8")
+        self.assertIn("Contributor Covenant", coc_text)
+        self.assertIn("2.1", coc_text)
+        self.assertIn("DevSphere Platform", coc_text)
+
+    def test_env_example_documents_m10_resilience_variables(self):
+        """Verify .env.example documents Week 10 resilience variables with zero secrets."""
+        content = (REPO_ROOT / ".env.example").read_text(encoding="utf-8")
+        for expected in (
+            "RESILIENCE_AI_FAILURE_THRESHOLD=5",
+            "RESILIENCE_AI_OPEN_COOLDOWN_MS=30000",
+            "RESILIENCE_AI_MAX_CONCURRENT=16",
+            "RESILIENCE_GITHUB_FAILURE_THRESHOLD=5",
+            "RESILIENCE_GITHUB_OPEN_COOLDOWN_MS=30000",
+            "RESILIENCE_GITHUB_MAX_CONCURRENT=16",
+        ):
+            with self.subTest(var=expected):
+                self.assertIn(expected, content)
+
 
 if __name__ == "__main__":
     unittest.main()
