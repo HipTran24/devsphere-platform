@@ -40,8 +40,9 @@ graph TD
 To prevent distributed transaction anomalies across PostgreSQL and external message sinks, DevSphere implements the Transactional Outbox pattern:
 - Domain mutations write events to the `background_jobs` table within the active database transaction.
 - The `OutboxDispatcherJob` runs periodically via Quartz, claiming batches with optimistic locking and exponential backoff retry logic.
-- Supported dispatchable jobs include `WEBHOOK_RETRY` (`WebhookRetryJobHandler`) and `SCHEDULE_SOLVE` (`ScheduleSolveJobHandler` for `POST .../plan-proposals/{proposalId}/solve-async`).
-- Failed events transition to dead-letter states after exceeding maximum retry attempts, triggering Prometheus alerts; operators can inspect and requeue them via `POST /api/v1/admin/operations/jobs/{jobId}/requeue` or `POST /api/v1/admin/webhooks/{eventId}/retry`.
+- Supported dispatchable jobs include `WEBHOOK_RETRY` (`WebhookRetryJobHandler`), `NOTIFICATION_EMAIL` (`NotificationEmailJobHandler`), and `SCHEDULE_SOLVE` (`ScheduleSolveJobHandler` for `POST .../plan-proposals/{proposalId}/solve-async`).
+- **Zero-Idle-TX Dispatcher (`JobHandler#requiresOuterTransaction()`)**: Handlers performing external network I/O or CPU-bound CP-SAT solving (`ScheduleSolveJobHandler`, `NotificationEmailJobHandler`) override `requiresOuterTransaction()` to `false`, preventing `OutboxDispatcherService` from holding PostgreSQL connections idle-in-transaction during remote I/O or solver execution.
+- Failed events transition to dead-letter states after exceeding maximum retry attempts, triggering Prometheus alerts (`DevSphereDeadLetterJobsPresent`); operators can inspect and requeue them via `POST /api/v1/admin/operations/jobs/{jobId}/requeue` or `POST /api/v1/admin/webhooks/{eventId}/retry`.
 
 ### 2. Quartz Scheduler In-Memory Architecture
 - `org.springframework.boot:spring-boot-starter-quartz` is configured with `spring.quartz.job-store-type=memory`.
@@ -53,8 +54,8 @@ To prevent distributed transaction anomalies across PostgreSQL and external mess
   - `UP` (`mode=in-memory-fallback`) when `devsphere.redis.enabled=false`.
   - `UP` (`mode=redis`) when enabled and `PING -> PONG` succeeds.
   - `DOWN` when enabled and unreachable or the circuit breaker is open.
-- `DevSphereCacheManager` implements Spring's `CacheManager` for three bounded regions (`control-tower-cpm` 30s TTL, `project-summary` 60s TTL, `workspace-ai-config` 60s TTL; JSON-serialized in Redis with a per-cache thread-safe bounded LRU+TTL in-memory fallback of 2,000 entries).
-- `PostCommitCacheEvictor` invalidates project/workspace cache entries via `TransactionSynchronization.afterCommit()` whenever `WorkItemService`, `DependencyService`, or `PlanProposalService` commits a mutation, ensuring rolled-back transactions never evict valid state and Redis I/O never executes inside active DB write transactions.
+- `DevSphereCacheManager` implements Spring's `CacheManager` for three bounded regions (`control-tower-cpm` 30s TTL, `project-summary` (`CACHE_PROJECT_SUMMARY`) 60s TTL, `workspace-ai-config` 60s TTL; JSON-serialized in Redis with a per-cache thread-safe bounded LRU+TTL in-memory fallback of 2,000 entries).
+- `ClientPortalService.getClientProjectOverview` caches project summaries under `CACHE_PROJECT_SUMMARY` after `AccessPolicy.requireProjectMember` verification; `PostCommitCacheEvictor` invalidates project/workspace cache entries via `TransactionSynchronization.afterCommit()` whenever `WorkItemService`, `DependencyService`, `PlanProposalService`, `ProjectService`, `ReportService`, or `ClientPortalService` commits a mutation, ensuring rolled-back transactions never evict valid state and Redis I/O never executes inside active DB write transactions.
 - **Authorization Invariant**: `AccessPolicy` RBAC and session checks are never cached and always query live PostgreSQL.
 
 ### 4. CP-SAT Solver Optimization, Concurrency Guardrails & Split Transactions
@@ -77,3 +78,10 @@ To prevent distributed transaction anomalies across PostgreSQL and external mess
 - Nginx blocks public access to `/actuator/**` by default while allowing `/actuator/health` for orchestrator probes.
 - Scrapes on `/actuator/prometheus` require `ROLE_ADMIN` bearer token authorization, automatically refreshed via helper scripts.
 - Week 9 extends `OperationsMetrics` with bounded-tag Prometheus telemetry for caching (`devsphere_cache_requests_total`, `devsphere_cache_evictions_total`) and CP-SAT concurrency (`devsphere_solver_active_runs`, `devsphere_solver_rejected_total`, `devsphere_solver_duration_seconds`).
+
+### 7. Week 10 Outbound Integration Resilience & Alerting (`IntegrationCircuitBreaker`)
+- `IntegrationCircuitBreaker` (`com.project.devsphere.sharedkernel.resilience`) provides a thread-safe `CLOSED -> OPEN -> HALF_OPEN -> CLOSED` state machine with a single-probe `AtomicBoolean` gate in `HALF_OPEN` and a `Semaphore` concurrency bulkhead (`devsphere.resilience.{ai,github}.*`, default `failure-threshold=5`, `open-cooldown-ms=30000`, `max-concurrent-calls=16`).
+- `OpenAiCompatibleClient`, `GitHubInstallationTokenService`, and `GitHubRestClient` acquire permits from `IntegrationCircuitBreakerRegistry` (`"ai"` and `"github"`), failing fast without opening outbound sockets while `OPEN` so core Scrum, Kanban, Client Portal, and Solver endpoints stay healthy during provider outages.
+- `OperationsMetrics` binds circuit-breaker state (`devsphere_circuit_breaker_state{integration}`), external call counters (`devsphere_external_requests_total`), and percentile duration histograms (`devsphere_external_duration_seconds`).
+- `infra/monitoring/prometheus/alerts.yml` defines **14 Prometheus alert rules** (`DevSphereBackendDown`, `DevSphereHigh5xxRate`, `DevSphereHighLatencyP95`, `DevSphereSolverSlow`, `DevSphereQuartzJobFailures`, `DevSphereOutboxBacklog`, `DevSphereWebhookFailureSpike`, `DevSphereSolverQueueSaturated`, `DevSphereDeadLetterJobsPresent`, `DevSphereExpiredJobLeases`, `DevSphereBackupOverdue`, `DevSphereJvmHeapPressure`, `DevSphereExternalCircuitBreakerOpen`, `DevSphereRedisCacheErrorSpike`), visualized across the three Grafana dashboards (`devsphere-api-jvm.json`, `devsphere-jobs-solver.json`, `devsphere-database-backup.json`).
+- Operators can inspect and manually reset breakers via `GET /api/v1/admin/operations/resilience` and `POST /api/v1/admin/operations/resilience/{name}/reset` (audited via `CIRCUIT_BREAKER_RESET`).

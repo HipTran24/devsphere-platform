@@ -3,6 +3,7 @@ package com.project.devsphere.project.application;
 import com.project.devsphere.identity.application.AccessPolicy;
 import com.project.devsphere.identity.application.SessionService;
 import com.project.devsphere.identity.domain.ProjectRole;
+import com.project.devsphere.operations.infrastructure.cache.PostCommitCacheEvictor;
 import com.project.devsphere.project.api.dto.ActivateProjectRequest;
 import com.project.devsphere.project.api.dto.CreateProjectRequest;
 import com.project.devsphere.project.api.dto.ProjectResponse;
@@ -17,12 +18,15 @@ import com.project.devsphere.workitem.infrastructure.persistence.WorkItemReposit
 import com.project.devsphere.workspace.application.WorkspaceProjectException;
 import com.project.devsphere.workspace.domain.Workspace;
 import com.project.devsphere.workspace.infrastructure.persistence.WorkspaceRepository;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Instant;
 import java.util.List;
@@ -44,6 +48,7 @@ public class ProjectService {
     private final WorkItemRepository workItemRepository;
     private final AccessPolicy accessPolicy;
     private final JdbcTemplate jdbcTemplate;
+    private final PostCommitCacheEvictor cacheEvictor;
 
     public ProjectService(
             ProjectRepository projectRepository,
@@ -53,6 +58,20 @@ public class ProjectService {
             WorkItemRepository workItemRepository,
             AccessPolicy accessPolicy,
             JdbcTemplate jdbcTemplate) {
+        this(projectRepository, projectMemberRepository, projectMemberRoleRepository,
+                workspaceRepository, workItemRepository, accessPolicy, jdbcTemplate, null);
+    }
+
+    @Autowired
+    public ProjectService(
+            ProjectRepository projectRepository,
+            ProjectMemberRepository projectMemberRepository,
+            ProjectMemberRoleRepository projectMemberRoleRepository,
+            WorkspaceRepository workspaceRepository,
+            WorkItemRepository workItemRepository,
+            AccessPolicy accessPolicy,
+            JdbcTemplate jdbcTemplate,
+            ObjectProvider<PostCommitCacheEvictor> cacheEvictorProvider) {
         this.projectRepository = Objects.requireNonNull(projectRepository, "projectRepository must not be null");
         this.projectMemberRepository = Objects.requireNonNull(projectMemberRepository, "projectMemberRepository must not be null");
         this.projectMemberRoleRepository = Objects.requireNonNull(projectMemberRoleRepository, "projectMemberRoleRepository must not be null");
@@ -60,6 +79,7 @@ public class ProjectService {
         this.workItemRepository = Objects.requireNonNull(workItemRepository, "workItemRepository must not be null");
         this.accessPolicy = Objects.requireNonNull(accessPolicy, "accessPolicy must not be null");
         this.jdbcTemplate = Objects.requireNonNull(jdbcTemplate, "jdbcTemplate must not be null");
+        this.cacheEvictor = cacheEvictorProvider != null ? cacheEvictorProvider.getIfAvailable() : null;
     }
 
     /**
@@ -223,14 +243,16 @@ public class ProjectService {
 
     public ProjectResponse toResponse(Project project) {
         Long version = project.getVersion();
-        try {
-            Long currentVersion = jdbcTemplate.queryForObject(
-                    "SELECT version FROM projects WHERE id = ?", Long.class, project.getId()
-            );
-            if (currentVersion != null) {
-                version = currentVersion;
-            }
-        } catch (Exception ignored) {}
+        if (!(TransactionSynchronizationManager.isCurrentTransactionReadOnly() && version != null)) {
+            try {
+                Long currentVersion = jdbcTemplate.queryForObject(
+                        "SELECT version FROM projects WHERE id = ?", Long.class, project.getId()
+                );
+                if (currentVersion != null) {
+                    version = currentVersion;
+                }
+            } catch (Exception ignored) {}
+        }
 
         return new ProjectResponse(
                 project.getId(),
@@ -362,7 +384,9 @@ public class ProjectService {
         setAuditActor(principal.userId());
 
         try {
-            return projectRepository.save(project);
+            Project saved = projectRepository.save(project);
+            evictProjectCaches(projectId);
+            return saved;
         } catch (ObjectOptimisticLockingFailureException ex) {
             throw WorkspaceProjectException.planStale("Project was concurrently modified");
         }
@@ -456,9 +480,17 @@ public class ProjectService {
 
         try {
             project.setStatus(Project.Status.ACTIVE);
-            return projectRepository.save(project);
+            Project saved = projectRepository.save(project);
+            evictProjectCaches(projectId);
+            return saved;
         } catch (ObjectOptimisticLockingFailureException ex) {
             throw WorkspaceProjectException.planStale("Project was concurrently modified");
+        }
+    }
+
+    private void evictProjectCaches(UUID projectId) {
+        if (cacheEvictor != null) {
+            cacheEvictor.evictProjectCaches(projectId);
         }
     }
 

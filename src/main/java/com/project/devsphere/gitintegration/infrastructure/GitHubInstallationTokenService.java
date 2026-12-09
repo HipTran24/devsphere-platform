@@ -2,6 +2,8 @@ package com.project.devsphere.gitintegration.infrastructure;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.project.devsphere.sharedkernel.resilience.IntegrationCircuitBreaker;
+import com.project.devsphere.sharedkernel.resilience.IntegrationCircuitBreakerRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -43,24 +45,34 @@ public class GitHubInstallationTokenService {
     private final Clock clock;
     private final Environment environment;
     private final HttpClient httpClient;
+    private final IntegrationCircuitBreaker circuitBreaker;
 
     private final ConcurrentHashMap<Long, CachedToken> tokenCache = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Long, Object> installationLocks = new ConcurrentHashMap<>();
+
+    public GitHubInstallationTokenService(
+            GitHubAppProperties properties,
+            GitHubAppJwtSigner jwtSigner,
+            ObjectMapper objectMapper,
+            Environment environment) {
+        this(properties, jwtSigner, objectMapper, Clock.systemUTC(), environment, null);
+    }
 
     @Autowired
     public GitHubInstallationTokenService(
             GitHubAppProperties properties,
             GitHubAppJwtSigner jwtSigner,
             @Autowired(required = false) ObjectMapper objectMapper,
-            @Autowired(required = false) Environment environment) {
-        this(properties, jwtSigner, objectMapper, Clock.systemUTC(), environment);
+            @Autowired(required = false) Environment environment,
+            @Autowired(required = false) IntegrationCircuitBreakerRegistry circuitBreakerRegistry) {
+        this(properties, jwtSigner, objectMapper, Clock.systemUTC(), environment, circuitBreakerRegistry);
     }
 
     public GitHubInstallationTokenService(
             GitHubAppProperties properties,
             GitHubAppJwtSigner jwtSigner,
             ObjectMapper objectMapper) {
-        this(properties, jwtSigner, objectMapper, Clock.systemUTC(), null);
+        this(properties, jwtSigner, objectMapper, Clock.systemUTC(), null, null);
     }
 
     public GitHubInstallationTokenService(
@@ -68,7 +80,7 @@ public class GitHubInstallationTokenService {
             GitHubAppJwtSigner jwtSigner,
             ObjectMapper objectMapper,
             Clock clock) {
-        this(properties, jwtSigner, objectMapper, clock, null);
+        this(properties, jwtSigner, objectMapper, clock, null, null);
     }
 
     public GitHubInstallationTokenService(
@@ -77,11 +89,24 @@ public class GitHubInstallationTokenService {
             ObjectMapper objectMapper,
             Clock clock,
             Environment environment) {
+        this(properties, jwtSigner, objectMapper, clock, environment, null);
+    }
+
+    public GitHubInstallationTokenService(
+            GitHubAppProperties properties,
+            GitHubAppJwtSigner jwtSigner,
+            ObjectMapper objectMapper,
+            Clock clock,
+            Environment environment,
+            IntegrationCircuitBreakerRegistry circuitBreakerRegistry) {
         this.properties = Objects.requireNonNull(properties, "properties must not be null");
         this.jwtSigner = Objects.requireNonNull(jwtSigner, "jwtSigner must not be null");
         this.objectMapper = objectMapper != null ? objectMapper : new ObjectMapper().findAndRegisterModules();
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
         this.environment = environment;
+        this.circuitBreaker = circuitBreakerRegistry != null
+                ? circuitBreakerRegistry.get(IntegrationCircuitBreakerRegistry.GITHUB)
+                : null;
         long connectMs = Math.max(500L, properties.getConnectTimeoutMs());
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofMillis(connectMs))
@@ -158,26 +183,59 @@ public class GitHubInstallationTokenService {
                 .POST(HttpRequest.BodyPublishers.noBody())
                 .build();
 
-        HttpResponse<InputStream> response;
-        try {
-            response = httpClient.send(request, HttpResponse.BodyHandlers.ofInputStream());
-        } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
-            throw new GitHubApiUnavailableException("Interrupted while requesting GitHub installation token", ex);
-        } catch (IOException ex) {
-            log.warn("GitHub installation token exchange failed for installationId={}: {}", installationId, ex.getMessage());
-            throw new GitHubApiUnavailableException("Failed to reach GitHub API for installation token exchange", ex);
+        IntegrationCircuitBreaker.AcquireResult permit = null;
+        long callStartNanos = System.nanoTime();
+        if (circuitBreaker != null) {
+            permit = circuitBreaker.tryAcquire();
+            if (!permit.isAllowed()) {
+                throw new GitHubApiUnavailableException("GitHub API circuit breaker is OPEN");
+            }
         }
 
-        int status = response.statusCode();
-        String body = GitHubRestClient.readBoundedBody(response, MAX_TOKEN_RESPONSE_BYTES);
-        if (status < 200 || status >= 300) {
-            Long retryAfter = GitHubRestClient.extractRetryAfterSeconds(response.headers(), clock.instant());
-            log.warn("GitHub installation token exchange returned HTTP {} for installationId={}", status, installationId);
-            throw new GitHubApiUnavailableException(
-                    "GitHub installation token exchange failed with HTTP " + status,
-                    retryAfter
-            );
+        int status;
+        String body;
+        try {
+            HttpResponse<InputStream> response;
+            try {
+                response = httpClient.send(request, HttpResponse.BodyHandlers.ofInputStream());
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                recordNeutral(permit, callStartNanos);
+                throw new GitHubApiUnavailableException("Interrupted while requesting GitHub installation token", ex);
+            } catch (IOException ex) {
+                recordFailure(permit, callStartNanos);
+                log.warn("GitHub installation token exchange failed for installationId={}: {}", installationId, ex.getMessage());
+                throw new GitHubApiUnavailableException("Failed to reach GitHub API for installation token exchange", ex);
+            }
+
+            status = response.statusCode();
+            try {
+                body = GitHubRestClient.readBoundedBody(response, MAX_TOKEN_RESPONSE_BYTES);
+            } catch (GitHubApiUnavailableException ex) {
+                if (ex.getCause() instanceof IOException) {
+                    recordFailure(permit, callStartNanos);
+                } else {
+                    recordNeutral(permit, callStartNanos);
+                }
+                throw ex;
+            }
+            if (status >= 200 && status < 300) {
+                recordSuccess(permit, callStartNanos);
+            } else {
+                if (GitHubRestClient.isRateLimited(status, response.headers(), body) || status >= 500) {
+                    recordFailure(permit, callStartNanos);
+                } else {
+                    recordNeutral(permit, callStartNanos);
+                }
+                Long retryAfter = GitHubRestClient.extractRetryAfterSeconds(response.headers(), clock.instant());
+                log.warn("GitHub installation token exchange returned HTTP {} for installationId={}", status, installationId);
+                throw new GitHubApiUnavailableException(
+                        "GitHub installation token exchange failed with HTTP " + status,
+                        retryAfter
+                );
+            }
+        } finally {
+            recordNeutral(permit, callStartNanos);
         }
 
         Map<String, Object> parsed;
@@ -203,6 +261,24 @@ public class GitHubInstallationTokenService {
         }
 
         return new CachedToken(token, expiresAt);
+    }
+
+    private void recordSuccess(IntegrationCircuitBreaker.AcquireResult permit, long startNanos) {
+        if (circuitBreaker != null && permit != null) {
+            circuitBreaker.recordSuccess(permit, System.nanoTime() - startNanos);
+        }
+    }
+
+    private void recordFailure(IntegrationCircuitBreaker.AcquireResult permit, long startNanos) {
+        if (circuitBreaker != null && permit != null) {
+            circuitBreaker.recordFailure(permit, System.nanoTime() - startNanos);
+        }
+    }
+
+    private void recordNeutral(IntegrationCircuitBreaker.AcquireResult permit, long startNanos) {
+        if (circuitBreaker != null && permit != null) {
+            circuitBreaker.recordNeutral(permit, System.nanoTime() - startNanos);
+        }
     }
 
     private record CachedToken(String token, Instant expiresAt) {

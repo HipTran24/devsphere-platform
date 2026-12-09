@@ -49,17 +49,52 @@ Ensure the following core variables are defined:
   - `WEBHOOK_RATE_LIMIT_PER_IP_5M=120`
 - **HTTP Compression**: Gzip compression (`server.compression.enabled=true`, `min-response-size=2048`) is enabled by default for `application/json`, `application/problem+json`, and `text/csv`.
 
+### Week 10 Resilience Variables (Optional Overrides in `.env`)
+- **AI Circuit Breaker & Bulkhead** (`IntegrationCircuitBreakerRegistry` `"ai"`):
+  - `RESILIENCE_AI_FAILURE_THRESHOLD=5`
+  - `RESILIENCE_AI_OPEN_COOLDOWN_MS=30000`
+  - `RESILIENCE_AI_MAX_CONCURRENT=16`
+- **GitHub Circuit Breaker & Bulkhead** (`IntegrationCircuitBreakerRegistry` `"github"`):
+  - `RESILIENCE_GITHUB_FAILURE_THRESHOLD=5`
+  - `RESILIENCE_GITHUB_OPEN_COOLDOWN_MS=30000`
+  - `RESILIENCE_GITHUB_MAX_CONCURRENT=16`
+
 ---
 
-## 3. Deploying the Compose Stack
+## 3. CI/CD Pipelines & Deploying the Compose Stack
 
-Execute the deployment script:
+### Continuous Integration (`.github/workflows/ci.yml`)
+The CI workflow runs five verification jobs:
+1. `backend-verify`: PostgreSQL `postgres:18.7` service, JDK 27 `./mvnw -B verify`, a Python zero-skipped-tests XML gate (`total > 0`, `failures == 0`, `errors == 0`, `skipped == 0`, `skipped_elements == 0` across `target/surefire-reports/*.xml` and `target/failsafe-reports/*.xml`), and failure artifact upload (`actions/upload-artifact@v4`).
+2. `frontend-check`: ESLint (`npm run lint`), Vitest + accessibility tests (`npm test`), and Next.js production build (`npm run build`).
+3. `frontend-e2e`: Playwright Chromium suite (`npm run test:e2e -- --forbid-only`) with failure report upload.
+4. `infra-and-ai-verify`: Python `unittest` suites across `tests/ai` and `tests/infra`.
+5. `docker-package-verify`: Builds `devsphere-backend:ci` and `devsphere-frontend:ci` via Docker Buildx and verifies non-root container UID `10001` (`--entrypoint id`) and `/app/app.jar`.
+
+### Continuous Deployment (`.github/workflows/cd-aws-deploy.yml`)
+Triggered via `workflow_dispatch` (`staging` or `production`, `run_rollback_on_failure` default `true`) or semantic tags `v*.*.*`:
+1. `verify-gates`: Re-runs `tests/infra` and `tests/ai`.
+2. `build-and-publish-images`: Builds and pushes immutable `ghcr.io/<owner>/devsphere-{backend,frontend}:${{ github.sha }}` images with SPDX SBOM (`sbom: true`) and provenance (`provenance: true`), exporting `docker buildx imagetools` metadata artifacts.
+3. `deploy-aws-ec2`: Connects over ephemeral SSH, invokes `IMAGE_TAG=${{ github.sha }} ./infra/aws/deploy.sh --from-secrets-manager`, smoke-checks `/healthz` and `/login`, and automatically runs `./infra/aws/deploy.sh --rollback` on failure when `run_rollback_on_failure` is enabled.
+
+### Production Rollout, Rollback & Secret Rotation (`infra/aws/`)
+Execute the deployment script on the EC2 host:
 ```bash
-./infra/aws/deploy.sh
+./infra/aws/deploy.sh [--pull] [--from-secrets-manager [secret-id]] [--skip-build] [--skip-backup] [--rollback]
 ```
-The script validates required environment variables, runs `docker compose -f compose.prod.yaml config --quiet`, builds images, starts all 9 services, and executes smoke checks against `http://127.0.0.1:8080/actuator/health`.
+- **Secrets Manager Hardening**: `--from-secrets-manager` validates variable names (`^[A-Z_][A-Z0-9_]*$`), rejects control characters, and writes `.env` atomically via `os.replace` with `0o600` permissions.
+- **State Snapshot & Rollback**: Snapshots current image tags into `.deploy-previous-state` before rollout; `--rollback` restores the previous `IMAGE_TAG`, restarts `backend`, `frontend`, and `nginx`, and re-verifies `/healthz`, `/actuator/health`, and WebSocket `/ws` (`Upgrade: websocket`).
+- **Automated Secret Rotation**: Rotate high-sensitivity keys in AWS Secrets Manager without writing plaintext to disk or CLI args (`--secret-id`, `--rotate`, `--dry-run`, `--redeploy`) for `AUTH_SESSION_SIGNING_KEY`, `AUTH_OTP_HMAC_KEY`, `BACKUP_ENCRYPTION_KEY`, and `STORAGE_SIGNING_SECRET`:
+  ```bash
+  ./infra/aws/rotate-secrets.sh --secret-id prod/devsphere/env --rotate AUTH_SESSION_SIGNING_KEY --redeploy
+  ```
 
-### Services Managed by Compose:
+### Nginx Reverse Proxy Hardening (`infra/nginx/`)
+- `nginx.conf` and `conf.d/devsphere.conf` enforce `client_max_body_size 20m;` globally and on `/api/v1/`.
+- `location = /ws` (placed above `location /ws/`) proxies exact STOMP WebSocket upgrades (`Upgrade`, `Connection`, `limit_conn conn_per_ip 10;`, `proxy_read_timeout 3600s;`, `proxy_send_timeout 3600s;`).
+- `location ^~ /actuator/` enforces `deny all;` on public ingress while keeping `/actuator/health` available for internal probes.
+
+### Services Managed by Compose (`compose.prod.yaml`):
 1. `nginx`: Reverse proxy with TLS termination (ports 80, 443).
 2. `backend`: Spring Boot 4.1.2 service (port 8080, management port 8081).
 3. `frontend`: Next.js 16.4 web client (port 3000).
@@ -80,14 +115,22 @@ The script validates required environment variables, runs `docker compose -f com
 - When `REDIS_ENABLED=true` and Redis responds to `PING`, `components.redis` reports `UP` (`mode=redis`).
 - When `REDIS_ENABLED=true` and Redis is unreachable or its circuit breaker is open, `components.redis` reports `DOWN` (returning HTTP `503`), while application API threads continue serving via in-memory fallback.
 
-### Key M9 Prometheus Metrics (`/actuator/prometheus`, `ROLE_ADMIN` bearer token)
+### Key M9 & M10 Prometheus Metrics (`/actuator/prometheus`, `ROLE_ADMIN` bearer token)
 - `devsphere_cache_requests_total{cache,outcome}` (`outcome` in `hit|miss|fallback_hit|error`)
 - `devsphere_cache_evictions_total{cache}`
 - `devsphere_solver_active_runs`
 - `devsphere_solver_rejected_total{reason}` (`reason` in `project_busy|global_busy`)
 - `devsphere_solver_duration_seconds`
+- `devsphere_circuit_breaker_state{integration}` (`0=CLOSED`, `1=HALF_OPEN`, `2=OPEN` for `ai`, `github`)
+- `devsphere_external_requests_total{integration,outcome}` (`outcome` in `success|failure|short_circuited|bulkhead_rejected|neutral`)
+- `devsphere_external_duration_seconds` (percentile histogram buckets)
+- `devsphere_jobs_dead_lettered` & `devsphere_jobs_expired_leases`
+- `devsphere_backup_last_success_timestamp_seconds`
 
 ### System Admin Operational Endpoints (`/api/v1/admin/**`, `ROLE_ADMIN` + `Cache-Control: no-store`)
+- **Integration Resilience & Circuit Breakers**:
+  - `GET /api/v1/admin/operations/resilience` — returns state, failure thresholds, active calls, and short-circuit/bulkhead counts for `ai` and `github`.
+  - `POST /api/v1/admin/operations/resilience/{name}/reset` — resets `ai` or `github` circuit breaker to `CLOSED` and records `CIRCUIT_BREAKER_RESET`.
 - **Platform Overview & User/Session Eviction**:
   - `GET /api/v1/admin/overview` — aggregate user, workspace, project, auth session, live WebSocket, and job queue stats.
   - `GET /api/v1/admin/users/{userId}` & `GET /api/v1/admin/users/{userId}/sessions` — user summary and redacted active session metadata (no token hashes).
@@ -124,6 +167,6 @@ Obtain Let's Encrypt certificates using the automated initialization script:
 
 ### Manual Disaster Recovery Drill
 ```bash
-./infra/backup/restore-verify.sh
+./infra/backup/restore-verify.sh [--file <path>] [--keep-temp-db]
 ```
-Logs output showing database integrity check, table counts (>= 36), Flyway version 10 verification, and Recovery Time Objective (RTO).
+The hardened script verifies the SHA-256 checksum (via `.dump.enc.sha256` or `.meta.json`), decrypts the AES-256-CBC PBKDF2 dump, creates an isolated `devsphere_verify_*` database, restores using `pg_restore --no-owner --no-privileges --exit-on-error` (failing immediately on any schema or data error), verifies >= 36 schema tables and Flyway `10:t` status, logs `Restored entity rows: users=... projects=... work_items=...` and Recovery Time Objective (RTO), and drops the temporary verification database on exit.

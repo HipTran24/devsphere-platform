@@ -7,10 +7,15 @@ import com.project.devsphere.clientportal.api.dto.PublishedReportResponse;
 import com.project.devsphere.identity.application.AccessPolicy;
 import com.project.devsphere.identity.application.SessionService;
 import com.project.devsphere.identity.domain.ProjectRole;
+import com.project.devsphere.operations.infrastructure.cache.DevSphereCacheManager;
+import com.project.devsphere.operations.infrastructure.cache.PostCommitCacheEvictor;
 import com.project.devsphere.project.domain.Milestone;
 import com.project.devsphere.project.infrastructure.persistence.MilestoneRepository;
 import com.project.devsphere.reporting.domain.Report;
 import com.project.devsphere.reporting.infrastructure.persistence.ReportRepository;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cache.Cache;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,16 +33,31 @@ public class ClientPortalService {
     private final ReportRepository reportRepository;
     private final AccessPolicy accessPolicy;
     private final JdbcTemplate jdbcTemplate;
+    private final DevSphereCacheManager cacheManager;
+    private final PostCommitCacheEvictor cacheEvictor;
 
     public ClientPortalService(
             MilestoneRepository milestoneRepository,
             ReportRepository reportRepository,
             AccessPolicy accessPolicy,
             JdbcTemplate jdbcTemplate) {
+        this(milestoneRepository, reportRepository, accessPolicy, jdbcTemplate, null, null);
+    }
+
+    @Autowired
+    public ClientPortalService(
+            MilestoneRepository milestoneRepository,
+            ReportRepository reportRepository,
+            AccessPolicy accessPolicy,
+            JdbcTemplate jdbcTemplate,
+            ObjectProvider<DevSphereCacheManager> cacheManagerProvider,
+            ObjectProvider<PostCommitCacheEvictor> cacheEvictorProvider) {
         this.milestoneRepository = Objects.requireNonNull(milestoneRepository, "milestoneRepository must not be null");
         this.reportRepository = Objects.requireNonNull(reportRepository, "reportRepository must not be null");
         this.accessPolicy = Objects.requireNonNull(accessPolicy, "accessPolicy must not be null");
         this.jdbcTemplate = Objects.requireNonNull(jdbcTemplate, "jdbcTemplate must not be null");
+        this.cacheManager = cacheManagerProvider != null ? cacheManagerProvider.getIfAvailable() : null;
+        this.cacheEvictor = cacheEvictorProvider != null ? cacheEvictorProvider.getIfAvailable() : null;
     }
 
     @Transactional(readOnly = true)
@@ -47,6 +67,17 @@ public class ClientPortalService {
             UUID projectId) {
 
         accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+
+        Cache summaryCache = cacheManager != null
+                ? cacheManager.getCache(DevSphereCacheManager.CACHE_PROJECT_SUMMARY)
+                : null;
+        String cacheKey = projectId.toString();
+        if (summaryCache != null) {
+            ClientProjectOverviewResponse cached = summaryCache.get(cacheKey, ClientProjectOverviewResponse.class);
+            if (cached != null) {
+                return cached;
+            }
+        }
 
         // Fetch high-level project information only (Zero Data Leak: no git, no PRs, no CI, no capacity)
         Map<String, Object> projectRow = jdbcTemplate.queryForMap("""
@@ -113,7 +144,7 @@ public class ClientPortalService {
                 projectId
         );
 
-        return new ClientProjectOverviewResponse(
+        ClientProjectOverviewResponse overview = new ClientProjectOverviewResponse(
                 projectId,
                 projectName,
                 projectKey,
@@ -128,6 +159,10 @@ public class ClientPortalService {
                 publishedMilestones,
                 publishedReports
         );
+        if (summaryCache != null) {
+            summaryCache.put(cacheKey, overview);
+        }
+        return overview;
     }
 
     @Transactional(readOnly = true)
@@ -210,6 +245,7 @@ public class ClientPortalService {
         }
 
         milestoneRepository.save(milestone);
+        evictProjectCaches(projectId);
 
         return new MilestoneReviewReceiptResponse(
                 milestone.getId(),
@@ -236,6 +272,13 @@ public class ClientPortalService {
 
         milestone.setPublishedToClient(publish);
         Milestone saved = milestoneRepository.save(milestone);
+        evictProjectCaches(projectId);
         return PublishedMilestoneResponse.from(saved);
+    }
+
+    private void evictProjectCaches(UUID projectId) {
+        if (cacheEvictor != null) {
+            cacheEvictor.evictProjectCaches(projectId);
+        }
     }
 }

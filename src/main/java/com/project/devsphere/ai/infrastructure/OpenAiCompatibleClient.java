@@ -7,6 +7,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.project.devsphere.ai.application.AiEndpointValidator;
 import com.project.devsphere.ai.application.AiException;
 import com.project.devsphere.ai.domain.AiProviderType;
+import com.project.devsphere.sharedkernel.resilience.IntegrationCircuitBreaker;
+import com.project.devsphere.sharedkernel.resilience.IntegrationCircuitBreakerRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -48,19 +50,31 @@ public class OpenAiCompatibleClient {
     private final AiEndpointValidator endpointValidator;
     private final ObjectMapper objectMapper;
     private final HttpClient httpClient;
+    private final IntegrationCircuitBreaker circuitBreaker;
 
     public OpenAiCompatibleClient(AiProperties aiProperties, AiEndpointValidator endpointValidator) {
-        this(aiProperties, endpointValidator, null);
+        this(aiProperties, endpointValidator, null, null);
+    }
+
+    public OpenAiCompatibleClient(
+            AiProperties aiProperties,
+            AiEndpointValidator endpointValidator,
+            ObjectMapper objectMapper) {
+        this(aiProperties, endpointValidator, objectMapper, null);
     }
 
     @Autowired
     public OpenAiCompatibleClient(
             AiProperties aiProperties,
             AiEndpointValidator endpointValidator,
-            @Autowired(required = false) ObjectMapper objectMapper) {
+            @Autowired(required = false) ObjectMapper objectMapper,
+            @Autowired(required = false) IntegrationCircuitBreakerRegistry circuitBreakerRegistry) {
         this.aiProperties = Objects.requireNonNull(aiProperties, "aiProperties must not be null");
         this.endpointValidator = Objects.requireNonNull(endpointValidator, "endpointValidator must not be null");
         this.objectMapper = objectMapper != null ? objectMapper : new ObjectMapper().findAndRegisterModules();
+        this.circuitBreaker = circuitBreakerRegistry != null
+                ? circuitBreakerRegistry.get(IntegrationCircuitBreakerRegistry.AI)
+                : null;
         long connectMs = Math.max(100L, aiProperties.getConnectTimeoutMs());
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofMillis(connectMs))
@@ -107,38 +121,82 @@ public class OpenAiCompatibleClient {
         }
 
         int maxBytes = Math.max(1024, aiProperties.getMaxResponseBytes());
-        HttpResponse<InputStream> response;
-        try {
-            response = httpClient.send(httpRequestBuilder.build(), HttpResponse.BodyHandlers.ofInputStream());
-        } catch (HttpTimeoutException ex) {
-            log.warn("AI provider request timed out after {}ms for model {}", requestTimeoutMs, request.model());
-            throw AiException.unavailable("AI provider request timed out");
-        } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
-            throw AiException.unavailable("AI provider request interrupted");
-        } catch (IOException ex) {
-            log.warn("AI provider transport failure for provider {}: {}", request.provider(), ex.getMessage());
-            throw AiException.unavailable("AI provider request failed");
+        IntegrationCircuitBreaker.AcquireResult permit = null;
+        long callStartNanos = System.nanoTime();
+        if (circuitBreaker != null) {
+            permit = circuitBreaker.tryAcquire();
+            if (!permit.isAllowed()) {
+                throw AiException.unavailable("AI provider circuit breaker is OPEN");
+            }
         }
 
         byte[] rawBytes;
-        try (InputStream bodyStream = response.body()) {
-            OptionalLong declaredLength = response.headers().firstValueAsLong("Content-Length");
-            if (declaredLength.isPresent() && declaredLength.getAsLong() > maxBytes) {
-                throw AiException.unavailable("AI provider response exceeded max allowed bytes");
+        int statusCode;
+        try {
+            HttpResponse<InputStream> response;
+            try {
+                response = httpClient.send(httpRequestBuilder.build(), HttpResponse.BodyHandlers.ofInputStream());
+            } catch (HttpTimeoutException ex) {
+                recordAiFailure(permit, callStartNanos);
+                log.warn("AI provider request timed out after {}ms for model {}", requestTimeoutMs, request.model());
+                throw AiException.unavailable("AI provider request timed out");
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                recordAiNeutral(permit, callStartNanos);
+                throw AiException.unavailable("AI provider request interrupted");
+            } catch (IOException ex) {
+                recordAiFailure(permit, callStartNanos);
+                log.warn("AI provider transport failure for provider {}: {}", request.provider(), ex.getMessage());
+                throw AiException.unavailable("AI provider request failed");
             }
-            rawBytes = readBounded(bodyStream, maxBytes);
-        } catch (IOException ex) {
-            throw AiException.unavailable("Failed reading AI provider response stream");
-        }
 
-        int statusCode = response.statusCode();
-        if (statusCode < 200 || statusCode >= 300) {
-            log.warn("AI provider returned non-2xx HTTP status {} for model {}", statusCode, request.model());
-            throw AiException.unavailable("AI provider returned HTTP " + statusCode);
+            try (InputStream bodyStream = response.body()) {
+                OptionalLong declaredLength = response.headers().firstValueAsLong("Content-Length");
+                if (declaredLength.isPresent() && declaredLength.getAsLong() > maxBytes) {
+                    recordAiNeutral(permit, callStartNanos);
+                    throw AiException.unavailable("AI provider response exceeded max allowed bytes");
+                }
+                rawBytes = readBounded(bodyStream, maxBytes);
+            } catch (IOException ex) {
+                recordAiFailure(permit, callStartNanos);
+                throw AiException.unavailable("Failed reading AI provider response stream");
+            }
+
+            statusCode = response.statusCode();
+            if (statusCode >= 200 && statusCode < 300) {
+                recordAiSuccess(permit, callStartNanos);
+            } else if (statusCode == 429 || statusCode >= 500) {
+                recordAiFailure(permit, callStartNanos);
+                log.warn("AI provider returned non-2xx HTTP status {} for model {}", statusCode, request.model());
+                throw AiException.unavailable("AI provider returned HTTP " + statusCode);
+            } else {
+                recordAiNeutral(permit, callStartNanos);
+                log.warn("AI provider returned non-2xx HTTP status {} for model {}", statusCode, request.model());
+                throw AiException.unavailable("AI provider returned HTTP " + statusCode);
+            }
+        } finally {
+            recordAiNeutral(permit, callStartNanos);
         }
 
         return parseCompletionResponse(rawBytes);
+    }
+
+    private void recordAiSuccess(IntegrationCircuitBreaker.AcquireResult permit, long startNanos) {
+        if (circuitBreaker != null && permit != null) {
+            circuitBreaker.recordSuccess(permit, System.nanoTime() - startNanos);
+        }
+    }
+
+    private void recordAiFailure(IntegrationCircuitBreaker.AcquireResult permit, long startNanos) {
+        if (circuitBreaker != null && permit != null) {
+            circuitBreaker.recordFailure(permit, System.nanoTime() - startNanos);
+        }
+    }
+
+    private void recordAiNeutral(IntegrationCircuitBreaker.AcquireResult permit, long startNanos) {
+        if (circuitBreaker != null && permit != null) {
+            circuitBreaker.recordNeutral(permit, System.nanoTime() - startNanos);
+        }
     }
 
     private URI validateAndCheckDns(String baseUrl, AiProviderType provider) {

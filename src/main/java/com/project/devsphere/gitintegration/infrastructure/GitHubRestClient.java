@@ -2,6 +2,8 @@ package com.project.devsphere.gitintegration.infrastructure;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.project.devsphere.sharedkernel.resilience.IntegrationCircuitBreaker;
+import com.project.devsphere.sharedkernel.resilience.IntegrationCircuitBreakerRegistry;
 import com.project.devsphere.sharedkernel.security.OutboundIpPolicy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -60,21 +62,31 @@ public class GitHubRestClient {
     private final Clock clock;
     private final Environment environment;
     private final HttpClient httpClient;
+    private final IntegrationCircuitBreaker circuitBreaker;
+
+    public GitHubRestClient(
+            GitHubAppProperties properties,
+            GitHubInstallationTokenService tokenService,
+            ObjectMapper objectMapper,
+            Environment environment) {
+        this(properties, tokenService, objectMapper, Clock.systemUTC(), environment, null);
+    }
 
     @Autowired
     public GitHubRestClient(
             GitHubAppProperties properties,
             GitHubInstallationTokenService tokenService,
             @Autowired(required = false) ObjectMapper objectMapper,
-            @Autowired(required = false) Environment environment) {
-        this(properties, tokenService, objectMapper, Clock.systemUTC(), environment);
+            @Autowired(required = false) Environment environment,
+            @Autowired(required = false) IntegrationCircuitBreakerRegistry circuitBreakerRegistry) {
+        this(properties, tokenService, objectMapper, Clock.systemUTC(), environment, circuitBreakerRegistry);
     }
 
     public GitHubRestClient(
             GitHubAppProperties properties,
             GitHubInstallationTokenService tokenService,
             ObjectMapper objectMapper) {
-        this(properties, tokenService, objectMapper, Clock.systemUTC(), null);
+        this(properties, tokenService, objectMapper, Clock.systemUTC(), null, null);
     }
 
     public GitHubRestClient(
@@ -82,7 +94,7 @@ public class GitHubRestClient {
             GitHubInstallationTokenService tokenService,
             ObjectMapper objectMapper,
             Clock clock) {
-        this(properties, tokenService, objectMapper, clock, null);
+        this(properties, tokenService, objectMapper, clock, null, null);
     }
 
     public GitHubRestClient(
@@ -91,11 +103,24 @@ public class GitHubRestClient {
             ObjectMapper objectMapper,
             Clock clock,
             Environment environment) {
+        this(properties, tokenService, objectMapper, clock, environment, null);
+    }
+
+    public GitHubRestClient(
+            GitHubAppProperties properties,
+            GitHubInstallationTokenService tokenService,
+            ObjectMapper objectMapper,
+            Clock clock,
+            Environment environment,
+            IntegrationCircuitBreakerRegistry circuitBreakerRegistry) {
         this.properties = Objects.requireNonNull(properties, "properties must not be null");
         this.tokenService = Objects.requireNonNull(tokenService, "tokenService must not be null");
         this.objectMapper = objectMapper != null ? objectMapper : new ObjectMapper().findAndRegisterModules();
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
         this.environment = environment;
+        this.circuitBreaker = circuitBreakerRegistry != null
+                ? circuitBreakerRegistry.get(IntegrationCircuitBreakerRegistry.GITHUB)
+                : null;
         long connectMs = Math.max(500L, properties.getConnectTimeoutMs());
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofMillis(connectMs))
@@ -299,36 +324,105 @@ public class GitHubRestClient {
         URI targetUri = URI.create(baseUri.toString() + pathAndQuery);
 
         String token = tokenService.getInstallationToken(installationId);
-        HttpResponse<InputStream> response = sendGet(targetUri, token);
-        if (response.statusCode() == 401) {
-            drainQuietly(response);
+        AttemptOutcome attempt = executeSingleGet(targetUri, pathAndQuery, token, true);
+        if (attempt.needsAuthRetry()) {
             tokenService.invalidateToken(installationId);
             String refreshedToken = tokenService.getInstallationToken(installationId);
-            response = sendGet(targetUri, refreshedToken);
+            attempt = executeSingleGet(targetUri, pathAndQuery, refreshedToken, false);
+        }
+        return attempt.body();
+    }
+
+    private AttemptOutcome executeSingleGet(URI targetUri, String pathAndQuery, String token, boolean retryOn401) {
+        IntegrationCircuitBreaker.AcquireResult permit = null;
+        long callStartNanos = System.nanoTime();
+        if (circuitBreaker != null) {
+            permit = circuitBreaker.tryAcquire();
+            if (!permit.isAllowed()) {
+                throw new GitHubApiUnavailableException("GitHub API circuit breaker is OPEN");
+            }
         }
 
-        int status = response.statusCode();
-        HttpHeaders headers = response.headers();
-        String body = readBoundedBody(response, MAX_RESPONSE_BYTES);
+        try {
+            HttpResponse<InputStream> response;
+            try {
+                response = sendGet(targetUri, token);
+            } catch (GitHubApiUnavailableException ex) {
+                if (ex.getCause() instanceof IOException) {
+                    recordFailure(permit, callStartNanos);
+                } else {
+                    recordNeutral(permit, callStartNanos);
+                }
+                throw ex;
+            }
 
-        if (status >= 200 && status < 300) {
-            checkRateLimitHeaderWarning(headers);
-            return body;
+            int status = response.statusCode();
+            if (retryOn401 && status == 401) {
+                drainQuietly(response);
+                // Release neutral permit before refreshing token to avoid self-blocking on HALF_OPEN / bulkhead.
+                recordNeutral(permit, callStartNanos);
+                return new AttemptOutcome(true, null);
+            }
+
+            HttpHeaders headers = response.headers();
+            String body;
+            try {
+                body = readBoundedBody(response, MAX_RESPONSE_BYTES);
+            } catch (GitHubApiUnavailableException ex) {
+                if (ex.getCause() instanceof IOException) {
+                    recordFailure(permit, callStartNanos);
+                } else {
+                    recordNeutral(permit, callStartNanos);
+                }
+                throw ex;
+            }
+
+            if (status >= 200 && status < 300) {
+                recordSuccess(permit, callStartNanos);
+                checkRateLimitHeaderWarning(headers);
+                return new AttemptOutcome(false, body);
+            }
+
+            Long retryAfter = extractRetryAfterSeconds(headers, clock.instant());
+            if (isRateLimited(status, headers, body)) {
+                recordFailure(permit, callStartNanos);
+                log.warn("GitHub API rate-limited (HTTP {}, retryAfterSeconds={}) on {}", status, retryAfter, pathAndQuery);
+                throw new GitHubApiUnavailableException("GitHub API rate limit exceeded (HTTP " + status + ")", retryAfter);
+            }
+
+            if (status >= 500) {
+                recordFailure(permit, callStartNanos);
+                log.warn("GitHub API server error HTTP {} on {}", status, pathAndQuery);
+                throw new GitHubApiUnavailableException("GitHub API returned server error HTTP " + status, retryAfter);
+            }
+
+            recordNeutral(permit, callStartNanos);
+            log.warn("GitHub API request failed with HTTP {} on {}", status, pathAndQuery);
+            throw new GitHubApiUnavailableException("GitHub API request failed with HTTP " + status, retryAfter);
+        } finally {
+            recordNeutral(permit, callStartNanos);
         }
+    }
 
-        Long retryAfter = extractRetryAfterSeconds(headers, clock.instant());
-        if (isRateLimited(status, headers, body)) {
-            log.warn("GitHub API rate-limited (HTTP {}, retryAfterSeconds={}) on {}", status, retryAfter, pathAndQuery);
-            throw new GitHubApiUnavailableException("GitHub API rate limit exceeded (HTTP " + status + ")", retryAfter);
+    private void recordSuccess(IntegrationCircuitBreaker.AcquireResult permit, long startNanos) {
+        if (circuitBreaker != null && permit != null) {
+            circuitBreaker.recordSuccess(permit, System.nanoTime() - startNanos);
         }
+    }
 
-        if (status >= 500) {
-            log.warn("GitHub API server error HTTP {} on {}", status, pathAndQuery);
-            throw new GitHubApiUnavailableException("GitHub API returned server error HTTP " + status, retryAfter);
+    private void recordFailure(IntegrationCircuitBreaker.AcquireResult permit, long startNanos) {
+        if (circuitBreaker != null && permit != null) {
+            circuitBreaker.recordFailure(permit, System.nanoTime() - startNanos);
         }
+    }
 
-        log.warn("GitHub API request failed with HTTP {} on {}", status, pathAndQuery);
-        throw new GitHubApiUnavailableException("GitHub API request failed with HTTP " + status, retryAfter);
+    private void recordNeutral(IntegrationCircuitBreaker.AcquireResult permit, long startNanos) {
+        if (circuitBreaker != null && permit != null) {
+            circuitBreaker.recordNeutral(permit, System.nanoTime() - startNanos);
+        }
+    }
+
+    private record AttemptOutcome(boolean needsAuthRetry, String body) {
     }
 
     private HttpResponse<InputStream> sendGet(URI targetUri, String installationToken) {
@@ -365,7 +459,7 @@ public class GitHubRestClient {
         }
     }
 
-    private static boolean isRateLimited(int status, HttpHeaders headers, String body) {
+    static boolean isRateLimited(int status, HttpHeaders headers, String body) {
         if (status == 429) {
             return true;
         }
