@@ -419,6 +419,57 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
 
+  /backups:
+    get:
+      summary: Inspect encrypted backup readiness and artifact metadata
+      description: Returns database table/size metrics and redacted backup artifact status (UNCONFIGURED, MISSING, HEALTHY, or STALE). Never exposes filesystem paths or secret material.
+      operationId: getBackupStatus
+      responses:
+        '200':
+          description: Backup readiness summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BackupStatusResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /backups/verify:
+    post:
+      summary: Enqueue and immediately run a BACKUP_CHECK verification job
+      description: Enqueues BACKUP_CHECK, dispatches it synchronously, audits BACKUP_CHECK_TRIGGERED, and returns the updated backup status summary.
+      operationId: verifyBackupNow
+      responses:
+        '200':
+          description: Backup verification executed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BackupStatusResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /maintenance/purge-expired:
+    post:
+      summary: Purge bounded expired operational records while preserving audit_logs
+      description: Deletes expired/old auth_sessions, expired auth_tokens, old terminal background_jobs, and old DONE github_events in bounded batches. Never deletes or modifies audit_logs; appends an OPERATIONS_RETENTION_PURGED audit record.
+      operationId: purgeExpiredOperationsData
+      responses:
+        '200':
+          description: Retention purge counts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RetentionPurgeResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
 components:
   securitySchemes:
     BearerAuth:
@@ -908,5 +959,128 @@ components:
           additionalProperties:
             type: integer
         seededAt:
+          type: string
+          format: date-time
+
+    BackupArtifact:
+      type: object
+      required:
+        - filename
+        - sizeBytes
+        - lastModifiedAt
+        - sha256Present
+        - metadataPresent
+      properties:
+        filename:
+          type: string
+        sizeBytes:
+          type: integer
+          format: int64
+        lastModifiedAt:
+          type: string
+          format: date-time
+        sha256:
+          type: string
+          nullable: true
+        sha256Present:
+          type: boolean
+        metadataPresent:
+          type: boolean
+        encryption:
+          type: string
+          nullable: true
+        database:
+          type: string
+          nullable: true
+        timestamp:
+          type: string
+          nullable: true
+
+    BackupStatusResponse:
+      type: object
+      required:
+        - status
+        - backupDirectoryConfigured
+        - maxAgeHours
+        - artifacts
+        - recentBackupJobs
+        - checkedAt
+      properties:
+        status:
+          type: string
+          enum: [UNCONFIGURED, MISSING, HEALTHY, STALE]
+        backupDirectoryConfigured:
+          type: boolean
+        maxAgeHours:
+          type: integer
+          format: int64
+        databaseSizeBytes:
+          type: integer
+          format: int64
+          nullable: true
+        tableCount:
+          type: integer
+          nullable: true
+        latestBackupAt:
+          type: string
+          format: date-time
+          nullable: true
+        latestBackupAgeSeconds:
+          type: integer
+          format: int64
+          nullable: true
+        artifacts:
+          type: array
+          items:
+            $ref: '#/components/schemas/BackupArtifact'
+        recentBackupJobs:
+          type: array
+          items:
+            $ref: '#/components/schemas/BackgroundJobResponse'
+        checkedAt:
+          type: string
+          format: date-time
+
+    RetentionPurgeResponse:
+      type: object
+      required:
+        - deletedAuthSessions
+        - deletedAuthTokens
+        - deletedBackgroundJobs
+        - deletedGithubEvents
+        - totalDeleted
+        - sessionsDays
+        - tokensDays
+        - jobsDays
+        - githubEventsDays
+        - batchLimit
+        - purgedAt
+      properties:
+        deletedAuthSessions:
+          type: integer
+          format: int64
+        deletedAuthTokens:
+          type: integer
+          format: int64
+        deletedBackgroundJobs:
+          type: integer
+          format: int64
+        deletedGithubEvents:
+          type: integer
+          format: int64
+        totalDeleted:
+          type: integer
+          format: int64
+        sessionsDays:
+          type: integer
+        tokensDays:
+          type: integer
+        jobsDays:
+          type: integer
+        githubEventsDays:
+          type: integer
+        batchLimit:
+          type: integer
+        purgedAt:
           type: string
           format: date-time

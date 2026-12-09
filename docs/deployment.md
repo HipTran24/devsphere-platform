@@ -32,6 +32,19 @@ Ensure the following core variables are defined:
 - `REDIS_PASSWORD`: Secure Redis authentication secret (referenced from `.env` or secret manager; never committed in plaintext).
 - `BACKUP_ENCRYPTION_KEY`: 32+ character passphrase for OpenSSL AES-256 backup encryption.
 
+### Environment Profiles (`local`, `staging`, `prod`)
+- **`local` (`src/main/resources/application-local.properties`)**: Sets `devsphere.storage.s3.mode=local` and permits loopback endpoints for local OAuth2 stubs, self-hosted AI, and GitHub API testing.
+- **`staging` (`src/main/resources/application-staging.properties`)**: Sets management port `8081`, `server.forward-headers-strategy=framework`, `s3.mode=aws`, `demo.enabled=false` default, and strict SSRF hardening (`allow-loopback*=false`).
+- **`prod` (`src/main/resources/application-prod.properties`)**: Enforces management port `8081`, `s3.mode=aws`, `demo.enabled=false`, `spring.quartz.auto-startup=true`, HikariCP pooling (`maximum-pool-size=20`), Hibernate batching, readiness health probe (`readinessState,db,jobQueue,storage,redis`), and strict SSRF/loopback denial (`allow-loopback*=false`).
+
+### OAuth2 PKCE & Backup/Retention Variables (Optional Overrides in `.env`)
+- **OAuth2 PKCE (`Google` login & `GitHub` linking)**:
+  - `GOOGLE_OAUTH_ENABLED`, `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GOOGLE_OAUTH_REDIRECT_URI`
+  - `GITHUB_OAUTH_ENABLED`, `GITHUB_OAUTH_CLIENT_ID`, `GITHUB_OAUTH_CLIENT_SECRET`, `GITHUB_OAUTH_REDIRECT_URI`
+- **Admin Backup Readiness & Retention Purge**:
+  - `BACKUP_DIRECTORY`, `BACKUP_MAX_AGE_HOURS=26`
+  - Retention windows enforced by `POST /api/v1/admin/operations/maintenance/purge-expired` preserve 100% of `audit_logs`.
+
 ### Week 9 Runtime Tuning Variables (Optional Overrides in `.env`)
 - **RESP2 Redis Cache & Rate Limiter** (falls back seamlessly to bounded in-memory LRU+TTL if `REDIS_ENABLED=false` or Redis circuit opens):
   - `REDIS_ENABLED=false` (set `true` when connecting to the Compose `redis` service)
@@ -68,7 +81,7 @@ The CI workflow runs five verification jobs:
 1. `backend-verify`: PostgreSQL `postgres:18.7` service, JDK 27 `./mvnw -B verify`, a Python zero-skipped-tests XML gate (`total > 0`, `failures == 0`, `errors == 0`, `skipped == 0`, `skipped_elements == 0` across `target/surefire-reports/*.xml` and `target/failsafe-reports/*.xml`), and failure artifact upload (`actions/upload-artifact@v4`).
 2. `frontend-check`: ESLint (`npm run lint`), Vitest + accessibility tests (`npm test`), and Next.js production build (`npm run build`).
 3. `frontend-e2e`: Playwright Chromium suite (`npm run test:e2e -- --forbid-only`) with failure report upload.
-4. `infra-and-ai-verify`: Python `unittest` suites across `tests/ai` and `tests/infra`.
+4. `infra-and-ai-verify`: Python `unittest` suites across `tests/ai`, `tests/ai-evals`, and `tests/infra`, plus `./infra/release/verify-release-v1.sh`.
 5. `docker-package-verify`: Builds `devsphere-backend:ci` and `devsphere-frontend:ci` via Docker Buildx and verifies non-root container UID `10001` (`--entrypoint id`) and `/app/app.jar`.
 
 ### Continuous Deployment (`.github/workflows/cd-aws-deploy.yml`)
@@ -140,10 +153,12 @@ Execute the deployment script on the EC2 host:
   - `GET /api/v1/admin/webhooks` & `GET /api/v1/admin/webhooks/stats` — redacted delivery inspection and stale repository counts.
   - `POST /api/v1/admin/webhooks/{eventId}/retry` — resets a `FAILED` webhook event to `RECEIVED` (`attempts=0`) and enqueues `WEBHOOK_RETRY`.
   - `POST /api/v1/admin/operations/jobs/{jobId}/requeue` — requeues a `FAILED`/dead-lettered dispatchable job (and resets exhausted `github_events` retry budget when applicable).
-- **AI Governance & Cache/Realtime Diagnostics**:
+- **AI Governance, Cache, Backups & Retention Diagnostics**:
   - `GET /api/v1/admin/ai/usage` — aggregated AI token/job/privacy-policy metrics without exposing `encryptedCredential`.
   - `GET /api/v1/admin/operations/realtime` — live WebSocket & authenticated STOMP user counts.
   - `GET /api/v1/admin/operations/cache/stats` & `POST /api/v1/admin/operations/cache/evict` — inspect Redis/fallback cache stats and perform audited cache eviction (`OPERATIONS_CACHE_EVICTED`).
+  - `GET /api/v1/admin/operations/backups` & `POST /api/v1/admin/operations/backups/verify` — inspect encrypted backup status (`UNCONFIGURED|MISSING|HEALTHY|STALE`) and dispatch `BACKUP_CHECK` (`BACKUP_CHECK_TRIGGERED`).
+  - `POST /api/v1/admin/operations/maintenance/purge-expired` — purge expired sessions/tokens/terminal jobs/processed webhook events in bounded batches without deleting `audit_logs` (`OPERATIONS_RETENTION_PURGED`).
 
 ---
 

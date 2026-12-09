@@ -375,6 +375,150 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
 
+  /workspaces/{workspaceId}/projects/{projectId}/hold:
+    parameters:
+      - name: workspaceId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: projectId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      summary: Place an ACTIVE project ON_HOLD
+      description: Transitions project status from ACTIVE to ON_HOLD (idempotent if already ON_HOLD). Requires active PM role, non-blank reason (1..500 chars), and optimistic lock expectedVersion. Evicts project caches post-commit and logs PROJECT_ON_HOLD.
+      operationId: holdProject
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HoldProjectRequest'
+      responses:
+        '200':
+          description: Project placed ON_HOLD
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectResponse'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ResourceNotFound'
+        '409':
+          description: Invalid state transition (STATE_TRANSITION_INVALID) or version mismatch (PLAN_STALE)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+
+  /workspaces/{workspaceId}/projects/{projectId}/complete:
+    parameters:
+      - name: workspaceId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: projectId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      summary: Complete an ACTIVE project
+      description: Transitions project status from ACTIVE to COMPLETED (idempotent if already COMPLETED). Requires active PM role, confirmation=true, zero ACTIVE sprints, and optimistic lock expectedVersion. Evicts project caches post-commit and logs PROJECT_COMPLETED.
+      operationId: completeProject
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CompleteProjectRequest'
+      responses:
+        '200':
+          description: Project marked COMPLETED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectResponse'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ResourceNotFound'
+        '409':
+          description: Active sprints still open / invalid state transition (STATE_TRANSITION_INVALID) or version mismatch (PLAN_STALE)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+
+  /workspaces/{workspaceId}/projects/{projectId}/archive:
+    parameters:
+      - name: workspaceId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: projectId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      summary: Archive a COMPLETED or ON_HOLD project
+      description: Transitions project status from COMPLETED or ON_HOLD to ARCHIVED (idempotent if already ARCHIVED). Requires Workspace OWNER role, confirmation=true, and optimistic lock expectedVersion. Evicts project caches post-commit and logs PROJECT_ARCHIVED.
+      operationId: archiveProject
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ArchiveProjectRequest'
+      responses:
+        '200':
+          description: Project archived
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectResponse'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ResourceNotFound'
+        '409':
+          description: Invalid state transition (STATE_TRANSITION_INVALID) or version mismatch (PLAN_STALE)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+
 components:
   securitySchemes:
     BearerAuth:
@@ -646,6 +790,49 @@ components:
           format: int64
           minimum: 0
           example: 0
+
+    HoldProjectRequest:
+      type: object
+      required:
+        - reason
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+        expectedVersion:
+          type: integer
+          format: int64
+          minimum: 0
+          nullable: true
+
+    CompleteProjectRequest:
+      type: object
+      required:
+        - confirmation
+      properties:
+        confirmation:
+          type: boolean
+          example: true
+        expectedVersion:
+          type: integer
+          format: int64
+          minimum: 0
+          nullable: true
+
+    ArchiveProjectRequest:
+      type: object
+      required:
+        - confirmation
+      properties:
+        confirmation:
+          type: boolean
+          example: true
+        expectedVersion:
+          type: integer
+          format: int64
+          minimum: 0
+          nullable: true
 
     ProjectResponse:
       type: object

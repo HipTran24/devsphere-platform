@@ -1,11 +1,11 @@
-# DevSphere End-to-End Demonstration Guide (Milestone 6)
+# DevSphere v1.0 End-to-End Demonstration & UAT Guide
 
-This guide walks through the end-to-end demonstration of the Week 6 Operational & Production Readiness capabilities.
+This guide walks through the end-to-end demonstration of DevSphere v1.0 backend, AI, operational readiness, and disaster recovery capabilities.
 
 ## Prerequisites
-1. Start the backend service:
+1. Start the backend service (with `local` profile):
    ```bash
-   ./mvnw spring-boot:run
+   JAVA_HOME="$PWD/.tools/jdk-27/Contents/Home" ./mvnw spring-boot:run -Dspring-boot.run.profiles=local
    ```
 2. Start the frontend development server:
    ```bash
@@ -74,9 +74,29 @@ This guide walks through the end-to-end demonstration of the Week 6 Operational 
    curl -X POST -H "Authorization: Bearer $TOKEN" http://localhost:8080/api/v1/admin/operations/resilience/ai/reset
    ```
 2. Verify `CACHE_PROJECT_SUMMARY` (`project-summary`) cache hits on `GET /api/v1/client-portal/workspaces/{ws}/projects/{proj}/overview` and post-commit invalidation on project/milestone/report updates.
-3. Execute a live encrypted backup and hardened restore drill (`--exit-on-error`):
+3. Execute a live encrypted backup and hardened restore drill (`--exit-on-error`), plus the v1.0 release readiness gate:
    ```bash
    ./infra/backup/backup-postgres.sh --local-only
    ./infra/backup/restore-verify.sh
+   ./infra/release/verify-release-v1.sh
    ```
    Observe the verification report verifying 36+ schema tables, Flyway `10:t` integrity, `Restored entity rows: users=... projects=... work_items=...`, and RTO.
+
+### Step 7: v1.0 OAuth2 PKCE, Project Lifecycle (`Part H5`), Admin Backups/Retention & AI Golden Evals
+1. **Google OAuth2 PKCE & GitHub Linking**:
+   - Call `GET /api/v1/auth/google/start` -> complete `/callback` -> inspect `GET /api/v1/users/me` and `GET /api/v1/users/me/sessions`.
+   - With `Authorization: Bearer <token>`, call `GET /api/v1/auth/github/start` -> `/callback` to link GitHub identity (`oauth_accounts`) for independent PR code review.
+2. **Project Lifecycle & Locked-PM Recovery (`Part H5`)**:
+   - `PM` places active project `ON_HOLD` via `POST /api/v1/workspaces/{ws}/projects/{proj}/hold`.
+   - `ADMIN` locks active PM (`PATCH /api/v1/admin/users/{pmId}/status` -> `LOCKED`), automatically placing active projects `ON_HOLD`; `OWNER` nominates replacement PM (`POST .../pm-assignments`), candidate accepts (`POST .../pm-assignments/{id}/accept`), replacement PM reactivates -> closes Sprint -> `POST .../complete`; `OWNER` calls `POST .../archive`.
+3. **Admin Backup Status, Verification & Retention Purge**:
+   ```bash
+   curl -H "Authorization: Bearer $TOKEN" http://localhost:8080/api/v1/admin/operations/backups
+   curl -X POST -H "Authorization: Bearer $TOKEN" http://localhost:8080/api/v1/admin/operations/backups/verify
+   curl -X POST -H "Authorization: Bearer $TOKEN" http://localhost:8080/api/v1/admin/operations/maintenance/purge-expired
+   ```
+4. **AI Golden Evaluation Suite**:
+   ```bash
+   python3 -m unittest discover -s tests/ai-evals -v
+   ```
+   Automated end-to-end verification is implemented in `Week11FinalBackendUatIntegrationTest` and `AiGoldenEvalSuiteIntegrationTest`.
