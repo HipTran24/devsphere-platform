@@ -296,6 +296,95 @@ class InfraConfigTests(unittest.TestCase):
                 f".env.example contains forbidden secret-like pattern: {pat.pattern}",
             )
 
+    def test_ci_workflow_m10_upgrades_and_docker_verify(self):
+        """M10 CI pipeline must use postgres:18.7, zero-skip XML gate, failure artifacts, and docker UID 10001 verify."""
+        ci_path = REPO_ROOT / ".github" / "workflows" / "ci.yml"
+        self.assertTrue(ci_path.exists(), "ci.yml not found")
+        ci_content = ci_path.read_text(encoding="utf-8")
+
+        self.assertIn("postgres:18.7", ci_content)
+        self.assertNotIn("postgres:16-alpine", ci_content)
+
+        # Zero-skipped-tests XML gate
+        self.assertIn("xml.etree.ElementTree", ci_content)
+        self.assertIn("target/surefire-reports/*.xml", ci_content)
+        self.assertIn("target/failsafe-reports/*.xml", ci_content)
+        self.assertIn("total > 0", ci_content)
+        self.assertIn("failures == 0", ci_content)
+        self.assertIn("errors == 0", ci_content)
+        self.assertIn("skipped == 0", ci_content)
+
+        # Failure diagnostic artifact uploads
+        self.assertIn("actions/upload-artifact@v4", ci_content)
+        self.assertIn("if: failure()", ci_content)
+        self.assertIn("target/surefire-reports", ci_content)
+        self.assertIn("target/failsafe-reports", ci_content)
+        self.assertIn("frontend/playwright-report", ci_content)
+
+        # 5th job: docker-package-verify
+        self.assertIn("docker-package-verify:", ci_content)
+        self.assertIn("docker/setup-buildx-action@v3", ci_content)
+        self.assertIn("devsphere-backend:ci", ci_content)
+        self.assertIn("devsphere-frontend:ci", ci_content)
+        self.assertIn(
+            "NEXT_PUBLIC_API_BASE_URL=https://api.devsphere.example/api/v1",
+            ci_content,
+        )
+        self.assertIn("--entrypoint id", ci_content)
+        self.assertIn("10001", ci_content)
+
+    def test_cd_aws_deploy_workflow_security_and_rollback(self):
+        """M10 CD workflow must enforce immutable SHA publishing, Secrets Manager deploy, rollback, and zero hardcoded secrets."""
+        cd_path = REPO_ROOT / ".github" / "workflows" / "cd-aws-deploy.yml"
+        self.assertTrue(cd_path.exists(), "cd-aws-deploy.yml not found")
+        cd_content = cd_path.read_text(encoding="utf-8")
+
+        for expected in (
+            "workflow_dispatch:",
+            "staging",
+            "production",
+            "run_rollback_on_failure:",
+            "'v*.*.*'",
+            "cd-deploy-${{ github.ref_name }}",
+            "cancel-in-progress: false",
+            "permissions:",
+            "contents: read",
+            "packages: write",
+            "verify-gates:",
+            "tests/infra",
+            "tests/ai",
+            "build-and-publish-images:",
+            "ghcr.io",
+            "${{ secrets.GITHUB_TOKEN }}",
+            "${{ github.sha }}",
+            "docker buildx imagetools",
+            "deploy-aws-ec2:",
+            "timeout-minutes: 20",
+            "${{ secrets.AWS_EC2_HOST }}",
+            "${{ secrets.AWS_EC2_USER }}",
+            "${{ secrets.AWS_EC2_SSH_KEY }}",
+            "${{ secrets.AWS_SECRETS_MANAGER_ID }}",
+            "IMAGE_TAG=${{ github.sha }} ./infra/aws/deploy.sh --from-secrets-manager",
+            "/healthz",
+            "/login",
+            "if: failure() && (inputs.run_rollback_on_failure != false)",
+            "./infra/aws/deploy.sh --rollback",
+        ):
+            with self.subTest(expected=expected):
+                self.assertIn(expected, cd_content)
+
+        forbidden_patterns = [
+            re.compile(r"-----BEGIN (RSA|OPENSSH|EC|DSA|PRIVATE) KEY-----"),
+            re.compile(r"AKIA[0-9A-Z]{16}"),
+            re.compile(r"sk-[A-Za-z0-9_-]{12,}"),
+            re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b"),
+        ]
+        for pat in forbidden_patterns:
+            self.assertIsNone(
+                pat.search(cd_content),
+                f"cd-aws-deploy.yml contains forbidden literal matching {pat.pattern}",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,156 @@
+name: DevSphere CD AWS EC2 Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target deployment environment
+        type: choice
+        required: true
+        default: production
+        options:
+          - staging
+          - production
+      run_rollback_on_failure:
+        description: Automatically run deploy.sh --rollback if deployment or smoke check fails
+        type: boolean
+        required: true
+        default: true
+  push:
+    tags:
+      - 'v*.*.*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cd-deploy-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  verify-gates:
+    name: Verify Infra & AI Gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Run Infrastructure & Security Configuration Tests
+        run: python3 -m unittest discover -s tests/infra -v
+
+      - name: Run AI Subagent Workflow Tests
+        run: python3 -m unittest discover -s tests/ai -v
+
+  build-and-publish-images:
+    name: Build & Publish Immutable GHCR Images
+    needs: verify-gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Resolve Lowercase GHCR Image Names
+        id: image-meta
+        run: |
+          owner="$(printf '%s' '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')"
+          echo "backend=ghcr.io/${owner}/devsphere-backend" >> "${GITHUB_OUTPUT}"
+          echo "frontend=ghcr.io/${owner}/devsphere-frontend" >> "${GITHUB_OUTPUT}"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build & Push Backend Image (Immutable SHA + SPDX SBOM)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile
+          push: true
+          sbom: true
+          provenance: true
+          tags: |
+            ${{ steps.image-meta.outputs.backend }}:${{ github.sha }}
+
+      - name: Build & Push Frontend Image (Immutable SHA + SPDX SBOM)
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          file: frontend/Dockerfile
+          push: true
+          sbom: true
+          provenance: true
+          build-args: |
+            NEXT_PUBLIC_API_BASE_URL=${{ vars.NEXT_PUBLIC_API_BASE_URL || 'https://api.devsphere.example/api/v1' }}
+          tags: |
+            ${{ steps.image-meta.outputs.frontend }}:${{ github.sha }}
+
+      - name: Inspect Published Images & Export SBOM/Provenance Metadata
+        run: |
+          mkdir -p artifacts/sbom
+          docker buildx imagetools inspect --format '{{json .}}' "${{ steps.image-meta.outputs.backend }}:${{ github.sha }}" > artifacts/sbom/backend-imagetools.spdx.json
+          docker buildx imagetools inspect --format '{{json .}}' "${{ steps.image-meta.outputs.frontend }}:${{ github.sha }}" > artifacts/sbom/frontend-imagetools.spdx.json
+          {
+            echo "### Published Immutable Release Images (\`${{ github.sha }}\`)"
+            echo "- Backend: \`${{ steps.image-meta.outputs.backend }}:${{ github.sha }}\`"
+            echo "- Frontend: \`${{ steps.image-meta.outputs.frontend }}:${{ github.sha }}\`"
+            echo "- Attestations: SPDX SBOM (\`sbom: true\`) & Provenance (\`provenance: true\`)"
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Upload SBOM & Provenance Metadata Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: cd-sbom-provenance-${{ github.sha }}
+          path: artifacts/sbom
+
+  deploy-aws-ec2:
+    name: Deploy to AWS EC2
+    needs: build-and-publish-images
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment || 'production' }}
+    timeout-minutes: 20
+    steps:
+      - name: Configure Ephemeral SSH Key
+        run: |
+          install -d -m 700 "${RUNNER_TEMP}/.ssh"
+          printf '%s\n' "${{ secrets.AWS_EC2_SSH_KEY }}" > "${RUNNER_TEMP}/.ssh/deploy_key"
+          chmod 600 "${RUNNER_TEMP}/.ssh/deploy_key"
+
+      - name: Deploy Release & Run Edge Health/Login Smoke Checks
+        run: |
+          ssh -i "${RUNNER_TEMP}/.ssh/deploy_key" \
+            -o BatchMode=yes \
+            -o ConnectTimeout=15 \
+            -o StrictHostKeyChecking=accept-new \
+            "${{ secrets.AWS_EC2_USER }}@${{ secrets.AWS_EC2_HOST }}" \
+            "cd '${{ vars.AWS_EC2_APP_DIR || '/opt/devsphere' }}' && SECRETS_MANAGER_SECRET_ID='${{ secrets.AWS_SECRETS_MANAGER_ID }}' IMAGE_TAG=${{ github.sha }} ./infra/aws/deploy.sh --from-secrets-manager \"${{ secrets.AWS_SECRETS_MANAGER_ID }}\" && curl -fsS --max-time 10 http://localhost/healthz >/dev/null && curl -kfsS --max-time 10 https://localhost/login >/dev/null"
+
+      - name: Rollback AWS EC2 Deployment on Failure
+        if: failure() && (inputs.run_rollback_on_failure != false)
+        run: |
+          ssh -i "${RUNNER_TEMP}/.ssh/deploy_key" \
+            -o BatchMode=yes \
+            -o ConnectTimeout=15 \
+            -o StrictHostKeyChecking=accept-new \
+            "${{ secrets.AWS_EC2_USER }}@${{ secrets.AWS_EC2_HOST }}" \
+            "cd '${{ vars.AWS_EC2_APP_DIR || '/opt/devsphere' }}' && ./infra/aws/deploy.sh --rollback"
+
+      - name: Clean Up Ephemeral SSH Key
+        if: always()
+        run: |
+          rm -rf "${RUNNER_TEMP}/.ssh"
