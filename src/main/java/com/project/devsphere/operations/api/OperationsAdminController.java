@@ -12,6 +12,7 @@ import com.project.devsphere.operations.api.dto.JobQueueStatsResponse;
 import com.project.devsphere.operations.api.dto.OperationsHealthResponse;
 import com.project.devsphere.operations.api.dto.OperationsRealtimeResponse;
 import com.project.devsphere.operations.api.dto.QuartzTriggerResponse;
+import com.project.devsphere.operations.api.dto.ResilienceStatusResponse;
 import com.project.devsphere.operations.application.DemoSeedDataService;
 import com.project.devsphere.operations.application.DemoSeedResultResponse;
 import com.project.devsphere.operations.application.OperationsAdminService;
@@ -93,6 +94,20 @@ public class OperationsAdminController {
     public ResponseEntity<CacheStatsResponse> cacheStats(@AuthenticationPrincipal SessionService.Principal principal) {
         accessPolicy.requireSystemAdmin(principal);
         return noStore(HttpStatus.OK, operationsAdminService.cacheStats());
+    }
+
+    @GetMapping("/resilience")
+    public ResponseEntity<ResilienceStatusResponse> resilience(@AuthenticationPrincipal SessionService.Principal principal) {
+        accessPolicy.requireSystemAdmin(principal);
+        return noStore(HttpStatus.OK, operationsAdminService.resilienceStatus());
+    }
+
+    @PostMapping("/resilience/{name}/reset")
+    public ResponseEntity<ResilienceStatusResponse.BreakerStatus> resetCircuitBreaker(
+            @AuthenticationPrincipal SessionService.Principal principal,
+            @PathVariable String name) {
+        accessPolicy.requireSystemAdmin(principal);
+        return noStore(HttpStatus.OK, operationsAdminService.resetCircuitBreaker(name, principal));
     }
 
     @PostMapping("/cache/evict")

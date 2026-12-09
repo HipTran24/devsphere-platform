@@ -13,6 +13,7 @@ import com.project.devsphere.operations.api.dto.JobQueueStatsResponse;
 import com.project.devsphere.operations.api.dto.OperationsHealthResponse;
 import com.project.devsphere.operations.api.dto.OperationsRealtimeResponse;
 import com.project.devsphere.operations.api.dto.QuartzTriggerResponse;
+import com.project.devsphere.operations.api.dto.ResilienceStatusResponse;
 import com.project.devsphere.operations.application.handlers.WebhookRetryJobHandler;
 import com.project.devsphere.operations.domain.BackgroundJob;
 import com.project.devsphere.operations.infrastructure.cache.DevSphereCacheManager;
@@ -21,6 +22,8 @@ import com.project.devsphere.operations.infrastructure.persistence.JobQueue;
 import com.project.devsphere.operations.infrastructure.quartz.QuartzJobManagementService;
 import com.project.devsphere.operations.infrastructure.quartz.QuartzSchedulerConfig;
 import com.project.devsphere.realtime.application.RealtimeSessionRegistry;
+import com.project.devsphere.sharedkernel.resilience.IntegrationCircuitBreaker;
+import com.project.devsphere.sharedkernel.resilience.IntegrationCircuitBreakerRegistry;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.Cache;
@@ -55,6 +58,7 @@ public class OperationsAdminService {
     private final JdbcTemplate jdbc;
     private final ObjectProvider<RealtimeSessionRegistry> realtimeSessionRegistryProvider;
     private final ObjectProvider<DevSphereCacheManager> cacheManagerProvider;
+    private final ObjectProvider<IntegrationCircuitBreakerRegistry> circuitBreakerRegistryProvider;
 
     public OperationsAdminService(
             JobQueue jobQueue,
@@ -63,7 +67,7 @@ public class OperationsAdminService {
             QuartzJobManagementService quartzJobs,
             AuditLogService auditLogService,
             JdbcTemplate jdbc) {
-        this(jobQueue, jobRepository, dispatcher, quartzJobs, auditLogService, jdbc, null, null);
+        this(jobQueue, jobRepository, dispatcher, quartzJobs, auditLogService, jdbc, null, null, null);
     }
 
     public OperationsAdminService(
@@ -75,7 +79,20 @@ public class OperationsAdminService {
             JdbcTemplate jdbc,
             ObjectProvider<RealtimeSessionRegistry> realtimeSessionRegistryProvider) {
         this(jobQueue, jobRepository, dispatcher, quartzJobs, auditLogService, jdbc,
-                realtimeSessionRegistryProvider, null);
+                realtimeSessionRegistryProvider, null, null);
+    }
+
+    public OperationsAdminService(
+            JobQueue jobQueue,
+            BackgroundJobRepository jobRepository,
+            OutboxDispatcherService dispatcher,
+            QuartzJobManagementService quartzJobs,
+            AuditLogService auditLogService,
+            JdbcTemplate jdbc,
+            ObjectProvider<RealtimeSessionRegistry> realtimeSessionRegistryProvider,
+            ObjectProvider<DevSphereCacheManager> cacheManagerProvider) {
+        this(jobQueue, jobRepository, dispatcher, quartzJobs, auditLogService, jdbc,
+                realtimeSessionRegistryProvider, cacheManagerProvider, null);
     }
 
     @Autowired
@@ -87,7 +104,8 @@ public class OperationsAdminService {
             AuditLogService auditLogService,
             JdbcTemplate jdbc,
             ObjectProvider<RealtimeSessionRegistry> realtimeSessionRegistryProvider,
-            ObjectProvider<DevSphereCacheManager> cacheManagerProvider) {
+            ObjectProvider<DevSphereCacheManager> cacheManagerProvider,
+            ObjectProvider<IntegrationCircuitBreakerRegistry> circuitBreakerRegistryProvider) {
         this.jobQueue = jobQueue;
         this.jobRepository = jobRepository;
         this.dispatcher = dispatcher;
@@ -96,6 +114,7 @@ public class OperationsAdminService {
         this.jdbc = jdbc;
         this.realtimeSessionRegistryProvider = realtimeSessionRegistryProvider;
         this.cacheManagerProvider = cacheManagerProvider;
+        this.circuitBreakerRegistryProvider = circuitBreakerRegistryProvider;
     }
 
     public OperationsHealthResponse health() {
@@ -243,6 +262,40 @@ public class OperationsAdminService {
         }
         auditLogService.record(actor.userId(), "OPERATIONS_CACHE_EVICTED", "cache", null, metadata);
         return new CacheEvictResponse(scope, evictedCaches, targetKey, Instant.now());
+    }
+
+    public ResilienceStatusResponse resilienceStatus() {
+        IntegrationCircuitBreakerRegistry registry = circuitBreakerRegistryProvider == null
+                ? null
+                : circuitBreakerRegistryProvider.getIfAvailable();
+        if (registry == null) {
+            return new ResilienceStatusResponse(List.of(), Instant.now());
+        }
+        return ResilienceStatusResponse.from(registry.listSnapshots());
+    }
+
+    public ResilienceStatusResponse.BreakerStatus resetCircuitBreaker(String name, SessionService.Principal actor) {
+        if (actor == null) {
+            throw OperationsException.validationFailed("Authentication required");
+        }
+        String normalized = IntegrationCircuitBreakerRegistry.normalize(name);
+        if (normalized == null) {
+            throw OperationsException.validationFailed("Integration name must not be blank");
+        }
+        IntegrationCircuitBreakerRegistry registry = circuitBreakerRegistryProvider == null
+                ? null
+                : circuitBreakerRegistryProvider.getIfAvailable();
+        if (registry == null) {
+            throw OperationsException.validationFailed("Circuit breaker registry is not available");
+        }
+        IntegrationCircuitBreaker breaker = registry.get(normalized);
+        if (breaker == null) {
+            throw OperationsException.notFound("Unknown resilience integration: " + normalized);
+        }
+        breaker.reset();
+        auditLogService.record(actor.userId(), "CIRCUIT_BREAKER_RESET", "resilience_breaker", null,
+                Map.of("integration", normalized));
+        return ResilienceStatusResponse.BreakerStatus.from(breaker.snapshot());
     }
 
     @Transactional

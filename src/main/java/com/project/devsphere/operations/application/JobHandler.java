@@ -15,4 +15,13 @@ public interface JobHandler {
     BackgroundJob.JobKind kind();
 
     JobResult handle(ClaimedJob job) throws Exception;
+
+    /**
+     * Whether {@link OutboxDispatcherService} wraps execution and job completion in a single
+     * database transaction. Handlers that perform long-running compute or external network I/O
+     * should override to {@code false} so database connections are not pinned idle-in-transaction.
+     */
+    default boolean requiresOuterTransaction() {
+        return true;
+    }
 }

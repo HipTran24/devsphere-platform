@@ -49,6 +49,11 @@ public class NotificationEmailJobHandler implements JobHandler {
         return BackgroundJob.JobKind.NOTIFICATION_EMAIL;
     }
 
+    @Override
+    public boolean requiresOuterTransaction() {
+        return false;
+    }
+
     /** The configured sender, present only when SMTP host and from-address are both set. */
     Optional<JavaMailSender> mailSender() {
         if (smtpHost == null || smtpHost.isBlank() || fromAddress == null || fromAddress.isBlank()) {

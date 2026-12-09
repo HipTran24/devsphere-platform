@@ -43,6 +43,11 @@ public class ScheduleSolveJobHandler implements JobHandler {
     }
 
     @Override
+    public boolean requiresOuterTransaction() {
+        return false;
+    }
+
+    @Override
     public JobResult handle(ClaimedJob job) {
         UUID workspaceId = job.requireUuid("workspaceId");
         UUID projectId = job.requireUuid("projectId");
