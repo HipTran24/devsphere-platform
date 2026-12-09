@@ -116,8 +116,13 @@ class InfraConfigTests(unittest.TestCase):
             "DevSphereQuartzJobFailures",
             "DevSphereOutboxBacklog",
             "DevSphereWebhookFailureSpike",
+            "DevSphereSolverQueueSaturated",
+            "DevSphereDeadLetterJobsPresent",
+            "DevSphereExpiredJobLeases",
             "DevSphereBackupOverdue",
             "DevSphereJvmHeapPressure",
+            "DevSphereExternalCircuitBreakerOpen",
+            "DevSphereRedisCacheErrorSpike",
         ]
         for alert_name in expected_alerts:
             with self.subTest(alert=alert_name):
@@ -126,6 +131,33 @@ class InfraConfigTests(unittest.TestCase):
                     re.search(pattern, content),
                     f"Alert rule '{alert_name}' missing from alerts.yml",
                 )
+
+    def test_grafana_dashboards_expose_m10_metrics(self):
+        """Grafana dashboards must include Week 10 resilience, queue health, cache, and external provider panels."""
+        dashboards_dir = REPO_ROOT / "infra" / "monitoring" / "grafana" / "dashboards"
+
+        jobs_solver = (dashboards_dir / "devsphere-jobs-solver.json").read_text(encoding="utf-8")
+        for metric in (
+            "devsphere_jobs_dead_lettered",
+            "devsphere_jobs_expired_leases",
+            "devsphere_solver_active_runs",
+            "devsphere_solver_rejected_total",
+            "devsphere_circuit_breaker_state",
+        ):
+            with self.subTest(dashboard="devsphere-jobs-solver.json", metric=metric):
+                self.assertIn(metric, jobs_solver)
+
+        api_jvm = (dashboards_dir / "devsphere-api-jvm.json").read_text(encoding="utf-8")
+        for metric in (
+            "devsphere_cache_requests_total",
+            "devsphere_external_requests_total",
+            "devsphere_external_duration_seconds_bucket",
+        ):
+            with self.subTest(dashboard="devsphere-api-jvm.json", metric=metric):
+                self.assertIn(metric, api_jvm)
+
+        db_backup = (dashboards_dir / "devsphere-database-backup.json").read_text(encoding="utf-8")
+        self.assertIn('quartz_job=\\"nightlyBackupCheck\\"', db_backup)
 
     def test_nginx_security_headers_and_restrictions(self):
         """Nginx configuration must enforce security headers and protect internal endpoints."""

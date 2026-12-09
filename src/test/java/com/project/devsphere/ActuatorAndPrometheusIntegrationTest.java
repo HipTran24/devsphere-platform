@@ -9,6 +9,7 @@ import com.project.devsphere.operations.domain.BackgroundJob;
 import com.project.devsphere.operations.infrastructure.cache.DevSphereCacheManager;
 import com.project.devsphere.operations.infrastructure.metrics.OperationsMetrics;
 import com.project.devsphere.operations.infrastructure.quartz.NightlyBackupCheckJob;
+import com.project.devsphere.sharedkernel.resilience.IntegrationCircuitBreakerRegistry;
 import com.project.devsphere.solver.application.SchedulingSolver;
 import com.project.devsphere.solver.domain.SolverInputSnapshot;
 import org.junit.jupiter.api.BeforeEach;
@@ -64,6 +65,7 @@ class ActuatorAndPrometheusIntegrationTest {
     @Autowired private GitHubWebhookService webhookService;
     @Autowired private List<SchedulingSolver> solvers;
     @Autowired private DevSphereCacheManager cacheManager;
+    @Autowired private IntegrationCircuitBreakerRegistry circuitBreakerRegistry;
 
     private final SecureRandom random = new SecureRandom();
     private UUID adminId;
@@ -171,6 +173,9 @@ class ActuatorAndPrometheusIntegrationTest {
         cache.put("probe", "ok");
         cache.get("probe");
         cache.evict("probe");
+        var aiBreaker = circuitBreakerRegistry.get(IntegrationCircuitBreakerRegistry.AI);
+        var permit = aiBreaker.tryAcquire();
+        aiBreaker.recordSuccess(permit, 1_000_000L);
 
         String scrape = mvc.perform(get("/actuator/prometheus").header(HttpHeaders.AUTHORIZATION, adminToken))
                 .andExpect(status().isOk())
@@ -186,10 +191,15 @@ class ActuatorAndPrometheusIntegrationTest {
                 OperationsMetrics.PROMETHEUS_JOBS_QUEUED + "{",
                 OperationsMetrics.PROMETHEUS_JOBS_RUNNING + "{",
                 OperationsMetrics.PROMETHEUS_JOBS_FAILED + "{",
+                OperationsMetrics.PROMETHEUS_JOBS_DEAD_LETTERED + "{",
+                OperationsMetrics.PROMETHEUS_JOBS_EXPIRED_LEASES + "{",
                 OperationsMetrics.PROMETHEUS_BACKUP_LAST_SUCCESS + "{",
                 OperationsMetrics.PROMETHEUS_CACHE_REQUESTS + "{",
-                OperationsMetrics.PROMETHEUS_CACHE_EVICTIONS + "{");
-        assertThat(scrape).contains("job=\"nightlyBackupCheck\"", "outcome=\"success\"", "kind=\"BACKUP_CHECK\"",
+                OperationsMetrics.PROMETHEUS_CACHE_EVICTIONS + "{",
+                OperationsMetrics.PROMETHEUS_CIRCUIT_BREAKER_STATE + "{",
+                OperationsMetrics.PROMETHEUS_EXTERNAL_REQUESTS + "{");
+        assertThat(scrape).contains("job=\"nightlyBackupCheck\"", "quartz_job=\"nightlyBackupCheck\"",
+                "outcome=\"success\"", "kind=\"BACKUP_CHECK\"",
                 "reason=\"invalid_signature\"", "solver=\"cp-sat\"", "application=\"devsphere\"");
         assertThat(scrape).doesNotContain(OperationsMetrics.PROMETHEUS_BACKUP_LAST_SUCCESS + "{application=\"devsphere\"} 0.0");
 
