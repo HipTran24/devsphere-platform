@@ -196,6 +196,10 @@ jobs:
         run: |
           python3 -m unittest discover -s tests/ai -v
 
+      - name: Run AI Golden Eval Dataset Tests
+        run: |
+          python3 -m unittest discover -s tests/ai-evals -v
+
       - name: Run Infrastructure & Security Configuration Tests
         run: |
           python3 -m unittest discover -s tests/infra -v

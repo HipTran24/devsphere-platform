@@ -581,6 +581,20 @@ class InfraConfigTests(unittest.TestCase):
             for pat in forbidden:
                 self.assertIsNone(pat.search(content), f"application-{name}.properties contains secret pattern")
 
+    def test_ai_golden_evals_wired_in_ci_and_cd(self):
+        """AI golden eval suite must exist and be wired into both CI and CD verification gates."""
+        dataset_path = REPO_ROOT / "tests" / "ai-evals" / "golden_dataset.json"
+        eval_test_path = REPO_ROOT / "tests" / "ai-evals" / "test_ai_golden_evals.py"
+        self.assertTrue(dataset_path.exists(), "tests/ai-evals/golden_dataset.json not found")
+        self.assertTrue(eval_test_path.exists(), "tests/ai-evals/test_ai_golden_evals.py not found")
+
+        expected_cmd = "python3 -m unittest discover -s tests/ai-evals -v"
+        ci_content = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        self.assertIn(expected_cmd, ci_content)
+
+        cd_content = (REPO_ROOT / ".github" / "workflows" / "cd-aws-deploy.yml").read_text(encoding="utf-8")
+        self.assertIn(expected_cmd, cd_content)
+
 
 if __name__ == "__main__":
     unittest.main()
