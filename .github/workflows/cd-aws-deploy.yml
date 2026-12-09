@@ -47,6 +47,9 @@ jobs:
       - name: Run AI Subagent Workflow Tests
         run: python3 -m unittest discover -s tests/ai -v
 
+      - name: Run Release Readiness Verification Gate
+        run: bash infra/release/verify-release-v1.sh
+
   build-and-publish-images:
     name: Build & Publish Immutable GHCR Images
     needs: verify-gates

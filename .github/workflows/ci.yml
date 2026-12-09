@@ -200,6 +200,10 @@ jobs:
         run: |
           python3 -m unittest discover -s tests/infra -v
 
+      - name: Run Release Readiness Verification Gate
+        run: |
+          bash infra/release/verify-release-v1.sh
+
   docker-package-verify:
     name: Docker Image Build & Non-Root Verify
     runs-on: ubuntu-latest
