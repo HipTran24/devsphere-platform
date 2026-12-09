@@ -67,6 +67,15 @@ public class SessionSecurityConfiguration {
     private static final RequestMatcher CLIENT_PORTAL_POST_ENDPOINTS = ROUTES.matcher(HttpMethod.POST, "/api/v1/client-portal/**");
     private static final RequestMatcher CLIENT_PORTAL_PUT_ENDPOINTS = ROUTES.matcher(HttpMethod.PUT, "/api/v1/client-portal/**");
     private static final RequestMatcher CLIENT_PORTAL_PATCH_ENDPOINTS = ROUTES.matcher(HttpMethod.PATCH, "/api/v1/client-portal/**");
+    private static final RequestMatcher NOTIFICATION_ROOT_ENDPOINT = ROUTES.matcher("/api/v1/notifications");
+    private static final RequestMatcher NOTIFICATION_ENDPOINTS = ROUTES.matcher("/api/v1/notifications/**");
+    private static final RequestMatcher NOTIFICATION_PATCH_ENDPOINTS = ROUTES.matcher(HttpMethod.PATCH, "/api/v1/notifications/**");
+    private static final RequestMatcher NOTIFICATION_POST_ENDPOINTS = ROUTES.matcher(HttpMethod.POST, "/api/v1/notifications/**");
+    private static final RequestMatcher USER_ME_ROOT_ENDPOINT = ROUTES.matcher("/api/v1/users/me");
+    private static final RequestMatcher USER_ME_ENDPOINTS = ROUTES.matcher("/api/v1/users/me/**");
+    private static final RequestMatcher USER_ME_PATCH_ENDPOINT = ROUTES.matcher(HttpMethod.PATCH, "/api/v1/users/me");
+    private static final RequestMatcher USER_ME_DELETE_ENDPOINTS = ROUTES.matcher(HttpMethod.DELETE, "/api/v1/users/me/**");
+    private static final RequestMatcher GITHUB_OAUTH_START = ROUTES.matcher(HttpMethod.GET, "/api/v1/auth/github/start");
     private static final RequestMatcher ACTUATOR_PUBLIC_HEALTH = new OrRequestMatcher(
             ROUTES.matcher(HttpMethod.GET, "/actuator/health"),
             ROUTES.matcher(HttpMethod.GET, "/actuator/health/liveness"),
@@ -76,8 +85,9 @@ public class SessionSecurityConfiguration {
             ROUTES.matcher("/ws"),
             ROUTES.matcher("/ws/**"));
     private static final RequestMatcher BEARER_ENDPOINTS =
-            new OrRequestMatcher(CURRENT_USER, LIST_SESSIONS, REVOKE_SESSION, ADMIN_ENDPOINTS, WORKSPACE_ENDPOINTS, CLIENT_PORTAL_ENDPOINTS,
-                    ACTUATOR_ENDPOINTS);
+            new OrRequestMatcher(CURRENT_USER, LIST_SESSIONS, REVOKE_SESSION, ADMIN_ENDPOINTS, WORKSPACE_ENDPOINTS,
+                    CLIENT_PORTAL_ENDPOINTS, NOTIFICATION_ROOT_ENDPOINT, NOTIFICATION_ENDPOINTS,
+                    USER_ME_ROOT_ENDPOINT, USER_ME_ENDPOINTS, GITHUB_OAUTH_START, ACTUATOR_ENDPOINTS);
 
     @Bean
     public SecurityFilterChain securityFilterChain(
@@ -120,6 +130,10 @@ public class SessionSecurityConfiguration {
                     CLIENT_PORTAL_POST_ENDPOINTS,
                     CLIENT_PORTAL_PUT_ENDPOINTS,
                     CLIENT_PORTAL_PATCH_ENDPOINTS,
+                    NOTIFICATION_PATCH_ENDPOINTS,
+                    NOTIFICATION_POST_ENDPOINTS,
+                    USER_ME_PATCH_ENDPOINT,
+                    USER_ME_DELETE_ENDPOINTS,
                     ROUTES.matcher(HttpMethod.POST, "/api/v1/auth/register"),
                     ROUTES.matcher(HttpMethod.POST, "/api/v1/auth/verify-email"),
                     ROUTES.matcher(HttpMethod.POST, "/api/v1/auth/verification/resend"),
@@ -161,6 +175,9 @@ public class SessionSecurityConfiguration {
                 .requestMatchers(HttpMethod.POST, "/api/v1/auth/refresh").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/v1/auth/logout").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/auth/csrf").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/v1/auth/google/start").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/v1/auth/google/callback").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/v1/auth/github/callback").permitAll()
                 .requestMatchers(WS_ENDPOINTS).permitAll()
                 .requestMatchers(ACTUATOR_PUBLIC_HEALTH).permitAll()
                 .requestMatchers(ACTUATOR_ENDPOINTS).hasRole("ADMIN")
