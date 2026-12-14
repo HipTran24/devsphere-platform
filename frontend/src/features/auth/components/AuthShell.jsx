@@ -28,7 +28,7 @@ function WelcomeContent({ isLogin }) {
     );
 }
 
-export default function AuthShell({ mode = "register", children }) {
+export default function AuthShell({ mode = "register", children, returnTo = "/workspace-home" }) {
     const [activeMode, setActiveMode] = useState(mode);
     const [transitioning, setTransitioning] = useState(false);
     const navigationTimer = useRef(null);
@@ -38,8 +38,8 @@ export default function AuthShell({ mode = "register", children }) {
 
     useEffect(() => () => clearTimeout(navigationTimer.current), []);
     useEffect(() => {
-        if (!children && auth.ready && auth.session) router.replace('/workspace-home');
-    }, [auth.ready, auth.session, children, router]);
+        if (!children && auth.ready && auth.session) router.replace(returnTo);
+    }, [auth.ready, auth.session, children, returnTo, router]);
 
     // Cho panel trượt xong trước khi chuyển sang đường dẫn Next.js tương ứng.
     function handleNavigation(event) {
@@ -90,7 +90,7 @@ export default function AuthShell({ mode = "register", children }) {
                             <RegisterForm />
                         </div>
                         <div className={`${styles.formView} ${styles.loginView} ${!isLogin ? styles.inactiveView : ""}`} inert={!isLogin} aria-hidden={!isLogin}>
-                            <LoginForm />
+                            <LoginForm returnTo={returnTo} />
                         </div>
                         </>}
                     </div>

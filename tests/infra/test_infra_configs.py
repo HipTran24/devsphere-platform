@@ -238,8 +238,17 @@ class InfraConfigTests(unittest.TestCase):
         self.assertTrue(restore_path.exists())
         restore_content = restore_path.read_text(encoding="utf-8")
         self.assertIn("DROP DATABASE IF EXISTS", restore_content)
-        self.assertIn("-lt 36", restore_content)
-        self.assertIn("10:t", restore_content)
+        self.assertIn("trap cleanup EXIT", restore_content)
+        self.assertIn("mktemp -d", restore_content)
+        self.assertIn("sha256_of", restore_content)
+        self.assertIn('openssl enc -d "${ENC_ARGS[@]}"', restore_content)
+        self.assertIn("--exit-on-error", restore_content)
+        self.assertIn("010:t|010:true|10:t|10:true)", restore_content)
+        self.assertIn("011:t|011:true|11:t|11:true)", restore_content)
+        self.assertIn('"${TABLE_COUNT}" == "36"', restore_content)
+        self.assertIn('"${TABLE_COUNT}" == "37"', restore_content)
+        self.assertIn('"${INVITATION_TABLE_COUNT}" == "1"', restore_content)
+        self.assertIn("table_name = 'project_invitations'", restore_content)
 
     def test_observability_pipeline_and_log_shipping(self):
         """Prometheus, Loki, and Alloy configurations must define valid observability pipelines."""

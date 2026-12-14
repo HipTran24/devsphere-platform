@@ -12,7 +12,7 @@ import { loginErrorMessage, validateLogin } from "../validation";
 import useAuthForm from "../useAuthForm";
 import styles from "../styles/AuthForm.module.css";
 
-export default function LoginForm() {
+export default function LoginForm({ returnTo = "/workspace-home" }) {
     const auth = useAuth();
     const elementRef = useRef(null);
     const router = useRouter();
@@ -38,7 +38,7 @@ export default function LoginForm() {
                     if (result.verificationRequired) {
                         saveAuthFlow({ ...result.challenge, stage: 'code' });
                         router.push('/check-email');
-                    } else router.replace('/workspace-home');
+                    } else router.replace(returnTo);
                 })}>
                 <div className={styles.fieldGroup}>
                     <AuthField id="email" label="Email" kind="email" autoComplete="email" error={form.fieldErrors.email} errorMessageId={errorMessageId} disabled={form.isSubmitting} />

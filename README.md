@@ -159,6 +159,10 @@ npm install
 npm run dev
 ```
 
+Frontend dùng API xác thực thật theo mặc định. Đặt `DEVSPHERE_BACKEND_URL` nếu backend chạy trên địa chỉ khác `http://localhost:8080`. Để chạy bản demo riêng, dùng `NEXT_PUBLIC_AUTH_MOCK=true npm run dev`.
+
+Xem cách cấu hình SMTP và kiểm tra hàng đợi gửi thư trong [hướng dẫn vận hành email cục bộ](docs/backend/email-delivery-fix.md).
+
 ---
 
 ## 🧪 Kiểm thử & Nghiệm thu 6 Cổng

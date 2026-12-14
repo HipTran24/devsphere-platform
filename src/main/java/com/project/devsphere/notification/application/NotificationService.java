@@ -209,16 +209,12 @@ public class NotificationService {
             throw NotificationException.validationFailed("notificationId must not be null");
         }
 
+        notificationRepository.markAsRead(notificationId, principal.userId(), Instant.now());
         Notification notification = notificationRepository.findById(notificationId)
                 .orElseThrow(() -> NotificationException.notificationNotFound("Notification not found: " + notificationId));
 
         if (!notification.getUserId().equals(principal.userId())) {
             throw NotificationException.accessDenied("Access denied to notification: " + notificationId);
-        }
-
-        if (notification.getReadAt() == null) {
-            notification.setReadAt(Instant.now());
-            notification = notificationRepository.save(notification);
         }
 
         return notification;

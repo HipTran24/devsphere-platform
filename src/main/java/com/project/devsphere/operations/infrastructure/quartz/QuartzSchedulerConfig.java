@@ -5,6 +5,7 @@ import org.quartz.Job;
 import org.quartz.JobBuilder;
 import org.quartz.JobDetail;
 import org.quartz.JobKey;
+import org.quartz.SimpleScheduleBuilder;
 import org.quartz.Trigger;
 import org.quartz.TriggerBuilder;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -16,7 +17,7 @@ import java.util.List;
 import java.util.TimeZone;
 
 /**
- * Registers the six durable operations jobs and their cron triggers with the in-memory Quartz
+ * Registers durable operations jobs and their triggers with the in-memory Quartz
  * scheduler. Cron expressions come from {@code devsphere.quartz.cron.*}; misfires are skipped
  * (the next run catches up through the durable queue) and all schedules are evaluated in UTC.
  */
@@ -31,6 +32,7 @@ public class QuartzSchedulerConfig {
             OverdueWorkItemScanJob.NAME,
             WebhookRetryJob.NAME,
             OutboxAndEmailDispatchJob.NAME,
+            ProjectInvitationMailDispatchJob.NAME,
             GitHubBackfillSyncJob.NAME,
             DailyReportScheduleJob.NAME,
             NightlyBackupCheckJob.NAME);
@@ -76,6 +78,24 @@ public class QuartzSchedulerConfig {
             @Qualifier("outboxDispatchJobDetail") JobDetail jobDetail,
             @Value("${devsphere.quartz.cron.outbox-dispatch:0 */5 * * * ?}") String cron) {
         return cronTrigger(jobDetail, cron);
+    }
+
+    @Bean
+    public JobDetail projectInvitationMailDispatchJobDetail() {
+        return durableJob(ProjectInvitationMailDispatchJob.class, ProjectInvitationMailDispatchJob.NAME,
+                "Deliver project invitation e-mails");
+    }
+
+    @Bean
+    public Trigger projectInvitationMailDispatchTrigger(
+            @Qualifier("projectInvitationMailDispatchJobDetail") JobDetail jobDetail,
+            @Value("${devsphere.project.invitation.poll-interval-seconds:5}") int intervalSeconds) {
+        return TriggerBuilder.newTrigger()
+                .forJob(jobDetail)
+                .withIdentity(jobDetail.getKey().getName() + TRIGGER_SUFFIX, GROUP)
+                .withSchedule(SimpleScheduleBuilder.simpleSchedule().withIntervalInSeconds(intervalSeconds)
+                        .repeatForever().withMisfireHandlingInstructionNextWithRemainingCount())
+                .build();
     }
 
     @Bean

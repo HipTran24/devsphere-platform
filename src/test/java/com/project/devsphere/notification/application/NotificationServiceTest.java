@@ -127,6 +127,8 @@ class NotificationServiceTest {
         assertThatThrownBy(() -> notificationService.markAsRead(principal, notifId))
                 .isInstanceOf(NotificationException.class)
                 .hasMessageContaining("Access denied");
+        verify(notificationRepository).markAsRead(eq(notifId), eq(userId), any(Instant.class));
+        verify(notificationRepository, never()).save(any());
     }
 
     @Test
@@ -136,13 +138,16 @@ class NotificationServiceTest {
         Notification n = new Notification();
         n.setId(notifId);
         n.setUserId(userId);
-        n.setReadAt(null);
+        n.setReadAt(Instant.now());
 
         when(notificationRepository.findById(notifId)).thenReturn(Optional.of(n));
-        when(notificationRepository.save(any(Notification.class))).thenAnswer(i -> i.getArgument(0));
 
         Notification result = notificationService.markAsRead(principal, notifId);
-        assertThat(result.getReadAt()).isNotNull();
+        assertThat(result).isSameAs(n);
+        var ordered = inOrder(notificationRepository);
+        ordered.verify(notificationRepository).markAsRead(eq(notifId), eq(userId), any(Instant.class));
+        ordered.verify(notificationRepository).findById(notifId);
+        verify(notificationRepository, never()).save(any());
     }
 
     @Test

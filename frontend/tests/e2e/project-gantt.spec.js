@@ -46,6 +46,11 @@ async function seedGantt(page, scheduled = false) {
     }, { slug, pmEmail, developerEmail, viewerEmail, storageKey, scheduled });
 }
 
+async function editSchedule(page, key, title) {
+    await page.getByRole("button", { name: `Edit schedule ${key}`, exact: true }).click();
+    return page.getByRole("dialog", { name: title, exact: true });
+}
+
 test("PM schedules an existing task and Developer opens it from My Tasks", async ({ page: pm, context }, testInfo) => {
     test.setTimeout(75_000);
     await signIn(pm, pmEmail);
@@ -262,7 +267,6 @@ test("PM schedules an existing task and Developer opens it from My Tasks", async
 });
 
 test("Today restores the real current date after navigating away or selecting another date", async ({ page }, testInfo) => {
-    test.skip(testInfo.project.name !== "desktop", "The timeline grid is desktop-only.");
     await page.clock.setFixedTime(new Date(2026, 11, 11, 12));
     await signIn(page, pmEmail);
     await seedGantt(page, true);
@@ -270,6 +274,21 @@ test("Today restores the real current date after navigating away or selecting an
 
     const dates = page.getByRole("group", { name: "Timeline dates" });
     const today = page.getByRole("button", { name: "Today", exact: true });
+    if (testInfo.project.name === "mobile") {
+        const task = page.getByRole("button", { name: /^GT-1 Prepare fixtures/ });
+        const assigned = page.getByRole("button", { name: /^GT-2 Verify invitation expiry/ });
+        const storedSchedule = () => page.evaluate((key) => localStorage.getItem(key), storageKey);
+        const before = await storedSchedule();
+        await expect(today).toHaveCount(0);
+        await expect(dates).toHaveCount(0);
+        await expect(task).toContainText("7 Dec 2026 – 9 Dec 2026");
+        await expect(assigned).toContainText("10 Dec 2026");
+        await page.reload();
+        await expect(task).toContainText("7 Dec 2026 – 9 Dec 2026");
+        await expect(assigned).toContainText("10 Dec 2026");
+        expect(await storedSchedule()).toBe(before);
+        return;
+    }
     const december11 = dates.getByRole("button", { name: "11 Dec", exact: true });
     await expect(december11).toHaveAttribute("aria-current", "date");
     await expect(december11).toHaveAttribute("aria-pressed", "true");
@@ -315,7 +334,6 @@ async function dragByDays(page, bar, days, daysPerColumn = 1) {
 }
 
 test("Gantt shows planned lateness and Due date independently of actual lateness", async ({ page }, testInfo) => {
-    test.skip(testInfo.project.name !== "desktop", "The timeline grid is desktop-only.");
     await page.clock.setFixedTime(new Date(2026, 11, 15, 12));
     await signIn(page, pmEmail);
     await seedGantt(page, true);
@@ -331,6 +349,29 @@ test("Gantt shows planned lateness and Due date independently of actual lateness
         localStorage.setItem(key, JSON.stringify(backlog));
     }, storageKey);
     await page.goto(`${projectUrl}?section=gantt`);
+    if (testInfo.project.name === "mobile") {
+        const storedSchedule = () => page.evaluate((key) => localStorage.getItem(key), storageKey);
+        const before = await storedSchedule();
+        const details = page.getByRole("dialog");
+        await page.getByRole("button", { name: /^GT-4 Closed work/ }).click();
+        await expect(details.getByText("Approved late · 2 days", { exact: true })).toBeVisible();
+        await details.getByRole("button", { name: "Close work item" }).click();
+        await page.getByRole("button", { name: /^GT-2 Verify invitation expiry/ }).click();
+        await expect(details.getByText("Overdue · 7 days", { exact: true })).toBeVisible();
+        await details.getByRole("button", { name: "Close work item" }).click();
+        const edit = await editSchedule(page, "GT-3", "Unrelated work");
+        await expect(edit.getByLabel("Planned start")).toHaveValue("2026-12-18");
+        await expect(edit.getByLabel("Planned finish")).toHaveValue("2026-12-20");
+        await edit.getByLabel("Planned finish").fill("2026-12-21");
+        await expect(edit.getByText(/after the task due date \(17 Dec 2026\)/)).toBeVisible();
+        await expect(edit.getByRole("button", { name: "Save schedule", exact: true })).toBeDisabled();
+        await edit.getByLabel("Save these dates anyway").check();
+        await expect(edit.getByRole("button", { name: "Save schedule", exact: true })).toBeEnabled();
+        await edit.getByRole("button", { name: "Close schedule", exact: true }).click();
+        await expect(edit).toBeHidden();
+        expect(await storedSchedule()).toBe(before);
+        return;
+    }
     const bar = page.getByRole("button", { name: "View schedule for GT-4, 7 Dec 2026 – 9 Dec 2026", exact: true });
     await expect(bar).toHaveAttribute("data-late-overlap", "true");
     await expect(bar.getByText("+2d late", { exact: true })).toBeVisible();
@@ -362,7 +403,7 @@ test("Gantt shows planned lateness and Due date independently of actual lateness
 });
 
 test("PM can pin a baseline, save an immutable schedule version, and compare it after reload", async ({ page }, testInfo) => {
-    test.skip(testInfo.project.name !== "desktop", "The timeline overlay is desktop-only.");
+    const mobile = testInfo.project.name === "mobile";
     test.setTimeout(75_000);
     await signIn(page, pmEmail);
     await seedGantt(page, true);
@@ -374,9 +415,11 @@ test("PM can pin a baseline, save an immutable schedule version, and compare it 
     await historyButton.click();
     await expect(panel.getByRole("button", { name: "Set baseline", exact: true })).toBeVisible();
     await expect(panel.getByRole("button", { name: "Compare with current" })).toHaveCount(0);
-    const [triggerBounds, panelBounds] = await Promise.all([historyButton.boundingBox(), panel.boundingBox()]);
-    expect(panelBounds.y).toBeGreaterThanOrEqual(triggerBounds.y + triggerBounds.height);
-    expect(panelBounds.y - triggerBounds.y - triggerBounds.height).toBeLessThan(16);
+    if (!mobile) {
+        const [triggerBounds, panelBounds] = await Promise.all([historyButton.boundingBox(), panel.boundingBox()]);
+        expect(panelBounds.y).toBeGreaterThanOrEqual(triggerBounds.y + triggerBounds.height);
+        expect(panelBounds.y - triggerBounds.y - triggerBounds.height).toBeLessThan(16);
+    }
     await panel.getByRole("button", { name: "Set baseline", exact: true }).click();
     await panel.getByRole("button", { name: "Confirm baseline", exact: true }).click();
     await expect(panel.getByRole("button", { name: /v1 Baseline/ })).toBeVisible();
@@ -388,15 +431,30 @@ test("PM can pin a baseline, save an immutable schedule version, and compare it 
 
     const bar = page.getByRole("button", { name: /^View schedule for GT-1,/ });
     const move = page.getByRole("dialog", { name: "Move schedule", exact: true });
-    await dragByDays(page, bar, 1);
-    await page.mouse.up();
-    await move.getByRole("button", { name: "Cancel", exact: true }).click();
-    expect((await saved()).scheduleHistory).toEqual(initial.scheduleHistory);
-    await dragByDays(page, bar, 1);
-    await page.mouse.up();
-    await move.getByLabel("Save these dates anyway").check();
-    await move.getByRole("button", { name: "Confirm move", exact: true }).click();
-    await expect(move).toBeHidden();
+    if (mobile) {
+        let edit = await editSchedule(page, "GT-1", "Prepare fixtures");
+        await edit.getByLabel("Planned start").fill("2026-12-08");
+        await edit.getByLabel("Planned finish").fill("2026-12-10");
+        await edit.getByRole("button", { name: "Close schedule", exact: true }).click();
+        await expect(edit).toBeHidden();
+        expect(await saved()).toEqual(initial);
+        edit = await editSchedule(page, "GT-1", "Prepare fixtures");
+        await edit.getByLabel("Planned start").fill("2026-12-08");
+        await edit.getByLabel("Planned finish").fill("2026-12-10");
+        await edit.getByLabel("Save these dates anyway").check();
+        await edit.getByRole("button", { name: "Save schedule", exact: true }).click();
+        await expect(edit).toBeHidden();
+    } else {
+        await dragByDays(page, bar, 1);
+        await page.mouse.up();
+        await move.getByRole("button", { name: "Cancel", exact: true }).click();
+        expect((await saved()).scheduleHistory).toEqual(initial.scheduleHistory);
+        await dragByDays(page, bar, 1);
+        await page.mouse.up();
+        await move.getByLabel("Save these dates anyway").check();
+        await move.getByRole("button", { name: "Confirm move", exact: true }).click();
+        await expect(move).toBeHidden();
+    }
     const updated = await saved();
     expect(updated.scheduleHistory.versions).toHaveLength(2);
     expect(updated.scheduleHistory.versions[0]).toEqual(initial.scheduleHistory.versions[0]);
@@ -408,14 +466,18 @@ test("PM can pin a baseline, save an immutable schedule version, and compare it 
     await expect(panel.getByText("Finish +1d", { exact: true })).toBeVisible();
     await panel.getByRole("button", { name: "Compare with current" }).click();
     await expect(panel).toBeHidden();
-    await expect(page.getByRole("img", { name: "GT-1, v1, 7 Dec 2026 – 9 Dec 2026" })).toBeVisible();
-    await expect(page.getByRole("img", { name: /^GT-2, v1,/ })).toHaveCount(0);
-    await expect(bar).toHaveAccessibleName("View schedule for GT-1, 8 Dec 2026 – 10 Dec 2026");
+    if (mobile) {
+        await expect(page.getByRole("button", { name: /^GT-1 Prepare fixtures/ })).toContainText("8 Dec 2026 – 10 Dec 2026");
+        await expect(page.getByRole("img", { name: "GT-1, v1, 7 Dec 2026 – 9 Dec 2026" })).toHaveCount(0);
+    } else {
+        await expect(page.getByRole("img", { name: "GT-1, v1, 7 Dec 2026 – 9 Dec 2026" })).toBeVisible();
+        await expect(page.getByRole("img", { name: /^GT-2, v1,/ })).toHaveCount(0);
+        await expect(bar).toHaveAccessibleName("View schedule for GT-1, 8 Dec 2026 – 10 Dec 2026");
+    }
     expect((await saved()).scheduleHistory).toEqual(updated.scheduleHistory);
 });
 
 test("Dependency impact previews downstream work and saves only the edited task", async ({ page }, testInfo) => {
-    test.skip(testInfo.project.name !== "desktop", "Drag preview uses the desktop timeline.");
     test.setTimeout(75_000);
     await page.clock.setFixedTime(new Date(2026, 11, 13, 12));
     await signIn(page, pmEmail);
@@ -459,14 +521,22 @@ test("Dependency impact previews downstream work and saves only the edited task"
     await expect(edit).toBeHidden();
 
     const before = await read();
-    const bar = page.getByRole("button", { name: /^View schedule for GT-6,/ });
-    await dragByDays(page, bar, 2);
-    await page.mouse.up();
-    const move = page.getByRole("dialog", { name: "Move schedule", exact: true });
+    const mobile = testInfo.project.name === "mobile";
+    let move;
+    if (mobile) {
+        move = await editSchedule(page, "GT-6", "Prepare handoff");
+        await move.getByLabel("Planned finish").fill("2026-12-15");
+        await move.getByLabel("Planned start").fill("2026-12-14");
+    } else {
+        const bar = page.getByRole("button", { name: /^View schedule for GT-6,/ });
+        await dragByDays(page, bar, 2);
+        await page.mouse.up();
+        move = page.getByRole("dialog", { name: "Move schedule", exact: true });
+    }
     const impact = move.getByRole("region", { name: "Dependency impact" });
     await expect(impact.getByRole("listitem")).toHaveCount(3);
     await expect(impact).toContainText("Only this task’s schedule will be saved.");
-    const confirm = move.getByRole("button", { name: "Confirm move" });
+    const confirm = move.getByRole("button", { name: mobile ? "Save schedule" : "Confirm move", exact: true });
     await expect(confirm).toBeDisabled();
     await move.getByRole("checkbox", { name: "Save these dates anyway" }).check();
     await confirm.click();
@@ -478,7 +548,6 @@ test("Dependency impact previews downstream work and saves only the edited task"
 });
 
 test("PM previews and confirms a Gantt move, while Developer only views the schedule", async ({ page: pm, context }, testInfo) => {
-    test.skip(testInfo.project.name === "mobile", "Mobile uses the Edit schedule form.");
     test.setTimeout(75_000);
     await signIn(pm, pmEmail);
     await seedGantt(pm, true);
@@ -491,6 +560,50 @@ test("PM previews and confirms a Gantt move, while Developer only views the sche
     const confirm = moveDialog.getByRole("button", { name: "Confirm move", exact: true });
     const readItems = () => pm.evaluate((key) => JSON.parse(localStorage.getItem(key)).items, storageKey);
     const original = await readItems();
+    if (testInfo.project.name === "mobile") {
+        await expect(pm.getByRole("button", { name: "Edit schedule GT-4", exact: true })).toHaveCount(0);
+        let edit = await editSchedule(pm, "GT-2", "Verify invitation expiry");
+        const plannedStart = edit.getByLabel("Planned start");
+        const plannedFinish = edit.getByLabel("Planned finish");
+        const save = edit.getByRole("button", { name: "Save schedule", exact: true });
+        await expect(plannedStart).toHaveValue("2026-12-10");
+        await expect(plannedFinish).toHaveValue("2026-12-10");
+        await plannedFinish.fill("2026-12-12");
+        await plannedStart.fill("2026-12-12");
+        await expect(edit.getByText(/after the task due date \(8 Dec 2026\)/)).toBeVisible();
+        await expect(save).toBeDisabled();
+        await edit.getByRole("button", { name: "Close schedule", exact: true }).click();
+        await expect(edit).toBeHidden();
+        expect(await readItems()).toEqual(original);
+
+        edit = await editSchedule(pm, "GT-2", "Verify invitation expiry");
+        await expect(plannedStart).toHaveValue("2026-12-10");
+        await plannedFinish.fill("2026-12-12");
+        await plannedStart.fill("2026-12-12");
+        await expect(save).toBeDisabled();
+        await edit.getByLabel("Save these dates anyway").check();
+        await expect(save).toBeEnabled();
+        await save.click();
+        await expect(pm.getByRole("status").filter({ hasText: "Schedule saved for GT-2." })).toBeVisible();
+        await expect(edit).toBeHidden();
+        const updated = await readItems();
+        expect(updated).toEqual(original.map((item) => item.id === "assigned"
+            ? { ...item, plannedStart: "2026-12-12", plannedEnd: "2026-12-12" } : item));
+
+        const developer = await context.newPage();
+        await signIn(developer, developerEmail);
+        await developer.goto(`${projectUrl}?section=gantt`);
+        const card = developer.getByRole("button", { name: /^GT-2 Verify invitation expiry/ });
+        await expect(card).toContainText("12 Dec 2026");
+        await expect(developer.getByRole("button", { name: "Edit schedule GT-2", exact: true })).toHaveCount(0);
+        await expect(developer.getByRole("button", { name: "Schedule history", exact: true })).toHaveCount(0);
+        await card.click();
+        const details = developer.getByRole("dialog", { name: /GT-2.*Task/ });
+        await expect(details).toBeVisible();
+        await expect(details.getByRole("link", { name: "Edit schedule", exact: true })).toHaveCount(0);
+        expect(await readItems()).toEqual(updated);
+        return;
+    }
 
     await expect(prerequisite).toHaveAttribute("data-movable", "true");
     await expect(closed).toHaveAttribute("data-movable", "false");
@@ -565,7 +678,6 @@ test("PM previews and confirms a Gantt move, while Developer only views the sche
 });
 
 test("Gantt reveals a clipped bar and lets the PM drag past the timeline edge", async ({ page }, testInfo) => {
-    test.skip(testInfo.project.name !== "desktop", "The timeline grid uses the desktop layout.");
     await page.clock.setFixedTime(new Date(2026, 11, 14, 12));
     await signIn(page, pmEmail);
     await seedGantt(page, true);
@@ -579,6 +691,23 @@ test("Gantt reveals a clipped bar and lets the PM drag past the timeline edge", 
         return next;
     }, storageKey);
     await page.goto(`${projectUrl}?section=gantt`);
+
+    if (testInfo.project.name === "mobile") {
+        const card = page.getByRole("button", { name: /^GT-2 Verify invitation expiry/ });
+        await expect(card).toContainText("20 Dec 2026 – 21 Dec 2026");
+        await expect(page.getByRole("button", { name: "Show later dates for GT-2" })).toHaveCount(0);
+        const edit = await editSchedule(page, "GT-2", "Verify invitation expiry");
+        await expect(edit.getByLabel("Planned start")).toHaveValue("2026-12-20");
+        await expect(edit.getByLabel("Planned finish")).toHaveValue("2026-12-21");
+        await edit.getByLabel("Planned finish").fill("2026-12-23");
+        await expect(edit.getByText(/after the task due date \(21 Dec 2026\)/)).toBeVisible();
+        await expect(edit.getByRole("button", { name: "Save schedule", exact: true })).toBeDisabled();
+        await edit.getByRole("button", { name: "Close schedule", exact: true }).click();
+        await expect(edit).toBeHidden();
+        await expect(card).toContainText("20 Dec 2026 – 21 Dec 2026");
+        expect(await page.evaluate((key) => localStorage.getItem(key), storageKey)).toBe(savedState);
+        return;
+    }
 
     const dates = page.getByRole("group", { name: "Timeline dates" });
     const december20 = dates.getByRole("button", { name: "20 Dec", exact: true });

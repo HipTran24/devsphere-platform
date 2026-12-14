@@ -94,7 +94,7 @@ export default function WorkspaceHomeContent({
     const visibleWorkspaces = matchingWorkspaces.slice(pageStart, pageStart + workspacesPerPage);
     const userEmail = currentUser?.email ?? "";
     const baseInvitations = isAuthMock || pendingInvitations !== sampleInvitations ? pendingInvitations : [];
-    const invitations = [...(userEmail ? receivedProjectInvitations(userEmail) : []), ...baseInvitations].map((invite) => ({
+    const invitations = [...(isAuthMock && userEmail ? receivedProjectInvitations(userEmail) : []), ...baseInvitations].map((invite) => ({
         ...invite, status: invite.status ?? invitationResponses[invite.id] ?? "PENDING",
     }));
     const awaitingResponse = invitations.filter(({ status }) => status === "PENDING");

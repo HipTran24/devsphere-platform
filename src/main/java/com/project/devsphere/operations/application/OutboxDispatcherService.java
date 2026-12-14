@@ -27,8 +27,9 @@ import java.util.UUID;
 /**
  * Bounded batch worker draining {@code background_jobs} through the registered {@link JobHandler}s.
  *
- * <p>Each job is claimed with a lease ({@code FOR UPDATE SKIP LOCKED}), handled and completed in a
- * single transaction, so handler side effects commit atomically with SUCCESS. Failures are recorded
+ * <p>Each job is claimed with a lease ({@code FOR UPDATE SKIP LOCKED}). Handlers that require an
+ * outer transaction commit their effects with SUCCESS. Notification email sends run outside a
+ * transaction and the job and notification statuses are then recorded together. Failures are recorded
  * in a separate transaction with exponential backoff
  * {@code min(1800, 30 * 2^min(attempts, 6))} seconds; non-retryable failures and the last allowed
  * attempt dead-letter the job.</p>
@@ -118,6 +119,11 @@ public class OutboxDispatcherService {
 
     private DispatchSummary run(int maxJobs, List<BackgroundJob.JobKind> kinds) {
         long started = System.nanoTime();
+        int reconciled = kinds.contains(BackgroundJob.JobKind.NOTIFICATION_EMAIL)
+                ? jobQueue.reconcileExpiredNotificationJobs(maxJobs) : 0;
+        if (kinds.contains(BackgroundJob.JobKind.PROJECT_INVITATION_EMAIL)) {
+            reconciled += jobQueue.reconcileExpiredInvitationJobs(maxJobs);
+        }
         Counters counters = new Counters();
         boolean progress = true;
         while (progress && counters.claimed < maxJobs) {
@@ -126,18 +132,21 @@ public class OutboxDispatcherService {
                 if (counters.claimed >= maxJobs) {
                     break;
                 }
-                Optional<UUID> claimed = jobQueue.claimByKind(kind, workerId, DEFAULT_LEASE_SECONDS);
+                String leaseOwner = kind == BackgroundJob.JobKind.NOTIFICATION_EMAIL
+                        || kind == BackgroundJob.JobKind.PROJECT_INVITATION_EMAIL
+                        ? workerId + "-" + UUID.randomUUID() : workerId;
+                Optional<UUID> claimed = jobQueue.claimByKind(kind, leaseOwner, DEFAULT_LEASE_SECONDS);
                 if (claimed.isEmpty()) {
                     continue;
                 }
                 progress = true;
                 counters.claimed++;
                 counters.processedByKind.merge(kind.name(), 1, Integer::sum);
-                process(claimed.get(), kind, counters);
+                process(claimed.get(), kind, leaseOwner, counters);
             }
         }
         long durationMillis = (System.nanoTime() - started) / 1_000_000;
-        if (metrics != null && counters.claimed > 0) {
+        if (metrics != null && (counters.claimed > 0 || reconciled > 0)) {
             try {
                 metrics.updateQueue(jobQueue.stats());
             } catch (RuntimeException ex) {
@@ -148,29 +157,34 @@ public class OutboxDispatcherService {
                 Collections.unmodifiableMap(new LinkedHashMap<>(counters.processedByKind)), durationMillis);
     }
 
-    private void process(UUID jobId, BackgroundJob.JobKind kind, Counters counters) {
+    private void process(UUID jobId, BackgroundJob.JobKind kind, String leaseOwner, Counters counters) {
         try {
             JobHandler dispatchHandler = handlers.get(kind);
             if (dispatchHandler != null && !dispatchHandler.requiresOuterTransaction()) {
-                executeJobAttempt(jobId, dispatchHandler);
+                executeJobAttempt(jobId, leaseOwner, dispatchHandler);
             } else {
-                transactionTemplate.executeWithoutResult(status -> executeJobAttempt(jobId, null));
+                transactionTemplate.executeWithoutResult(status -> executeJobAttempt(jobId, leaseOwner, null));
             }
             counters.succeeded++;
             record(kind, "success");
         } catch (RuntimeException failure) {
-            recordFailure(jobId, kind, currentAttempts(jobId), failure, counters);
+            recordFailure(jobId, kind, leaseOwner, failure, counters);
         }
     }
 
-    private void executeJobAttempt(UUID jobId, JobHandler preselectedHandler) {
-        JobQueue.LeasedJob leased = jobQueue.findLeased(jobId, workerId)
+    private void executeJobAttempt(UUID jobId, String leaseOwner, JobHandler preselectedHandler) {
+        JobQueue.LeasedJob leased = jobQueue.findLeased(jobId, leaseOwner)
                 .orElseThrow(() -> new IllegalStateException("Lease lost before processing"));
         JobHandler handler = preselectedHandler != null ? preselectedHandler : handlers.get(leased.kind());
         ClaimedJob job = new ClaimedJob(leased.id(), leased.kind(), leased.workspaceId(), leased.projectId(),
                 leased.requestedBy(), leased.idempotencyKey(), parsePayload(leased.payloadJson()), leased.attempts());
         JobResult result = invoke(handler, job);
-        jobQueue.complete(jobId, workerId, toJson(result.details()));
+        String resultJson = toJson(result.details());
+        if (leased.kind() == BackgroundJob.JobKind.NOTIFICATION_EMAIL && "SENT".equals(result.details().get("outcome"))) {
+            jobQueue.completeNotificationEmail(jobId, leaseOwner, resultJson);
+        } else {
+            jobQueue.complete(jobId, leaseOwner, resultJson);
+        }
     }
 
     private JobResult invoke(JobHandler handler, ClaimedJob job) {
@@ -184,15 +198,16 @@ public class OutboxDispatcherService {
         }
     }
 
-    private void recordFailure(UUID jobId, BackgroundJob.JobKind kind, int attempts, RuntimeException failure, Counters counters) {
+    private void recordFailure(UUID jobId, BackgroundJob.JobKind kind, String leaseOwner, RuntimeException failure, Counters counters) {
+        int attempts = jobQueue.findLeased(jobId, leaseOwner).map(JobQueue.LeasedJob::attempts).orElse(JobQueue.MAX_ATTEMPTS);
         String error = describe(failure);
         boolean permanent = failure instanceof NonRetryableJobException || attempts >= JobQueue.MAX_ATTEMPTS;
         try {
             if (permanent) {
-                jobQueue.failPermanently(jobId, workerId, error);
+                jobQueue.failPermanently(jobId, leaseOwner, error);
                 counters.deadLettered++;
             } else {
-                jobQueue.fail(jobId, workerId, error, backoffSeconds(attempts));
+                jobQueue.fail(jobId, leaseOwner, error, backoffSeconds(attempts));
             }
             counters.failed++;
             record(kind, permanent ? "dead_letter" : "retry");
@@ -211,10 +226,6 @@ public class OutboxDispatcherService {
         if (kind == BackgroundJob.JobKind.WEBHOOK_RETRY && !"success".equals(outcome)) {
             metrics.recordWebhookFailure("retry_" + outcome);
         }
-    }
-
-    private int currentAttempts(UUID jobId) {
-        return jobQueue.findLeased(jobId, workerId).map(JobQueue.LeasedJob::attempts).orElse(JobQueue.MAX_ATTEMPTS);
     }
 
     static String describe(Throwable failure) {

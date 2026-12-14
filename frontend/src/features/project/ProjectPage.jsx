@@ -2,8 +2,10 @@
 
 import { ArrowLeft, ArrowRight, FolderOpen } from "lucide-react";
 import Link from "next/link";
+import { useEffect, useState } from "react";
+import { isAuthMock } from "../auth/api";
 import { useAuth } from "../auth/components/AuthProvider";
-import { isProjectManager, pendingProjectManager, projectMemberRole, readProject, sampleProject, workspaceList } from "../workspace-home/demo-workspaces";
+import { isProjectManager, pendingProjectManager, projectMemberRole, readProject, sampleProject, sampleWorkspaces, workspaceList } from "../workspace-home/demo-workspaces";
 import useWorkspaceUpdates from "../workspace-home/useWorkspaceUpdates";
 import WorkspaceHomeNavbar from "../workspace-home/components/WorkspaceHomeNavbar";
 import workspaceStyles from "../workspace-home/styles/WorkspaceHomeNavbar.module.css";
@@ -11,6 +13,7 @@ import ProjectNavigation from "./ProjectNavigation";
 import ProjectOverview from "./overview/ProjectOverview";
 import ProjectRequirements from "./requirements/ProjectRequirements";
 import ProjectMembers from "./members/ProjectMembers";
+import { connectPersonalProject, discoverProject, matchesPersonalProject } from "./members/project-invitations-api";
 import ProjectBacklog from "./backlog/ProjectBacklog";
 import ProjectGantt from "./gantt/ProjectGantt";
 import ProjectControlTower from "./control-tower/ProjectControlTower";
@@ -19,7 +22,7 @@ import styles from "./ProjectPage.module.css";
 
 export default function ProjectPage({ slug, section: requestedSection, linkedTaskId, focusLinkedComments, localGanttSubject, openScheduleProposals }) {
     const { session } = useAuth();
-    const email = session.user.email;
+    const email = session.user.email || "";
     useWorkspaceUpdates();
     const workspaces = workspaceList(email);
     const workspace = workspaces.find((item) => item.slug === slug);
@@ -37,6 +40,28 @@ export default function ProjectPage({ slug, section: requestedSection, linkedTas
     const sectionAllowed = requestedSection === "Control Tower" ? canEdit
         : !["Board", "Gantt"].includes(requestedSection) || canViewBoard;
     const section = sectionAllowed ? requestedSection : "Overview";
+    const [discovery, setDiscovery] = useState(null);
+    const discoveryKey = JSON.stringify([slug, session.user.id, requestedSection]);
+    const needsDiscovery = !isAuthMock && (section === "Members" || !project);
+    const discovered = needsDiscovery && discovery?.key === discoveryKey ? discovery : null;
+
+    useEffect(() => {
+        if (!needsDiscovery) return;
+        let active = true;
+        discoverProject(slug, session.user.id).then(
+            (connection) => { if (active) setDiscovery({ key: discoveryKey, connection }); },
+            (error) => { if (active) setDiscovery({ key: discoveryKey, error: error.message }); },
+        );
+        return () => { active = false; };
+    }, [discoveryKey, needsDiscovery, session.user.id, slug]);
+
+    const real = discovered?.connection?.project ? discovered.connection : null;
+    const localWorkspaceOwner = workspace?.ownerEmail?.toLowerCase() === email.toLowerCase();
+    const personalPreview = !isAuthMock && savedProject && localWorkspaceOwner && canEdit
+        && !isSampleProject && !sampleWorkspaces.some((item) => item.slug === slug);
+    const matchingPreview = personalPreview && matchesPersonalProject(real, savedProject.projectKey, session.user.id);
+    const canConnect = personalPreview && discovered && !discovered.error && !real
+        && (!discovered.connection || discovered.connection.workspace.ownerId === session.user.id);
 
     const content = (
         <main className={styles.page}>
@@ -72,6 +97,22 @@ export default function ProjectPage({ slug, section: requestedSection, linkedTas
         </main>
     );
 
+    if (real && (section === "Members" || !project)) {
+        const projectSection = section === "Members" ? "Members" : "Overview";
+        return (
+            <ProjectNavigation workspace={real.workspace} project={real.project} workspaces={[real.workspace]}
+                section={projectSection} canViewBoard={false} canViewControlTower={false}>
+                {projectSection === "Members"
+                    ? <ProjectMembers key={discoveryKey} workspace={real.workspace} project={real.project}
+                        currentUser={session.user} canManage={real.canManage} connection={real}
+                        previewInvitesSlug={matchingPreview ? slug : undefined}
+                        connectionMessage={personalPreview && !matchingPreview
+                            ? "This server project differs from your browser preview. Preview invitations cannot be sent from this project." : ""} />
+                    : <ProjectOverview project={real.project} projectHref={`/w/${encodeURIComponent(slug)}/projects`} backlogCount={0} />}
+            </ProjectNavigation>
+        );
+    }
+
     if (workspace?.status === "ACTIVE" && project) {
         return (
             <ProjectNavigation key={slug} workspace={workspace} project={project} workspaces={workspaces}
@@ -79,7 +120,11 @@ export default function ProjectPage({ slug, section: requestedSection, linkedTas
                 {section === "Overview" ? (
                     <ProjectOverview project={project} projectHref={`/w/${encodeURIComponent(slug)}/projects`} backlogCount={readDemoBacklog(storageEmail, slug, isSampleProject, shared).length} />
                 ) : section === "Members" ? (
-                    <ProjectMembers workspace={workspace} project={project} currentUser={session.user} canManage={canEdit} />
+                    <ProjectMembers key={discoveryKey} workspace={workspace} project={project} currentUser={session.user}
+                        canManage={isAuthMock ? canEdit : Boolean(canConnect)} previewInvitesSlug={personalPreview ? slug : undefined}
+                        connect={canConnect ? () => connectPersonalProject(workspace, project, session.user.id) : undefined}
+                        connectionMessage={!isAuthMock && (!discovered ? "Checking project access…" : discovered.error
+                            || (!canConnect ? "This project is a browser preview. Email invitations require a verified project manager." : ""))} />
                 ) : section === "Requirements" ? (
                     <ProjectRequirements
                         userEmail={storageEmail}
@@ -111,7 +156,8 @@ export default function ProjectPage({ slug, section: requestedSection, linkedTas
     return (
         <div className={workspaceStyles.workspaceHome}>
             <WorkspaceHomeNavbar onSetupPage />
-            {content}
+            {needsDiscovery && !discovered ? <p role="status">Loading project…</p>
+                : discovered?.error ? <p role="alert">{discovered.error}</p> : content}
         </div>
     );
 }

@@ -5,10 +5,13 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -75,6 +78,7 @@ public class JobQueue {
         return jdbc.query("""
                 select id,job_kind,workspace_id,project_id,requested_by,idempotency_key,payload::text as payload,attempts
                 from background_jobs where id=? and locked_by=? and status='RUNNING'
+                  and (job_kind not in ('NOTIFICATION_EMAIL','PROJECT_INVITATION_EMAIL') or locked_until>clock_timestamp())
                 """, (rs, n) -> new LeasedJob(
                         rs.getObject("id", UUID.class),
                         BackgroundJob.JobKind.valueOf(rs.getString("job_kind")),
@@ -106,8 +110,61 @@ public class JobQueue {
                 update background_jobs set status='SUCCESS',finished_at=now(),locked_by=null,locked_until=null,
                   last_error=null,result=?::jsonb
                 where id=? and locked_by=? and status='RUNNING' and locked_until>now()
+                  and (job_kind<>'PROJECT_INVITATION_EMAIL' or locked_until>clock_timestamp())
                 """, resultJson, id, worker);
         if (rows!=1) throw new IllegalStateException("Worker does not hold an active lease");
+    }
+
+    /** Records the notification send and completes its job while this attempt still holds the lease. */
+    @Transactional
+    public void completeNotificationEmail(UUID id, String worker, String resultJson) {
+        List<NotificationTransition> transitions = jdbc.query("""
+                update background_jobs set status='SUCCESS',finished_at=now(),locked_by=null,locked_until=null,
+                  last_error=null,result=?::jsonb
+                where id=? and job_kind='NOTIFICATION_EMAIL' and locked_by=? and status='RUNNING'
+                  and locked_until>clock_timestamp()
+                returning job_kind, case when jsonb_typeof(payload->'notificationId')='string'
+                  then payload->>'notificationId' end as notification_id
+                """, this::notificationTransition, resultJson, id, worker);
+        updateLeasedNotification(transitions, "SENT");
+    }
+
+    /** Releases final invitation-mail attempts whose worker no longer holds a lease. */
+    @Transactional
+    public int reconcileExpiredInvitationJobs(int limit) {
+        return jdbc.update("""
+                with expired as (
+                  select id from background_jobs
+                  where job_kind='PROJECT_INVITATION_EMAIL' and status='RUNNING'
+                    and attempts>=? and locked_until<=statement_timestamp()
+                  order by locked_until,id limit ? for update skip locked
+                )
+                update background_jobs j set status='FAILED',last_error='INVITATION_EMAIL_LEASE_EXPIRED',
+                  locked_by=null,locked_until=null,finished_at=now()
+                from expired e where j.id=e.id
+                """, MAX_ATTEMPTS, limit);
+    }
+
+    /** Dead-letters a bounded batch of notification attempts that expired with no retries left. */
+    @Transactional
+    public int reconcileExpiredNotificationJobs(int limit) {
+        List<NotificationTransition> transitions = jdbc.query("""
+                with expired as (
+                  select id from background_jobs
+                  where job_kind='NOTIFICATION_EMAIL' and status='RUNNING'
+                    and attempts>=? and locked_until<=statement_timestamp()
+                  order by locked_until,id limit ? for update skip locked
+                )
+                update background_jobs j set status='FAILED',last_error='NOTIFICATION_EMAIL_LEASE_EXPIRED',
+                  locked_by=null,locked_until=null,finished_at=now()
+                from expired e where j.id=e.id
+                returning j.job_kind, case when jsonb_typeof(j.payload->'notificationId')='string'
+                  then j.payload->>'notificationId' end as notification_id
+                """, this::notificationTransition, MAX_ATTEMPTS, limit);
+        for (NotificationTransition transition : transitions) {
+            updateNotificationEmailStatus(transition, "PENDING", "FAILED");
+        }
+        return transitions.size();
     }
 
     /**
@@ -120,24 +177,35 @@ public class JobQueue {
         if (backoffSeconds < 0 || backoffSeconds > MAX_BACKOFF_SECONDS) {
             throw new IllegalArgumentException("Backoff must be 0.." + MAX_BACKOFF_SECONDS + " seconds");
         }
-        int rows = jdbc.update("""
+        List<NotificationTransition> transitions = jdbc.query("""
                 update background_jobs set status='FAILED',last_error=?,locked_by=null,locked_until=null,
                   finished_at=case when attempts>=? then now() else null end,
                   scheduled_at=now()+(? * interval '1 second')
                 where id=? and locked_by=? and status='RUNNING'
-                """, truncateError(error), MAX_ATTEMPTS, backoffSeconds, id, worker);
-        if (rows!=1) throw new IllegalStateException("Worker does not hold an active lease");
+                  and (job_kind not in ('NOTIFICATION_EMAIL','PROJECT_INVITATION_EMAIL') or locked_until>clock_timestamp())
+                returning job_kind, case when finished_at is not null and jsonb_typeof(payload->'notificationId')='string'
+                  then payload->>'notificationId' end as notification_id
+                """, this::notificationTransition, truncateError(error), MAX_ATTEMPTS, backoffSeconds, id, worker);
+        updateLeasedNotification(transitions, "FAILED");
     }
 
     /** Dead-letters a leased job immediately (non-retryable failure); operators may still retry it. */
     @Transactional
     public void failPermanently(UUID id, String worker, String error) {
-        int rows = jdbc.update("""
+        List<NotificationTransition> transitions = jdbc.query("""
                 update background_jobs set status='FAILED',last_error=?,locked_by=null,locked_until=null,
                   attempts=greatest(attempts,?),finished_at=now()
                 where id=? and locked_by=? and status='RUNNING'
-                """, truncateError(error), MAX_ATTEMPTS, id, worker);
-        if (rows!=1) throw new IllegalStateException("Worker does not hold an active lease");
+                  and (job_kind not in ('NOTIFICATION_EMAIL','PROJECT_INVITATION_EMAIL') or locked_until>clock_timestamp())
+                returning job_kind, case when jsonb_typeof(payload->'notificationId')='string'
+                  then payload->>'notificationId' end as notification_id
+                """, this::notificationTransition, truncateError(error), MAX_ATTEMPTS, id, worker);
+        updateLeasedNotification(transitions, "FAILED");
+    }
+
+    private void updateLeasedNotification(List<NotificationTransition> transitions, String status) {
+        if (transitions.isEmpty()) throw new IllegalStateException("Worker does not hold an active lease");
+        updateNotificationEmailStatus(transitions.getFirst(), "PENDING", status);
     }
 
     /** Extends an active lease; returns false when the worker no longer owns it. */
@@ -153,24 +221,42 @@ public class JobQueue {
     /** Atomically re-queues a FAILED dispatchable job with a fresh attempt budget. */
     @Transactional
     public boolean retryFailed(UUID id) {
-        return jdbc.update("""
-                update background_jobs set status='QUEUED',attempts=0,scheduled_at=now(),last_error=null,
-                  started_at=null,finished_at=null,locked_by=null,locked_until=null
-                where id=? and status='FAILED'
-                  and job_kind not in ('IDEMPOTENCY', 'AUTH_VERIFY_EMAIL', 'AUTH_RESET_PASSWORD')
-                """, id) == 1;
+        return requeueFailed(id);
     }
 
     /** Atomically re-queues a FAILED or dead-lettered dispatchable job scheduled immediately at clock_timestamp(). */
     @Transactional
     public boolean requeueFailed(UUID id) {
-        return jdbc.update("""
+        List<NotificationTransition> transitions = jdbc.query("""
                 update background_jobs set status='QUEUED',attempts=0,scheduled_at=clock_timestamp(),last_error=null,
                   started_at=null,finished_at=null,locked_by=null,locked_until=null,updated_at=clock_timestamp()
                 where id=? and status='FAILED'
-                  and job_kind not in ('IDEMPOTENCY', 'AUTH_VERIFY_EMAIL', 'AUTH_RESET_PASSWORD')
-                """, id) == 1;
+                  and job_kind not in ('IDEMPOTENCY', 'AUTH_VERIFY_EMAIL', 'AUTH_RESET_PASSWORD','PROJECT_INVITATION_EMAIL')
+                returning job_kind, case when jsonb_typeof(payload->'notificationId')='string'
+                  then payload->>'notificationId' end as notification_id
+                """, this::notificationTransition, id);
+        if (transitions.isEmpty()) return false;
+        updateNotificationEmailStatus(transitions.getFirst(), "FAILED", "PENDING");
+        return true;
     }
+
+    private NotificationTransition notificationTransition(ResultSet rs, int rowNumber) throws SQLException {
+        return new NotificationTransition(rs.getString("job_kind"), rs.getString("notification_id"));
+    }
+
+    private void updateNotificationEmailStatus(NotificationTransition transition, String from, String to) {
+        if (!BackgroundJob.JobKind.NOTIFICATION_EMAIL.name().equals(transition.kind()) || transition.id() == null) return;
+        UUID id;
+        try {
+            id = UUID.fromString(transition.id());
+        } catch (IllegalArgumentException malformedId) {
+            return;
+        }
+        if (!id.toString().equalsIgnoreCase(transition.id())) return;
+        jdbc.update("update notifications set email_status=?, updated_at=now() where id=? and email_status=?", to, id, from);
+    }
+
+    private record NotificationTransition(String kind, String id) {}
 
     /** Aggregated queue counters for operations dashboards. */
     @Transactional(readOnly = true)

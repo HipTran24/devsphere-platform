@@ -70,19 +70,31 @@ class OutboxDispatcherServiceTest {
     }
 
     @Test
-    void retryableFailuresRescheduleWithBackoff() {
+    void notificationRetriesRescheduleWithBackoffUnderDistinctLeaseOwners() {
         UUID jobId = UUID.randomUUID();
+        var kind = BackgroundJob.JobKind.NOTIFICATION_EMAIL;
         OutboxDispatcherService dispatcher = dispatcher(new RecordingHandler(BackgroundJob.JobKind.NOTIFICATION_EMAIL,
                 job -> { throw new IllegalStateException("MAIL_SEND_ERROR"); }));
-        stubSingleClaim(BackgroundJob.JobKind.NOTIFICATION_EMAIL, jobId, dispatcher.workerId(), 2, "{}");
+        when(queue.claimByKind(eq(kind), anyString(), anyInt())).thenReturn(Optional.of(jobId));
+        when(queue.findLeased(eq(jobId), anyString())).thenReturn(Optional.of(
+                new JobQueue.LeasedJob(jobId, kind, null, null, null, "key", "{}", 2)));
 
-        OutboxDispatcherService.DispatchSummary summary = dispatcher.dispatchKind(BackgroundJob.JobKind.NOTIFICATION_EMAIL, 5);
+        OutboxDispatcherService.DispatchSummary first = dispatcher.dispatchKind(kind, 1);
+        OutboxDispatcherService.DispatchSummary second = dispatcher.dispatchKind(kind, 1);
 
-        assertThat(summary.failed()).isEqualTo(1);
-        assertThat(summary.deadLettered()).isZero();
-        verify(queue).fail(jobId, dispatcher.workerId(), "IllegalStateException: MAIL_SEND_ERROR", 120);
+        assertThat(first.failed()).isEqualTo(1);
+        assertThat(first.deadLettered()).isZero();
+        assertThat(second.failed()).isEqualTo(1);
+        assertThat(second.deadLettered()).isZero();
+        ArgumentCaptor<String> owners = ArgumentCaptor.forClass(String.class);
+        verify(queue, times(2)).claimByKind(eq(kind), owners.capture(), anyInt());
+        assertThat(owners.getAllValues()).doesNotHaveDuplicates();
+        for (String owner : owners.getAllValues()) {
+            verify(queue, times(2)).findLeased(jobId, owner);
+            verify(queue).fail(jobId, owner, "IllegalStateException: MAIL_SEND_ERROR", 120);
+        }
         verify(queue, never()).complete(any(), anyString(), anyString());
-        verify(transactionManager).rollback(any());
+        verify(transactionManager, times(2)).rollback(any());
     }
 
     @Test

@@ -40,7 +40,22 @@ paths:
         '200': {$ref: '#/components/responses/Issued'}
         '400': {description: Invalid credentials request body}
         '401': {description: Invalid email or password}
-        '403': {description: CSRF check failed or email has not been verified}
+        '403':
+          description: CSRF check failed or the authenticated password belongs to an account awaiting email verification.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  code: {type: string, example: EMAIL_UNVERIFIED}
+                  detail: {type: string}
+                  verification:
+                    description: Latest unused verification receipt for the current email, when available. An expired receipt may be used to request a new code.
+                    type: object
+                    required: [challengeId, expiresAt]
+                    properties:
+                      challengeId: {type: string, format: uuid}
+                      expiresAt: {type: string, format: date-time}
         '423': {description: Account locked}
         '429':
           description: Sign-in attempt limit reached
@@ -78,12 +93,13 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [userId, sessionId, displayName, systemRole]
+                required: [userId, sessionId, displayName, systemRole, email]
                 properties:
                   userId: {type: string, format: uuid}
                   sessionId: {type: string, format: uuid}
                   displayName: {type: string}
                   systemRole: {type: string, enum: [USER, ADMIN]}
+                  email: {type: string, format: email}
         '401': {description: Access token is missing or its session is invalid}
   /sessions:
     get:

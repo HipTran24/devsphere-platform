@@ -263,6 +263,86 @@ test('failed refresh triggers onAuthFailure notification and rejects with 401', 
   }
 });
 
+test('session restoration and overlapping 401s share one refresh rotation', async (t) => {
+  let releaseRefresh;
+  let releaseLateResponse;
+  const refreshGate = new Promise((resolve) => { releaseRefresh = resolve; });
+  const lateResponseGate = new Promise((resolve) => { releaseLateResponse = resolve; });
+  let firstRequestCount = 0;
+  let refreshCalls = 0;
+  let retryCalls = 0;
+  const lockCalls = [];
+  const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: { locks: { request(name, callback) { lockCalls.push(name); return callback(); } } },
+  });
+  t.after(() => {
+    if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor);
+    else delete globalThis.navigator;
+    clearAccessToken();
+    clearCsrfCache();
+  });
+  clearAccessToken();
+  clearCsrfCache();
+
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    const path = new URL(url).pathname;
+    if (path === '/api/v1/auth/csrf') return Response.json({ token: 'synthetic-csrf' });
+    if (path === '/api/v1/auth/refresh') {
+      refreshCalls += 1;
+      await refreshGate;
+      return Response.json({ accessToken: 'rotated-once', expiresAt: '2030-01-01T00:00:00Z' });
+    }
+    if (options.headers.get('Authorization') === 'Bearer rotated-once') {
+      retryCalls += 1;
+      return Response.json({ path });
+    }
+    firstRequestCount += 1;
+    if (path.endsWith('/late')) await lateResponseGate;
+    return Response.json({ code: 'UNAUTHORIZED' }, { status: 401 });
+  });
+
+  const restore = Promise.all([refreshSession(), refreshSession()]);
+  const immediate = apiFetch('/api/v1/workspaces/early');
+  const delayed = apiFetch('/api/v1/workspaces/late');
+  releaseRefresh();
+  assert.deepEqual((await restore).map(({ accessToken }) => accessToken), ['rotated-once', 'rotated-once']);
+  releaseLateResponse();
+  assert.deepEqual(await Promise.all([immediate, delayed]), [
+    { path: '/api/v1/workspaces/early' }, { path: '/api/v1/workspaces/late' },
+  ]);
+  assert.equal(firstRequestCount, 2);
+  assert.equal(refreshCalls, 1);
+  assert.equal(retryCalls, 2);
+  assert.deepEqual(lockCalls, ['devsphere-auth-refresh']);
+});
+
+test('api-client gives up after a single retry and preserves rate-limit hints', async (t) => {
+  clearAccessToken();
+  clearCsrfCache();
+  t.after(() => { clearAccessToken(); clearCsrfCache(); });
+  let refreshCalls = 0;
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    const path = new URL(url).pathname;
+    if (path.endsWith('/csrf')) return Response.json({ token: 'synthetic-csrf' });
+    if (path.endsWith('/refresh')) {
+      refreshCalls += 1;
+      return Response.json({ accessToken: 'still-rejected', expiresAt: '2030-01-01T00:00:00Z' });
+    }
+    if (path.endsWith('/resend')) {
+      return Response.json({ code: 'RATE_LIMITED' }, { status: 429, headers: { 'Retry-After': '57' } });
+    }
+    return Response.json({ code: 'UNAUTHORIZED' }, { status: 401 });
+  });
+  await assert.rejects(apiFetch('/api/v1/workspaces'), { code: 'UNAUTHORIZED', status: 401 });
+  assert.equal(refreshCalls, 1);
+  assert.equal(getAccessToken(), null);
+  await assert.rejects(apiFetch('/api/v1/workspaces/a/projects/b/invitations/c/resend', { method: 'POST' }), {
+    code: 'RATE_LIMITED', status: 429, retryAfterSeconds: 57,
+  });
+});
+
 test('RFC 7807 problem details are translated into structured ApiClientError', async () => {
   const originalFetch = globalThis.fetch;
 

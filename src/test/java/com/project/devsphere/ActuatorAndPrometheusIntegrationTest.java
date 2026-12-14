@@ -132,7 +132,7 @@ class ActuatorAndPrometheusIntegrationTest {
                 .andExpect(jsonPath("$.components.redis.status").value("UP"))
                 .andExpect(jsonPath("$.components.redis.details.mode").value("in-memory-fallback"))
                 .andExpect(jsonPath("$.components.quartz.status").value("UNKNOWN"))
-                .andExpect(jsonPath("$.components.quartz.details.jobs").value(6))
+                .andExpect(jsonPath("$.components.quartz.details.jobs").value(7))
                 .andExpect(jsonPath("$.components.quartz.details.standby").value(true));
         mvc.perform(get("/actuator/health/readiness").header(HttpHeaders.AUTHORIZATION, adminToken))
                 .andExpect(status().isOk())

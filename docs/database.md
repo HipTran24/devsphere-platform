@@ -1,15 +1,15 @@
 # DevSphere PostgreSQL 18.7 Database Reference
 
 This document is the canonical v1.0 schema and integrity reference for DevSphere on **PostgreSQL 18.7**.
-For column-level data types, nullability, defaults, and constraint DDL, see the generated [Data Dictionary](database/data-dictionary.md), [ERD Gallery](database/index.html), and [Schema Catalog](database/schema-catalog.json).
+The generated [Data Dictionary](database/data-dictionary.md), [ERD Gallery](database/index.html), and [Schema Catalog](database/schema-catalog.json) cover the 36-table baseline. The `V011` migration defines the JDBC-backed `project_invitations` table.
 
 ---
 
-## 1. Schema Summary & Domain Grouping (36 Base Tables)
+## 1. Schema Summary & Domain Grouping (37 Base Tables)
 
-DevSphere enforces a strict **36-table** domain schema (matching 36 JPA `@Entity` classes) plus the technical `flyway_schema_history` table.
+The current schema has **37 domain tables** plus the technical `flyway_schema_history` table. The baseline below maps to 36 JPA entities. Project invitation persistence uses JDBC and stores the project scope, recipient email, invitation status, and current mail job reference in `project_invitations`.
 
-| Domain Group | Scope | Tables (36 Total) | Count |
+| Domain Group | Scope | Baseline Tables (36 Total) | Count |
 |---|---|---|---:|
 | **A2: Identity, Sessions & Workspace Access** | Authentication, OAuth2 PKCE links, OTP/recovery tokens, refresh-rotation sessions, workspaces, workspace members, invitations | `users`, `oauth_accounts`, `auth_tokens`, `auth_sessions`, `workspaces`, `workspace_members`, `workspace_invitations` | **7** |
 | **A3: Projects, Multi-Role Governance & Scrum Backlog** | Single-project-per-workspace governance, project membership, multi-role grants, versioned requirements, sprints, milestones, backlog DAG, acceptance criteria | `projects`, `project_members`, `project_member_roles`, `requirements`, `requirement_versions`, `sprints`, `milestones`, `work_items`, `work_item_dependencies`, `acceptance_criteria` | **10** |
@@ -23,7 +23,7 @@ DevSphere enforces a strict **36-table** domain schema (matching 36 JPA `@Entity
 
 ---
 
-## 2. Flyway Migration Lineage (`V001..V010`)
+## 2. Flyway Migration Lineage (`V001..V011`)
 
 Schema changes are strictly managed via Flyway SQL migrations under `src/main/resources/db/migration/` (`spring.jpa.hibernate.ddl-auto=validate`).
 
@@ -39,6 +39,7 @@ Schema changes are strictly managed via Flyway SQL migrations under `src/main/re
 | `V008__track_auth_session_rotation.sql` | Adds `rotated_at` column to `auth_sessions` and immutable rotation trigger `auth_session_rotation_immutable`. |
 | `V009__queue_password_recovery.sql` | Extends `auth_tokens` purpose and `background_jobs.job_kind` (`AUTH_RESET_PASSWORD`) with single-use grant digest indexing. |
 | `V010__unique_schedule_version_proposal.sql` | Enforces `UNIQUE (project_id, proposal_id)` on `schedule_versions` to prevent duplicate baseline application. |
+| `V011__project_invitations.sql` | Adds `project_invitations` and the `PROJECT_INVITATION_EMAIL` job kind, with scoped foreign keys and at most one pending invitation per project and email address. |
 
 ---
 
