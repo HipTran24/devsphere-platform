@@ -14,6 +14,139 @@ async function signIn(page, email) {
     await expect(page).toHaveURL(/\/workspace-home$/);
 }
 
+test("PM filters and handles alerts, highlights downstream impact and opens schedule proposals", async ({ page }) => {
+    test.setTimeout(60_000);
+    const alertSlug = "control-tower-workflow-e2e";
+    const alertKey = `devsphere.demo.backlog:${pm}:${alertSlug}`;
+    await page.clock.setFixedTime(new Date("2026-12-14T09:00:00Z"));
+    await signIn(page, pm);
+    const before = await page.evaluate(({ alertSlug, alertKey, pm, developer }) => {
+        localStorage.setItem("devsphere.demo.shared-workspaces", JSON.stringify([{
+            workspace: { slug: alertSlug, name: "Control Tower Workflow QA", ownerEmail: pm, status: "ACTIVE" },
+            project: { name: "Control Tower Workflow QA", projectKey: "AQ", status: "PLANNING", timezone: "Asia/Ho_Chi_Minh",
+                pmAssignment: { email: pm, displayName: "PM", status: "ACCEPTED" } },
+            members: [
+                { id: pm, email: pm, displayName: "PM", role: "Owner", status: "ACTIVE" },
+                { id: developer, email: developer, displayName: "QA Developer", role: "Member", projectRole: "Developer", status: "ACTIVE" },
+            ],
+        }]));
+        const saved = JSON.stringify({
+            items: [
+                { id: "epic", sequence: 11, type: "Epic", title: "Release" },
+                { id: "story", sequence: 12, type: "Story", title: "Handoff", parentId: "epic" },
+                { id: "a", sequence: 1, type: "Task", title: "Prepare release", status: "In progress", parentId: "story",
+                    sprint: "Workflow Sprint", dueDate: "2026-12-12", assigneeId: developer, plannedStart: "2026-12-14", plannedEnd: "2026-12-15",
+                    progress: { reportedProgressPct: 60, remainingHours: 0 },
+                    acceptanceCriteria: [
+                        { id: "m", description: "Manual handoff confirmed", kind: "MANUAL", decision: "Verified",
+                            evidence: [{ kind: "MANUAL", value: "Handoff confirmed by QA." }] },
+                        { id: "c", description: "CI report attached", kind: "CI_TEST", evidence: [] },
+                    ],
+                    assignmentHistory: [{ action: "changeAssignee", actor: "QA PM", at: "2026-12-12T09:00:00Z",
+                        toAssignee: { id: developer, displayName: "QA Developer" } }],
+                    reviewHistory: [{ action: "reject", actor: "QA PM", at: "2026-12-13T09:00:00Z", reason: "Attach the CI report." }] },
+                { id: "b", sequence: 2, type: "Task", title: "Verify release", dependencyIds: ["a"], status: "To do", sprint: "Workflow Sprint" },
+                { id: "c", sequence: 3, type: "Task", title: "Publish release", dependencyIds: ["b"], status: "To do", sprint: "Workflow Sprint" },
+                { id: "both", sequence: 4, type: "Bug", title: "QA permissions", dependencyIds: ["a"], status: "To do", dueDate: "2026-12-11" },
+                { id: "unrelated", sequence: 5, type: "Task", title: "Update notes", status: "To do" },
+            ],
+            sprints: [{ name: "Workflow Sprint", status: "ACTIVE" }],
+            milestones: [{ id: "m1", name: "QA handoff", dueDate: "2026-12-20" }],
+            scheduleHistory: { baselineVersion: 1, versions: [] },
+        });
+        localStorage.setItem(alertKey, saved);
+        return saved;
+    }, { alertSlug, alertKey, pm, developer });
+
+    const tower = `/w/${alertSlug}/projects?section=control-tower`;
+    await page.goto(tower);
+    const graph = page.getByRole("region", { name: "Dependency Graph" });
+    await page.getByRole("button", { name: /^Filters/ }).click();
+    const graphFilters = page.getByRole("group", { name: "Dependency Graph filters" });
+    for (const [field, option] of [["Assignee", "QA Developer"], ["Epic", /AQ-11/], ["Story", /AQ-12/],
+        ["Status", "In progress"], ["Due date", "12 Dec 2026"]]) {
+        await graphFilters.getByRole("button", { name: field, exact: true }).click();
+        await graphFilters.getByRole("radio", { name: option, exact: typeof option === "string" }).check();
+    }
+    await expect(graph.getByRole("button", { name: /Prepare release/ })).toHaveCount(1);
+    await expect(graph.getByRole("button", { name: /Verify release/ })).toHaveCount(0);
+    await expect(graph.getByRole("button", { name: /Update notes/ })).toHaveCount(0);
+    await graphFilters.getByRole("button", { name: "Clear all" }).click();
+    await page.keyboard.press("Escape");
+    await expect(graph.getByRole("button", { name: /Verify release/ })).toHaveCount(1);
+    await graph.getByRole("button", { name: /Prepare release/ }).click();
+    const taskDetails = page.getByRole("dialog", { name: "Task details" });
+    await taskDetails.getByText("Progress & Evidence", { exact: true }).click();
+    await expect(taskDetails.getByText("60%", { exact: true })).toBeVisible();
+    await expect(taskDetails.getByText("0 h", { exact: true })).toBeVisible();
+    await expect(taskDetails.getByText("1 of 2 criteria passed")).toBeVisible();
+    await expect(taskDetails.getByText("Insufficient evidence")).toBeVisible();
+    await expect(taskDetails.getByText("Needs evidence · Test report")).toBeVisible();
+    await taskDetails.getByText(/^Task history/).click();
+    await expect(taskDetails.getByText("Attach the CI report.")).toBeVisible();
+    await expect(taskDetails.getByText("QA Developer", { exact: true }).last()).toBeVisible();
+    await taskDetails.getByRole("button", { name: "Close task details" }).click();
+    await page.getByRole("button", { name: /^Alerts/ }).click();
+    const list = page.getByRole("complementary", { name: "Alerts" });
+    await expect(list.getByRole("button", { name: /QA permissions/ })).toHaveCount(2);
+    await list.getByText("Filters", { exact: true }).click();
+    await list.getByRole("combobox", { name: "Alert type", exact: true }).selectOption("blocked");
+    await expect(list.getByRole("button", { name: /Verify release/ })).toBeVisible();
+    await expect(list.getByRole("button", { name: /Prepare release/ })).toHaveCount(0);
+    await list.getByRole("combobox", { name: "Alert type", exact: true }).selectOption("overdue");
+    await list.getByRole("combobox", { name: "Epic", exact: true }).selectOption("epic");
+    await list.getByRole("combobox", { name: "Story", exact: true }).selectOption("story");
+    await list.getByRole("combobox", { name: "Assignee", exact: true }).selectOption(developer);
+    await list.getByLabel("Due from", { exact: true }).fill("2026-12-12");
+    await expect(list.getByRole("button", { name: /QA permissions/ })).toHaveCount(0);
+    await list.getByRole("button", { name: /Prepare release/ }).click();
+
+    const detail = page.getByRole("complementary", { name: "Alert details" });
+    await expect(detail.getByRole("region", { name: "Evidence" })).toContainText("Overdue by 2 days");
+    const owner = detail.getByRole("button", { name: "Alert owner: Current PM" });
+    const ownerMenu = detail.getByRole("group", { name: "Choose alert owner" });
+    await owner.click();
+    await expect(ownerMenu.getByRole("button", { name: "Current PM" })).toHaveAttribute("aria-pressed", "true");
+    await ownerMenu.getByRole("searchbox", { name: "Search people" }).press("Escape");
+    await expect(ownerMenu).toBeHidden();
+    await expect(detail).toBeVisible();
+    await owner.click();
+    await ownerMenu.getByRole("button", { name: "QA Developer", exact: true }).click();
+    await expect(detail.getByRole("button", { name: "Alert owner: QA Developer" })).toBeVisible();
+    await detail.getByLabel("Note", { exact: true }).fill("Checked the handoff");
+    await detail.getByRole("button", { name: "Acknowledge", exact: true }).click();
+    await detail.getByRole("button", { name: "Start work", exact: true }).click();
+    await detail.getByLabel("Note", { exact: true }).fill("Follow-up assigned");
+    await detail.getByRole("button", { name: "Resolve alert", exact: true }).click();
+    await expect(detail.getByRole("region", { name: "Alert history" })).toContainText("Checked the handoff");
+    await expect(detail.getByRole("region", { name: "Alert history" })).toContainText("Resolved · QA Developer");
+    await detail.getByRole("button", { name: "View impact", exact: true }).click();
+    const impact = detail.getByRole("region", { name: "Impact" });
+    await expect(impact).toContainText("AQ-1 →");
+    await expect(impact).toContainText("AQ-2 →");
+    await expect(impact.getByRole("button", { name: /AQ-3 · Publish release/ })).toBeVisible();
+    await expect(page.locator('[data-work-item="c"]')).toHaveAttribute("data-related", "true");
+    await expect(page.locator('[data-work-item="unrelated"]')).toHaveAttribute("data-dimmed", "true");
+    await expect(impact).toContainText("Insufficient data");
+    await impact.getByRole("link", { name: "Review schedule proposal" }).click();
+    await expect(page).toHaveURL(/section=gantt&focus=proposals/);
+    const history = page.getByRole("dialog", { name: "Schedule history" });
+    const historyButton = page.getByRole("button", { name: "Schedule history" });
+    await expect(history).toContainText("Schedule proposals are unavailable for this project.");
+    const [panelBox, buttonBox] = await Promise.all([history.boundingBox(), historyButton.boundingBox()]);
+    const gap = Math.min(Math.abs(panelBox.y - buttonBox.y - buttonBox.height),
+        Math.abs(buttonBox.y - panelBox.y - panelBox.height));
+    expect(gap).toBeLessThan(20);
+    expect(panelBox.x).toBeLessThan(buttonBox.x + buttonBox.width);
+    expect(panelBox.x + panelBox.width).toBeGreaterThan(buttonBox.x);
+    expect(await page.evaluate((key) => localStorage.getItem(key), alertKey)).toBe(before);
+
+    await page.goto(tower);
+    await page.getByRole("button", { name: /^Alerts/ }).click();
+    await page.getByRole("complementary", { name: "Alerts" }).getByRole("button", { name: /Prepare release.*Resolved/ }).click();
+    await expect(detail.getByRole("region", { name: "Alert history" })).toContainText("Checked the handoff");
+});
+
 test("PM inspects dependencies and saves task details without changing the Gantt schedule", async ({ page, context }, testInfo) => {
     test.setTimeout(60_000);
     await signIn(page, pm);

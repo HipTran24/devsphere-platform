@@ -46,6 +46,9 @@ class GanttApiTests {
         db.update("delete from gantt_milestones");
         db.update("delete from gantt_control_audit");
         db.update("delete from gantt_audit");
+        db.update("delete from gantt_work_item_audit");
+        db.update("delete from gantt_version_forecasts");
+        db.update("delete from gantt_archived_work_items");
         db.update("delete from schedule_entries");
         db.update("delete from schedule_versions");
         db.update("delete from gantt_tasks");
@@ -536,7 +539,12 @@ class GanttApiTests {
         assertEquals(200, response.statusCode(), response.body());
         var after = mapper.readTree(response.body());
         assertEquals(2, after.path("revision").asInt());
-        assertEquals(before.path("scheduleHistory"), after.path("scheduleHistory"));
+        assertEquals(before.path("scheduleHistory").path("baselineVersion"), after.path("scheduleHistory").path("baselineVersion"));
+        var version = after.path("scheduleHistory").path("versions").get(1);
+        assertEquals("ASSIGNMENT", version.path("workItemChanges").get(0).path("action").asString());
+        assertEquals("second-dev", version.path("workItemChanges").get(0).path("newAssignee").asString());
+        assertEquals("2026-12-19", version.path("forecast").path("plannedFinish").asString());
+        assertTrue(version.path("forecast").path("partial").asBoolean());
         assertEquals(4, after.path("tasks").size());
         assertEquals(409, client.send(edit("task", 2, "2026-12-22", "2026-12-23"),
                 HttpResponse.BodyHandlers.discarding()).statusCode());
@@ -555,7 +563,10 @@ class GanttApiTests {
                 """), HttpResponse.BodyHandlers.ofString());
         assertEquals(200, reopened.statusCode(), reopened.body());
         var current = mapper.readTree(reopened.body());
-        assertEquals(before.path("scheduleHistory"), current.path("scheduleHistory"));
+        assertEquals(before.path("scheduleHistory").path("baselineVersion"), current.path("scheduleHistory").path("baselineVersion"));
+        assertEquals(version, current.path("scheduleHistory").path("versions").get(1));
+        assertEquals("second-dev", current.path("scheduleHistory").path("versions").get(2)
+                .path("workItemChanges").get(0).path("oldAssignee").asString());
         assertEquals(3, current.path("revision").asInt());
         assertEquals(4, current.path("tasks").size());
         var task = current.path("tasks").get(3);
@@ -571,6 +582,59 @@ class GanttApiTests {
         db.update("update gantt_members set role = 'DEVELOPER' where subject = 'test-pm'");
         assertEquals(403, client.send(patch("/work-items", workItems.formatted(4)),
                 HttpResponse.BodyHandlers.discarding()).statusCode());
+    }
+
+    @Test
+    void archivesAndRestoresTheSameScheduleWithoutRewritingPastForecastsOrMilestones() throws Exception {
+        seed(1L);
+        db.update("insert into gantt_milestones values ('api-test', 'delivery', 1, 'Delivery', '', date '2026-12-22')");
+        db.update("insert into gantt_milestone_tasks values ('api-test', 'frozen', 'delivery')");
+        db.update("insert into gantt_work_item_dependencies values ('api-test', 'frozen', 'task')");
+        var initial = mapper.readTree(client.send(request("", true).GET().build(), HttpResponse.BodyHandlers.ofString()).body());
+        assertTrue(initial.path("scheduleHistory").path("versions").get(0).path("forecast").isNull());
+
+        String deletion = """
+                {"expectedRevision":%d,"items":[],"deletedIds":["frozen","never-synced"]}
+                """;
+        var deletedResponse = client.send(patch("/work-items", deletion.formatted(1)), HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, deletedResponse.statusCode(), deletedResponse.body());
+        var deleted = mapper.readTree(deletedResponse.body());
+        var oldVersion = initial.path("scheduleHistory").path("versions").get(0);
+        var deletionVersion = deleted.path("scheduleHistory").path("versions").get(1);
+        assertEquals(oldVersion, deleted.path("scheduleHistory").path("versions").get(0));
+        assertEquals(1, deleted.path("scheduleHistory").path("baselineVersion").asInt());
+        assertEquals(1, deleted.path("tasks").size());
+        assertEquals("frozen", deleted.path("archivedWorkItemIds").get(0).asString());
+        assertEquals("ARCHIVE", deletionVersion.path("workItemChanges").get(0).path("action").asString());
+        assertEquals("2026-12-17", deletionVersion.path("forecast").path("forecastFinish").asString());
+        assertTrue(deleted.path("milestones").get(0).path("forecastDate").isNull());
+        assertEquals(404, client.send(edit("frozen", 2, "2026-12-20", "2026-12-21"),
+                HttpResponse.BodyHandlers.discarding()).statusCode());
+        assertEquals(deleted, mapper.readTree(client.send(patch("/work-items", deletion.formatted(2)),
+                HttpResponse.BodyHandlers.ofString()).body()));
+
+        var restoredResponse = client.send(patch("/work-items", """
+                {"expectedRevision":2,"items":[{"id":"frozen","key":"GT-2","title":"Locked task","type":"Task",
+                    "sprint":"Sprint 3","closed":false,"dependencyIds":["task"]}]}
+                """), HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, restoredResponse.statusCode(), restoredResponse.body());
+        var restored = mapper.readTree(restoredResponse.body());
+        var restoredTask = restored.path("tasks").get(0);
+        assertEquals("2026-12-18", restoredTask.path("plannedStart").asString());
+        assertEquals("2026-12-19", restoredTask.path("plannedEnd").asString());
+        assertTrue(restoredTask.path("frozen").asBoolean());
+        assertEquals("Sprint 3", restoredTask.path("sprint").asString());
+        assertEquals("delivery", restoredTask.path("milestoneId").asString());
+        assertEquals("task", restored.path("dependencies").path("frozen").get(0).asString());
+        assertEquals("2026-12-19", restored.path("milestones").get(0).path("forecastDate").asString());
+        assertEquals(1, restored.path("scheduleHistory").path("baselineVersion").asInt());
+        assertEquals(deletionVersion, restored.path("scheduleHistory").path("versions").get(1));
+        assertEquals("RESTORE", restored.path("scheduleHistory").path("versions").get(2)
+                .path("workItemChanges").get(0).path("action").asString());
+        assertEquals("2026-12-19", restored.path("scheduleHistory").path("versions").get(2)
+                .path("forecast").path("forecastFinish").asString());
+        assertEquals(restored, mapper.readTree(client.send(request("", true).GET().build(),
+                HttpResponse.BodyHandlers.ofString()).body()));
     }
 
     @Test

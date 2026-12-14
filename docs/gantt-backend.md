@@ -31,6 +31,8 @@ schedule; recent backend edits remain in the imported database.
 - `GET /api/projects/{project}/gantt` returns the current revision and schedule. PMs also receive
   version history, the pinned Baseline and the project forecast. The forecast follows the approved
   planned starts and dependencies and is marked partial when part of the schedule is excluded.
+  Each new version stores its Planned finish, Forecast finish and partial flag at creation.
+  Versions created before this feature have no saved forecast.
 - `PATCH /api/projects/{project}/gantt/tasks/{taskId}/schedule` takes `expectedRevision`,
   `plannedStart`, and `plannedEnd`. A successful change writes the task's dates, a new snapshot,
   and its audit record together. An unchanged request leaves the revision untouched.
@@ -47,11 +49,13 @@ schedule; recent backend edits remain in the imported database.
   Milestone edits advance the revision without creating a schedule version. GET and write
   responses include the due date and a separate forecast derived from the task schedules.
   The forecast stays incomplete while any linked task lacks planned dates.
-- `PATCH /api/projects/{project}/gantt/work-items` takes `expectedRevision` and changed Task,
-  Bug and Subtask metadata from Backlog or Board. New items start unscheduled. This PM-only
-  operation updates title, key, Sprint, assignee and Done state. An unchanged request leaves
-  the revision untouched. Other changes advance the revision without altering dates, freeze
-  flags, milestone links, versions or Baseline. Items omitted from a batch are left in place.
+- `PATCH /api/projects/{project}/gantt/work-items` takes `expectedRevision`, changed Task,
+  Bug and Subtask metadata from Backlog or Board and optional `deletedIds`. This PM-only
+  operation updates title, key, Sprint, assignee and Done state. Explicit deletion hides the item
+  from the current schedule and forecast. Sending the same item ID again restores its saved dates,
+  freeze flag and milestone links. Items omitted from a batch are left in place.
+  Assignment changes, deletions and restorations add a version and audit entries. Other metadata
+  changes advance the revision alone. An unchanged request leaves the revision untouched.
   The connected browser reconciles its latest Backlog when Gantt opens or connectivity returns.
 - PM snapshots include the saved predecessor IDs by work item. Work item sync accepts an optional
   `dependencyIds` list. Omitting it preserves the saved links. New dependencies across a batch are

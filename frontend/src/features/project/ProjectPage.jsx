@@ -17,7 +17,7 @@ import ProjectControlTower from "./control-tower/ProjectControlTower";
 import { readDemoBacklog } from "./backlog/sample-backlog";
 import styles from "./ProjectPage.module.css";
 
-export default function ProjectPage({ slug, section: requestedSection, linkedTaskId, focusLinkedComments, localGanttSubject }) {
+export default function ProjectPage({ slug, section: requestedSection, linkedTaskId, focusLinkedComments, localGanttSubject, openScheduleProposals }) {
     const { session } = useAuth();
     const email = session.user.email;
     useWorkspaceUpdates();
@@ -90,12 +90,13 @@ export default function ProjectPage({ slug, section: requestedSection, linkedTas
                     />
                 ) : section === "Control Tower" ? (
                     <ProjectControlTower key={JSON.stringify([slug, storageEmail, shared])} project={project} storageEmail={storageEmail}
-                        currentUser={session.user} members={workspace.members ?? []} slug={slug} shared={shared} isSampleProject={isSampleProject} />
+                        currentUser={session.user} members={workspace.members ?? []} slug={slug} shared={shared} isSampleProject={isSampleProject}
+                        localBackend={localGantt} />
                 ) : section === "Gantt" ? (
                     <ProjectGantt key={JSON.stringify([slug, email, storageEmail, shared, linkedTaskId])}
                         currentUser={session.user} storageEmail={storageEmail} shared={shared} slug={slug} project={project}
                         members={workspace.members ?? []} developerId={member?.id} canEdit={canEdit} isSampleProject={isSampleProject}
-                        scheduleTaskId={linkedTaskId} localBackend={localGantt} />
+                        scheduleTaskId={linkedTaskId} localBackend={localGantt} openScheduleProposals={openScheduleProposals} />
                 ) : (
                     <ProjectBacklog key={JSON.stringify([section, linkedTaskId, focusLinkedComments])} view={section === "Board" ? "board" : "backlog"}
                         linkedTaskId={canViewBoard ? linkedTaskId : null}

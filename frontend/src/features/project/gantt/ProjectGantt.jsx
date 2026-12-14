@@ -674,17 +674,18 @@ function ScheduleDialog({ item, keyFor, backlog, assignees, impactConfig, onClos
 }
 
 export default function ProjectGantt({ currentUser, storageEmail, shared, slug, project, members, developerId, canEdit, isSampleProject,
-    scheduleTaskId, localBackend }) {
+    scheduleTaskId, localBackend, openScheduleProposals }) {
     const storageKey = backlogStorageKey(storageEmail, slug);
     const [localBacklog, setBacklog] = useState(() => readBacklogState(storageEmail, slug, isSampleProject, shared));
     const backend = localBackend || usesGanttBackend(slug);
+    const readOnlyBackend = backend && !canEdit;
     const [remoteSchedule, setRemoteSchedule] = useState(null);
     const [remoteFailure, setRemoteFailure] = useState(null);
     const remoteError = remoteFailure?.message ?? "";
-    const syncGantt = backend && canEdit;
+    const syncGantt = backend && canEdit && !openScheduleProposals;
     const ganttWorkItemSignature = useMemo(() => syncGantt
-        ? JSON.stringify(ganttWorkItems(localBacklog.items, project, members, isSampleProject)) : null,
-    [syncGantt, localBacklog.items, project, members, isSampleProject]);
+        ? JSON.stringify(ganttWorkItems(localBacklog, project, members, isSampleProject)) : null,
+    [syncGantt, localBacklog, project, members, isSampleProject]);
     const backlog = backend ? applyGanttSchedule(localBacklog, remoteSchedule) : localBacklog;
     const remoteTasks = new Map(remoteSchedule?.tasks.map((task) => [task.id, task]));
     const today = todayDay();
@@ -732,10 +733,18 @@ export default function ProjectGantt({ currentUser, storageEmail, shared, slug, 
     const [milestoneEditor, setMilestoneEditor] = useState(null);
     const historyPopoverId = useId();
     const milestoneHeadingId = useId();
+    const historyTrigger = useRef(null);
     const historyPopover = useRef(null);
     const taskButtons = useRef(new Map());
     const scrollArea = useRef(null);
     const scheduleFeedback = useRef(null);
+
+    useEffect(() => {
+        if (canEdit && openScheduleProposals && !historyPopover.current?.matches(":popover-open")) {
+            // Open through the trigger so the browser uses it as the popover anchor.
+            historyTrigger.current?.click();
+        }
+    }, [canEdit, openScheduleProposals]);
 
     useEffect(() => {
         if (!showCriticalPath || !criticalPathReady) return;
@@ -769,28 +778,35 @@ export default function ProjectGantt({ currentUser, storageEmail, shared, slug, 
     useEffect(() => {
         if (!backend) return;
         const controller = new AbortController();
-        const read = () => ganttWorkItems(readBacklogState(storageEmail, slug, isSampleProject, shared).items,
+        const read = () => ganttWorkItems(readBacklogState(storageEmail, slug, isSampleProject, shared),
             project, members, isSampleProject);
+        let refreshCount = 0;
         function refresh() {
+            const requestNumber = ++refreshCount;
             const request = ganttWorkItemSignature === null
                 ? requestGanttSchedule(slug, { signal: controller.signal })
                 : refreshGanttWorkItems(slug, read, controller.signal);
-            request.then(({ snapshot, error, validationBlocked }) => {
-                if (controller.signal.aborted) return;
+            request.then(({ snapshot, error, status, validationBlocked }) => {
+                if (controller.signal.aborted || (readOnlyBackend && requestNumber !== refreshCount)) return;
                 if (snapshot) setRemoteSchedule((previous) => !previous || snapshot.revision >= previous.revision ? snapshot : previous);
+                if (readOnlyBackend && (status === 401 || status === 403 || status === 404)) setRemoteSchedule(null);
                 setRemoteFailure(error ? { message: error, validationBlocked } : null);
                 if (validationBlocked) setNotice({ title: "Work item sync blocked.", tone: "error", compact: true });
             }).catch(() => {
-                if (!controller.signal.aborted) setRemoteFailure({ message: "The schedule server is unavailable. Try again." });
+                if (!controller.signal.aborted && (!readOnlyBackend || requestNumber === refreshCount)) {
+                    setRemoteFailure({ message: "The schedule server is unavailable. Try again." });
+                }
             });
         }
         refresh();
         window.addEventListener("online", refresh);
+        if (readOnlyBackend) window.addEventListener("focus", refresh);
         return () => {
             controller.abort();
             window.removeEventListener("online", refresh);
+            if (readOnlyBackend) window.removeEventListener("focus", refresh);
         };
-    }, [backend, slug, ganttWorkItemSignature, storageEmail, isSampleProject, shared, project, members]);
+    }, [backend, readOnlyBackend, slug, ganttWorkItemSignature, storageEmail, isSampleProject, shared, project, members]);
 
     useEffect(() => {
         if (!notice || selectedId) return;
@@ -827,10 +843,11 @@ export default function ProjectGantt({ currentUser, storageEmail, shared, slug, 
     };
     const primary = tasks.filter((item) => (canEdit
         ? !assigneeFilter || assigneeKey(item) === assigneeFilter
-        : developerId && assignees.idFor(item) === developerId)
+        : readOnlyBackend ? remoteTasks.has(item.id) : developerId && assignees.idFor(item) === developerId)
         && (!sprintFilter || (sprintFilter === "outside" ? !item.sprint : `sprint:${item.sprint}` === sprintFilter)));
     const primaryIds = new Set(primary.map(({ id }) => id));
-    const prerequisiteIds = new Set(canEdit ? [] : primary.flatMap(({ dependencyIds }) => dependencyIds ?? []));
+    const prerequisiteIds = new Set(canEdit ? [] : primary.flatMap(({ dependencyIds }) => dependencyIds ?? [])
+        .filter((id) => !readOnlyBackend || remoteTasks.has(id)));
     const parentIds = new Set(canEdit ? primary.filter(({ type }) => type === "Subtask").map(({ parentId }) => parentId) : []);
     const visible = tasks.filter(({ id, type }) => primaryIds.has(id) || prerequisiteIds.has(id)
         || (type === "Task" && parentIds.has(id)));
@@ -882,7 +899,7 @@ export default function ProjectGantt({ currentUser, storageEmail, shared, slug, 
         const count = taskRows.filter((row) => !row.nested || expandedTasks.has(row.item.parentId)).length;
         return [{ group, count, collapsed, sprintRange }, ...taskRows];
     });
-    const selectedItem = tasks.find(({ id }) => id === selectedId);
+    const selectedItem = tasks.find(({ id }) => id === selectedId && (!readOnlyBackend || remoteTasks.has(id)));
     const { days, width } = scales[scale];
     const timelineWidth = days * width;
     const range = { start, end: start + days - 1 };
@@ -1217,7 +1234,7 @@ export default function ProjectGantt({ currentUser, storageEmail, shared, slug, 
                         <div className={styles.filters}>
                             {!canEdit && <span className={styles.roleBadge}>My Tasks</span>}
                             {canEdit && <>
-                                <button type="button" className={`devsphere-button ${backlogStyles.filterTrigger} ${styles.historyTrigger}`}
+                                <button type="button" ref={historyTrigger} className={`devsphere-button ${backlogStyles.filterTrigger} ${styles.historyTrigger}`}
                                     popoverTarget={historyPopoverId} aria-haspopup="dialog" aria-expanded={historyOpen}>
                                     <History size={16} aria-hidden="true" /> Schedule history
                                 </button>
@@ -1229,9 +1246,10 @@ export default function ProjectGantt({ currentUser, storageEmail, shared, slug, 
                                     className={styles.historyPanel} onToggle={(event) => {
                                         const opened = event.currentTarget.matches(":popover-open");
                                         setHistoryOpen(opened);
-                                        if (opened) void updateHistory();
+                                        if (opened && (backend || !openScheduleProposals)) void updateHistory();
                                     }}>
                                     {historyOpen && <GanttHistoryPanel history={history} currentEntries={scheduleEntries(items, keyFor)}
+                                        openProposals={openScheduleProposals} proposalLoading={backend && !remoteSchedule && !remoteError && !historyError}
                                         committedDeadline={project.committedDeadline}
                                         projectFinish={!backend || remoteSchedule ? projectPlannedFinish(items) : null}
                                         forecast={remoteSchedule?.forecast}
@@ -1354,7 +1372,10 @@ export default function ProjectGantt({ currentUser, storageEmail, shared, slug, 
                                 milestoneTasks={tasks} keyFor={keyFor} onEditMilestone={editMilestone} reviewSlug={reviewSlug} />
                         </div>
                     </div> : <div className={styles.empty}><div>
-                        <p>{tasks.length && (canEdit || sprintFilter) ? "No tasks match these filters." : canEdit ? "Add a task in Backlog to start scheduling." : "No tasks are assigned to you yet."}</p>
+                        {readOnlyBackend && !remoteSchedule
+                            ? !remoteError && <p role="status">Loading your schedule…</p>
+                            : <p>{tasks.length && (canEdit || sprintFilter) ? "No tasks match these filters."
+                                : canEdit ? "Add a task in Backlog to start scheduling." : "No tasks are assigned to you yet."}</p>}
                         {canEdit && <button type="button" className={`devsphere-button ${styles.milestoneButton}`}
                             aria-expanded={false} onClick={toggleMilestones}>Milestones</button>}
                     </div></div>}

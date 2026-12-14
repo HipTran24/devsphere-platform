@@ -6,11 +6,11 @@ import styles from "./ProjectGantt.module.css";
 
 const fieldIcons = { sprint: Layers, assignee: Users, alert: TriangleAlert };
 
-export default function GanttFilters({ sprint, assignee, alert, menuLabel = "Gantt filters" }) {
+export default function GanttFilters({ sprint, assignee, alert, extraFields, menuLabel = "Gantt filters" }) {
     const menuId = useId();
     const [field, setField] = useState("sprint");
     const [query, setQuery] = useState("");
-    const fields = { sprint, ...(assignee && { assignee }), ...(alert && { alert }) };
+    const fields = { sprint, ...(assignee && { assignee }), ...(alert && { alert }), ...extraFields };
     const activeField = fields[field] ?? sprint;
     const total = Object.values(fields).filter(({ value }) => value).length;
     const search = query.trim().toLowerCase();
@@ -29,7 +29,7 @@ export default function GanttFilters({ sprint, assignee, alert, menuLabel = "Gan
                     style={{ "--filter-field-index": Math.max(0, Object.keys(fields).indexOf(field)) }}
                     role="group" aria-label="Filter fields">
                     {Object.entries(fields).map(([key, option]) => {
-                        const Icon = fieldIcons[key];
+                        const Icon = fieldIcons[key] ?? option.icon;
                         const isActive = activeField === option;
 
                         return (

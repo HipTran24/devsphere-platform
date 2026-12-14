@@ -12,11 +12,16 @@ const exclusionLabels = {
     "fixed-conflict": "conflicting frozen dates",
 };
 
+function savedFinish(value, emptyText) {
+    const day = dateDay(value);
+    return Number.isFinite(day) ? dayLabel(day, true) : emptyText;
+}
+
 export default function GanttHistoryPanel({ history, currentEntries, committedDeadline, projectFinish, forecast,
-    comparison, pending, error, onBaseline, onCompare, criticalPath, onToggleCriticalPath, proposal }) {
+    comparison, pending, error, onBaseline, onCompare, criticalPath, onToggleCriticalPath, proposal, openProposals, proposalLoading }) {
     const [selectedNumber, setSelectedNumber] = useState(comparison);
     const [confirmBaseline, setConfirmBaseline] = useState(false);
-    const [showProposals, setShowProposals] = useState(false);
+    const [showProposals, setShowProposals] = useState(Boolean(openProposals));
     const versions = history?.versions ?? [];
     const currentVersion = versions.at(-1);
     const selected = versions.find(({ number }) => number === selectedNumber) ?? currentVersion;
@@ -26,6 +31,8 @@ export default function GanttHistoryPanel({ history, currentEntries, committedDe
     const latestIsCurrent = currentVersion && !scheduleChanges(currentVersion.entries, currentEntries).length;
     const comparingSelected = comparison === selected?.number;
     const deadline = dateDay(committedDeadline);
+    const savedForecast = selected?.forecast;
+    const forecastShift = dateDay(forecast?.finish) - dateDay(savedForecast?.forecastFinish);
 
     async function saveBaseline() {
         if (await onBaseline(selected.number)) setConfirmBaseline(false);
@@ -63,6 +70,9 @@ export default function GanttHistoryPanel({ history, currentEntries, committedDe
                             onClick={onToggleCriticalPath}>Critical path</button>}
                 </div>}
                 {proposal && showProposals && <GanttScheduleProposals {...proposal} />}
+                {openProposals && !proposal && <p role="status">
+                    {proposalLoading ? "Loading schedule proposals…" : "Schedule proposals are unavailable for this project."}
+                </p>}
                 {onToggleCriticalPath && criticalPath.shown && <section className={styles.historyCriticalPath} aria-label="Critical path analysis">
                     {criticalPath.error && <p role="alert">{criticalPath.error}</p>}
                     {!criticalPath.result && !criticalPath.error && <p role="status">Analyzing current schedule…</p>}
@@ -89,6 +99,44 @@ export default function GanttHistoryPanel({ history, currentEntries, committedDe
                             </li>;
                         })}
                     </ol>
+                    {forecast && !confirmingBaseline && <section className={styles.historyProjectDates} aria-label="Version forecast">
+                        <table className={styles.historyForecastComparison} aria-label="Finish dates by version">
+                            <thead>
+                                <tr>
+                                    <td />
+                                    <th scope="col">v{selected.number}</th>
+                                    <th scope="col">Current</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr>
+                                    <th scope="row">Planned finish</th>
+                                    <td>{savedFinish(savedForecast?.plannedFinish, savedForecast ? "Not scheduled" : "Unavailable")}</td>
+                                    <td>{projectFinish?.finish == null ? "Not scheduled" : dayLabel(projectFinish.finish, true)}</td>
+                                </tr>
+                                <tr>
+                                    <th scope="row">Forecast finish</th>
+                                    <td>{savedFinish(savedForecast?.forecastFinish, "Unavailable")}
+                                        {savedForecast?.partial && <small>Partial</small>}</td>
+                                    <td>{savedFinish(forecast.finish, "Unavailable")}
+                                        {forecast.partial && <small>Partial</small>}</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                        {Number.isFinite(forecastShift) && <p>{forecastShift === 0 ? "Same forecast finish"
+                            : `${Math.abs(forecastShift)}d ${forecastShift > 0 ? "later" : "earlier"}`}</p>}
+                    </section>}
+                    {!confirmingBaseline && selected.workItemChanges?.length > 0 &&
+                        <section className={styles.historyChanges} aria-label="Work item changes">
+                            <ul>{selected.workItemChanges.map((change) => (
+                                <li key={`${change.id}-${change.action}`} className={styles.historyWorkItemChange}>
+                                    <strong>{change.taskKey}</strong>
+                                    <small>{change.action === "ASSIGNMENT"
+                                        ? `Assignee: ${change.oldAssignee ?? "Unassigned"} → ${change.newAssignee ?? "Unassigned"}`
+                                        : change.action === "ARCHIVE" ? "Deleted from Backlog" : "Restored to Backlog"}</small>
+                                </li>
+                            ))}</ul>
+                        </section>}
                     {confirmingBaseline && <div className={styles.historyConfirmation}>
                         <p>Use v{selected.number} as the baseline for the whole project?</p>
                         <div className={styles.historyActions}>

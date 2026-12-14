@@ -1740,6 +1740,26 @@
 .historyForecastNote { color: var(--color-text-secondary); font-size: 11px; white-space: nowrap; }
 .historyProjectDates p { margin: 0; color: var(--color-text-secondary); font-size: 12px; }
 
+.historyForecastComparison {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+    text-align: start;
+}
+
+.historyForecastComparison :is(th, td) {
+    padding: 3px 5px;
+    text-align: start;
+    vertical-align: top;
+}
+
+.historyForecastComparison tr > :first-child { padding-inline-start: 0; }
+.historyForecastComparison tr > :last-child { padding-inline-end: 0; }
+.historyForecastComparison th { color: var(--color-text-secondary); font-weight: 500; }
+.historyForecastComparison thead { border-bottom: 1px solid var(--gantt-border); }
+.historyForecastComparison tbody td { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.historyForecastComparison td small { display: block; color: var(--color-text-secondary); }
+
 .historyBody button,
 .historyBody small { font-size: inherit; }
 
@@ -1823,6 +1843,7 @@
 .historyChanges,
 .historyConfirmation { border-top: 1px solid var(--gantt-border); padding: 8px 2px 0; }
 .historyChanges li + li { border-top: 1px solid var(--gantt-border); padding-top: 6px; }
+.historyWorkItemChange { display: grid; gap: 2px; overflow-wrap: anywhere; }
 .historyConfirmation p { margin: 0 0 10px; }
 .historyChanges dl { display: grid; gap: 4px; margin: 6px 0; }
 .historyChanges dl > div { display: grid; grid-template-columns: 55px 1fr; gap: 8px; }

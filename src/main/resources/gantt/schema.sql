@@ -63,6 +63,37 @@ create table if not exists gantt_audit (
     foreign key (project_id, version_no) references schedule_versions(project_id, version_no)
 );
 
+create table if not exists gantt_archived_work_items (
+    project_id varchar(120) not null,
+    task_id varchar(120) not null,
+    primary key (project_id, task_id),
+    foreign key (project_id, task_id) references gantt_tasks(project_id, id)
+);
+
+create table if not exists gantt_version_forecasts (
+    project_id varchar(120) not null,
+    version_no bigint not null,
+    planned_finish date,
+    forecast_finish date,
+    partial boolean not null,
+    primary key (project_id, version_no),
+    foreign key (project_id, version_no) references schedule_versions(project_id, version_no)
+);
+
+create table if not exists gantt_work_item_audit (
+    project_id varchar(120) not null,
+    version_no bigint not null,
+    work_item_id varchar(120) not null,
+    task_key varchar(40) not null,
+    action varchar(20) not null check (action in ('ASSIGNMENT', 'ARCHIVE', 'RESTORE')),
+    actor varchar(254) not null,
+    changed_at timestamp with time zone not null,
+    old_assignee varchar(254),
+    new_assignee varchar(254),
+    primary key (project_id, version_no, work_item_id, action),
+    foreign key (project_id, version_no) references schedule_versions(project_id, version_no)
+);
+
 create table if not exists gantt_control_audit (
     project_id varchar(120) not null,
     revision bigint not null,

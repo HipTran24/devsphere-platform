@@ -65,12 +65,15 @@ class GanttController {
     record Milestone(String id, String code, String name, String description, LocalDate dueDate,
                      LocalDate forecastDate, boolean forecastIncomplete) {}
     record Entry(String id, String key, String title, long start, long end, boolean frozen) {}
-    record Version(long number, String actor, String savedAt, List<Entry> entries) {}
+    record VersionForecast(LocalDate plannedFinish, LocalDate forecastFinish, boolean partial) {}
+    record WorkItemChange(String id, String taskKey, String action, String oldAssignee, String newAssignee) {}
+    record Version(long number, String actor, String savedAt, List<Entry> entries, VersionForecast forecast,
+                   List<WorkItemChange> workItemChanges) {}
     record History(Long baselineVersion, List<Version> versions) {}
     record Snapshot(long revision, List<Task> tasks, History scheduleHistory, List<Milestone> milestones,
                     boolean workItemSync, Map<String, List<String>> dependencies, boolean criticalPathImpact,
                     boolean scheduleProposals, boolean applyScheduleProposal, boolean milestoneReviews,
-                    CriticalPathImpact.Forecast forecast) {}
+                    CriticalPathImpact.Forecast forecast, List<String> archivedWorkItemIds) {}
     record Edit(Long expectedRevision, LocalDate plannedStart, LocalDate plannedEnd) {}
     record Freeze(Long expectedRevision, Boolean frozen) {}
     record Baseline(Long expectedRevision, Long version) {}
@@ -80,7 +83,7 @@ class GanttController {
                     List<String> dependencyIds) {
         WorkItem metadata() { return new WorkItem(id, key, title, assignee, type, sprint, closed, null); }
     }
-    record WorkItemSync(Long expectedRevision, List<WorkItem> items) {}
+    record WorkItemSync(Long expectedRevision, List<WorkItem> items, List<String> deletedIds) {}
     record ProposedSchedule(String taskId, LocalDate plannedStart, LocalDate plannedEnd) {}
     record CriticalPathRequest(Long expectedRevision, List<String> itemIds, ProposedSchedule proposed) {}
     record CriticalPathResponse(long revision, Long version, CriticalPath.Result analysis) {}
@@ -250,7 +253,11 @@ class GanttController {
                     where project_id = ? and id = ?
                     """, name, description, change.dueDate(), project, id);
             if (updated == 0) throw failure(HttpStatus.NOT_FOUND, "Milestone was not found.");
-            db.update("delete from gantt_milestone_tasks where project_id = ? and milestone_id = ?", project, id);
+            db.update("""
+                    delete from gantt_milestone_tasks link where project_id = ? and milestone_id = ?
+                    and not exists (select 1 from gantt_archived_work_items a
+                        where a.project_id = link.project_id and a.task_id = link.task_id)
+                    """, project, id);
         }
         for (String taskId : tasks) {
             db.update("delete from gantt_milestone_tasks where project_id = ? and task_id = ?", project, taskId);
@@ -460,12 +467,19 @@ class GanttController {
                 throw failure(HttpStatus.BAD_REQUEST, "Supply valid, distinct Task, Bug or Subtask metadata.");
             }
         }
+        var deletedIds = change.deletedIds() == null ? List.<String>of() : change.deletedIds();
+        if (!validIds(deletedIds) || deletedIds.stream().anyMatch(ids::contains)) {
+            throw failure(HttpStatus.BAD_REQUEST, "Supply distinct deleted work item IDs outside the active batch.");
+        }
 
         var tasks = new HashMap<String, Task>();
-        listTasks(project, actor, true).forEach(task -> tasks.put(task.id(), task));
-        var dependencies = listDependencies(project);
+        listTasks(project, actor, true, true).forEach(task -> tasks.put(task.id(), task));
+        var archived = new HashSet<>(archivedWorkItemIds(project));
+        var dependencies = listDependencies(project, true);
         var validTaskIds = new HashSet<>(tasks.keySet());
+        validTaskIds.removeAll(archived);
         validTaskIds.addAll(ids);
+        validTaskIds.removeAll(deletedIds);
         var updatedDependencies = new HashMap<>(dependencies);
         for (WorkItem item : change.items()) {
             if (item.dependencyIds() != null) updatedDependencies.put(item.id(), item.dependencyIds().stream().sorted().toList());
@@ -486,11 +500,29 @@ class GanttController {
             }
         }
         boolean changed = false;
+        var workItemChanges = new ArrayList<WorkItemChange>();
+        for (String id : deletedIds) {
+            Task task = tasks.get(id);
+            if (task != null && !archived.contains(id)) {
+                db.update("insert into gantt_archived_work_items values (?, ?)", project, id);
+                workItemChanges.add(new WorkItemChange(id, task.key(), "ARCHIVE", null, null));
+                changed = true;
+            }
+        }
         for (WorkItem item : change.items()) {
             Task previous = tasks.get(item.id());
+            if (archived.contains(item.id())) {
+                db.update("delete from gantt_archived_work_items where project_id = ? and task_id = ?", project, item.id());
+                workItemChanges.add(new WorkItemChange(item.id(), item.key(), "RESTORE", null, null));
+                changed = true;
+            }
             boolean metadataChanged = previous == null || !previous.workItem().equals(item.metadata());
             if (metadataChanged) {
                 saveWorkItemMetadata(project, item, previous);
+                String oldAssignee = previous == null ? null : previous.assignee();
+                if (!Objects.equals(oldAssignee, item.assignee())) {
+                    workItemChanges.add(new WorkItemChange(item.id(), item.key(), "ASSIGNMENT", oldAssignee, item.assignee()));
+                }
                 changed = true;
             }
             if (item.dependencyIds() != null) {
@@ -502,6 +534,16 @@ class GanttController {
                     }
                     changed = true;
                 }
+            }
+        }
+        if (!workItemChanges.isEmpty()) {
+            OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+            long version = appendVersion(project, actor, now, "WORK_ITEMS");
+            for (var event : workItemChanges) {
+                db.update("""
+                        insert into gantt_work_item_audit values (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """, project, version, event.id(), event.taskKey(), event.action(), actor, now,
+                        event.oldAssignee(), event.newAssignee());
             }
         }
         Project updated = changed ? advance(project, current, current.baselineVersion()) : current;
@@ -776,8 +818,15 @@ class GanttController {
         db.update("""
                 insert into schedule_entries
                 select project_id, ?, id, task_key, title, planned_start, planned_finish, frozen
-                from gantt_tasks where project_id = ? and planned_start is not null
+                from gantt_tasks task where project_id = ? and planned_start is not null
+                  and not exists (select 1 from gantt_archived_work_items a
+                      where a.project_id = task.project_id and a.task_id = task.id)
                 """, version, project);
+        var tasks = listTasks(project, actor, true);
+        var plannedFinish = tasks.stream().map(Task::plannedEnd).filter(Objects::nonNull).max(LocalDate::compareTo).orElse(null);
+        var forecast = forecastFor(tasks, listDependencies(project));
+        db.update("insert into gantt_version_forecasts values (?, ?, ?, ?, ?)",
+                project, version, plannedFinish, forecast.finish(), forecast.partial());
         return version;
     }
 
@@ -794,8 +843,10 @@ class GanttController {
     private Task findTask(String project, String taskId) {
         return db.query("""
                 select id, task_key, title, planned_start, planned_finish, frozen, closed, assignee,
-                       null as milestone_id, null as work_item_type, null as sprint_name from gantt_tasks
+                       null as milestone_id, null as work_item_type, null as sprint_name from gantt_tasks task
                 where project_id = ? and id = ?
+                  and not exists (select 1 from gantt_archived_work_items a
+                      where a.project_id = task.project_id and a.task_id = task.id)
                 """, this::readTask, project, taskId)
                 .stream().findFirst().orElseThrow(() -> failure(HttpStatus.NOT_FOUND, "Task was not found."));
     }
@@ -808,25 +859,44 @@ class GanttController {
     }
 
     private List<Task> listTasks(String project, String actor, boolean manager) {
+        return listTasks(project, actor, manager, false);
+    }
+
+    private List<Task> listTasks(String project, String actor, boolean manager, boolean includeArchived) {
         return db.query("""
                 select task.id, task.task_key, task.title, task.planned_start, task.planned_finish, task.frozen, task.closed,
                        task.assignee, link.milestone_id, context.work_item_type, context.sprint_name
                 from gantt_tasks task left join gantt_milestone_tasks link
                   on link.project_id = task.project_id and link.task_id = task.id
                 left join gantt_work_item_context context on context.project_id = task.project_id and context.task_id = task.id
-                where task.project_id = ? and (? or task.assignee = ?) order by task.id
-                """, this::readTask, project, manager, actor);
+                where task.project_id = ? and (? or task.assignee = ?)
+                  and (? or not exists (select 1 from gantt_archived_work_items a
+                      where a.project_id = task.project_id and a.task_id = task.id))
+                order by task.id
+                """, this::readTask, project, manager, actor, includeArchived);
     }
 
     private Map<String, List<String>> listDependencies(String project) {
+        return listDependencies(project, false);
+    }
+
+    private Map<String, List<String>> listDependencies(String project, boolean includeArchived) {
         Map<String, List<String>> dependencies = new HashMap<>();
         db.query("""
-                select task_id, predecessor_id from gantt_work_item_dependencies
-                where project_id = ? order by task_id, predecessor_id
+                select task_id, predecessor_id from gantt_work_item_dependencies d
+                where project_id = ? and (? or not exists (
+                    select 1 from gantt_archived_work_items a where a.project_id = d.project_id
+                        and a.task_id in (d.task_id, d.predecessor_id)))
+                order by task_id, predecessor_id
                 """, row -> {
                     dependencies.computeIfAbsent(row.getString(1), ignored -> new ArrayList<>()).add(row.getString(2));
-                }, project);
+                }, project, includeArchived);
         return dependencies;
+    }
+
+    private List<String> archivedWorkItemIds(String project) {
+        return db.queryForList("select task_id from gantt_archived_work_items where project_id = ? order by task_id",
+                String.class, project);
     }
 
     private List<Milestone> listMilestones(String project, String actor, boolean manager) {
@@ -837,10 +907,14 @@ class GanttController {
                 from gantt_milestones m
                 left join gantt_milestone_tasks link on link.project_id = m.project_id and link.milestone_id = m.id
                 left join gantt_tasks t on t.project_id = link.project_id and t.id = link.task_id
+                  and not exists (select 1 from gantt_archived_work_items a
+                      where a.project_id = t.project_id and a.task_id = t.id)
                 where m.project_id = ? and (? or exists (
                     select 1 from gantt_milestone_tasks own_link
                     join gantt_tasks own_task on own_task.project_id = own_link.project_id and own_task.id = own_link.task_id
                     where own_link.project_id = m.project_id and own_link.milestone_id = m.id and own_task.assignee = ?
+                      and not exists (select 1 from gantt_archived_work_items a
+                          where a.project_id = own_task.project_id and a.task_id = own_task.id)
                 ))
                 group by m.id, m.number, m.name, m.description, m.due_date
                 order by m.number
@@ -867,25 +941,45 @@ class GanttController {
         boolean manager = "PM".equals(role);
         List<Task> tasks = listTasks(id, actor, manager);
         List<Milestone> milestones = listMilestones(id, actor, manager);
-        if (!manager) return new Snapshot(project.revision(), tasks, null, milestones, false, null, false, false, false, false, null);
-        record VersionHeader(long number, String actor, String savedAt) {}
+        if (!manager) return new Snapshot(project.revision(), tasks, null, milestones, false, null, false, false, false, false, null, null);
+        record VersionHeader(long number, String actor, String savedAt, VersionForecast forecast) {}
         var headers = db.query("""
-                select version_no, approved_by, approved_at from schedule_versions where project_id = ? order by version_no
-                """, (row, index) -> new VersionHeader(row.getLong(1), row.getString(2),
-                row.getObject(3, OffsetDateTime.class).toInstant().toString()), id);
+                select v.version_no, v.approved_by, v.approved_at, f.planned_finish, f.forecast_finish, f.partial
+                from schedule_versions v left join gantt_version_forecasts f
+                  on f.project_id = v.project_id and f.version_no = v.version_no
+                where v.project_id = ? order by v.version_no
+                """, (row, index) -> {
+                    Boolean partial = row.getObject("partial", Boolean.class);
+                    return new VersionHeader(row.getLong(1), row.getString(2),
+                            row.getObject(3, OffsetDateTime.class).toInstant().toString(),
+                            partial == null ? null : new VersionForecast(row.getObject("planned_finish", LocalDate.class),
+                                    row.getObject("forecast_finish", LocalDate.class), partial));
+                }, id);
+        var changes = new HashMap<Long, List<WorkItemChange>>();
+        db.query("""
+                select version_no, work_item_id, task_key, action, old_assignee, new_assignee
+                from gantt_work_item_audit where project_id = ? order by version_no, task_key, action
+                """, row -> {
+                    changes.computeIfAbsent(row.getLong(1), ignored -> new ArrayList<>()).add(
+                            new WorkItemChange(row.getString(2), row.getString(3), row.getString(4), row.getString(5), row.getString(6)));
+                }, id);
         List<Version> versions = headers.stream().map(header -> new Version(header.number(), header.actor(), header.savedAt(),
                 db.query("""
                         select work_item_id, task_key, title, start_on, finish_on, frozen from schedule_entries
                         where project_id = ? and version_no = ? order by work_item_id
                         """, (row, index) -> new Entry(row.getString(1), row.getString(2), row.getString(3),
                         row.getObject(4, LocalDate.class).toEpochDay(), row.getObject(5, LocalDate.class).toEpochDay(),
-                        row.getBoolean(6)), id, header.number()))).toList();
+                        row.getBoolean(6)), id, header.number()), header.forecast(),
+                changes.getOrDefault(header.number(), List.of()))).toList();
         var dependencies = listDependencies(id);
+        return new Snapshot(project.revision(), tasks, new History(project.baselineVersion(), versions), milestones, true,
+                dependencies, true, true, true, true, forecastFor(tasks, dependencies), archivedWorkItemIds(id));
+    }
+
+    private CriticalPathImpact.Forecast forecastFor(List<Task> tasks, Map<String, List<String>> dependencies) {
         var byId = new HashMap<String, Task>();
         tasks.forEach(task -> byId.put(task.id(), task));
-        var forecast = CriticalPathImpact.forecast(CriticalPath.analyze(tasks.stream().map(Task::id).toList(), byId, dependencies, true));
-        return new Snapshot(project.revision(), tasks, new History(project.baselineVersion(), versions), milestones, true,
-                dependencies, true, true, true, true, forecast);
+        return CriticalPathImpact.forecast(CriticalPath.analyze(tasks.stream().map(Task::id).toList(), byId, dependencies, true));
     }
 
     private Project findProject(String project, boolean lock) {

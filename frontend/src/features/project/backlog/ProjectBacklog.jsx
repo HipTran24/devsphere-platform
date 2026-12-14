@@ -1287,9 +1287,10 @@ export default function ProjectBacklog({ currentUser, storageEmail: userEmail, s
     const isBoard = view === "board";
     const drawerOnly = Boolean(onDrawerClose);
     const itemsStorageKey = backlogStorageKey(userEmail, slug);
-    const [{ items, sprints, deletedItems, boardSamplesAdded, subtaskSamplesAdded, subtaskCriterionSamplesAdded, reviewCriterionSampleAdded }, setBacklog] = useState(
+    const [backlog, setBacklog] = useState(
         () => readBacklogState(userEmail, slug, isSampleProject, persistent)
     );
+    const { items, sprints, deletedItems, boardSamplesAdded, subtaskSamplesAdded, subtaskCriterionSamplesAdded, reviewCriterionSampleAdded } = backlog;
     const [query, setQuery] = useState("");
     const [managedSprintName, setManagedSprintName] = useState(null);
     const [sprintError, setSprintError] = useState("");
@@ -1318,8 +1319,8 @@ export default function ProjectBacklog({ currentUser, storageEmail: userEmail, s
     const [workItemSyncAvailable, setWorkItemSyncAvailable] = useState(false);
     const syncGantt = canEdit && (localGantt || usesGanttBackend(slug));
     const ganttWorkItemSignature = useMemo(() => syncGantt
-        ? JSON.stringify(ganttWorkItems(items, project, members, isSampleProject)) : null,
-    [syncGantt, items, project, members, isSampleProject]);
+        ? JSON.stringify(ganttWorkItems(backlog, project, members, isSampleProject)) : null,
+    [syncGantt, backlog, project, members, isSampleProject]);
 
     useEffect(() => {
         if (ganttWorkItemSignature === null) return;
@@ -1327,7 +1328,7 @@ export default function ProjectBacklog({ currentUser, storageEmail: userEmail, s
         function synchronize() {
             // Read again inside the sync lock so queued saves use the latest Backlog.
             void refreshGanttWorkItems(slug, () => ganttWorkItems(
-                readBacklogState(userEmail, slug, isSampleProject, persistent).items, project, members, isSampleProject))
+                readBacklogState(userEmail, slug, isSampleProject, persistent), project, members, isSampleProject))
                 .then(({ snapshot }) => {
                     if (mounted && snapshot) setWorkItemSyncAvailable(Boolean(snapshot.workItemSync));
                 })
@@ -2053,7 +2054,9 @@ export default function ProjectBacklog({ currentUser, storageEmail: userEmail, s
                     const kept = entry.parentId === item.id ? { ...entry, parentId: "" } : entry;
                     return removeWorkItemDependencies(kept, ids, currentName, at, (id) => removed.get(id));
                 });
-                next = { ...latest, items: nextItems };
+                next = { ...latest, items: nextItems, removedWorkItemIds: [...new Set([
+                    ...(latest.removedWorkItemIds ?? []), ...[item, ...subtasks].filter(usesTaskReview).map(({ id }) => id),
+                ])] };
             }
             if (!saveBacklog(next)) return "The work item could not be deleted. Try again.";
             selectItems(ids, false);

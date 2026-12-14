@@ -96,7 +96,7 @@ export async function PATCH(request, { params }) {
     }
     if (action === "work-items") {
         return forward(request, upstreamRequest(request, project, "/work-items"),
-            JSON.stringify({ expectedRevision, items: body.items }));
+            JSON.stringify({ expectedRevision, items: body.items, deletedIds: body.deletedIds }));
     }
     if (action === "baseline") {
         return forward(request, upstreamRequest(request, project, "/baseline"), JSON.stringify({ expectedRevision, version }));

@@ -12,6 +12,7 @@ import { sprintStatus } from "../backlog/sprint-lifecycle";
 import { taskStatuses } from "../backlog/task-review";
 import WorkDetailPicker from "../backlog/WorkDetailPicker";
 import { inspectorValues, isInspectorEditable } from "./inspector-work-item";
+import TaskInspectionEvidence from "./TaskInspectionEvidence";
 import styles from "./TaskInspector.module.css";
 
 const baseButton = "devsphere-button";
@@ -51,7 +52,7 @@ function RelatedTasks({ title, ids, graph, keyFor, onSelect, downstream }) {
     );
 }
 
-function InspectorForm({ item, alerts, graph, keyFor, sprints, assignees, slug, titleId, onSelect, onSave, onClose }) {
+function InspectorForm({ item, alerts, graph, keyFor, sprints, assignees, members, slug, titleId, onSelect, onSave, onClose }) {
     const [original, setOriginal] = useState(() => inspectorValues(item, assignees));
     const [draft, setDraft] = useState(original);
     const [submitting, setSubmitting] = useState(false);
@@ -178,6 +179,7 @@ function InspectorForm({ item, alerts, graph, keyFor, sprints, assignees, slug, 
                     <RelatedTasks title="Depends on" ids={[...new Set(item.dependencyIds)]} graph={graph} keyFor={keyFor} onSelect={onSelect} />
                     <RelatedTasks title="Blocks" ids={(graph.dependents.get(item.id) ?? []).map(({ to }) => to)}
                         graph={graph} keyFor={keyFor} onSelect={onSelect} downstream />
+                    <TaskInspectionEvidence item={item} people={members} />
                 </div>
             </div>
             <footer className={styles.footer}>

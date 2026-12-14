@@ -61,9 +61,31 @@
 .filters {
     --requirement-border: #30302e;
     margin-inline-start: auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.filters > button {
+    min-height: 30px;
+    padding: 4px 8px;
+    gap: 6px;
+    border: 1px solid var(--tower-line);
+    border-radius: 7px;
+    font-size: 12px;
+}
+
+.filters > button:is(:hover, [aria-expanded="true"]) { background: var(--tower-hover); }
+.filters > button span { color: var(--tower-muted); font-variant-numeric: tabular-nums; }
+.filters [aria-label="Filter fields"] {
+    max-height: min(290px, 55dvh);
+    align-content: start;
+    overflow: auto;
+    scrollbar-width: none;
 }
 
 .frame {
+    position: relative;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
@@ -80,7 +102,10 @@
     width: 100%;
     height: 100%;
     overflow: auto;
+    scrollbar-width: none;
 }
+
+.viewport::-webkit-scrollbar { display: none; }
 
 .stage {
     position: relative;

@@ -83,6 +83,7 @@ export function readBacklogState(userEmail, slug, isSampleProject, shared) {
     });
     return {
         items, sprints, deletedItems, blockerAlerts: stored?.blockerAlerts ?? [], mentionAlerts: stored?.mentionAlerts ?? [],
+        ...(stored?.removedWorkItemIds?.length && { removedWorkItemIds: stored.removedWorkItemIds }),
         ...(stored?.scheduleHistory && { scheduleHistory: stored.scheduleHistory }),
         ...(stored?.milestones && { milestones: stored.milestones }),
         ...(stored?.boardSamplesAdded && { boardSamplesAdded: true }),
