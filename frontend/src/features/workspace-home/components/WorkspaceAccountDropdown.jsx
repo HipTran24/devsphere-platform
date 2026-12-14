@@ -4,6 +4,7 @@ import { Bell, GitFork, LogOut, Shield, UserRound } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import { useAuth } from "../../auth/components/AuthProvider";
+import { avatarStyle } from "../../../lib/avatar";
 import styles from "../styles/WorkspaceHomeNavbar.module.css";
 
 const pendingItems = [
@@ -17,10 +18,11 @@ const previewUser = {
     email: "antuan@example.com",
 };
 
-export default function WorkspaceAccountDropdown() {
+export default function WorkspaceAccountDropdown({ notificationsHref = "#notifications" }) {
     const { session, logout } = useAuth();
     const router = useRouter();
     const user = session?.user ?? previewUser;
+    const colors = avatarStyle(user);
     const panelId = useId();
     const accountRef = useRef(null);
     const triggerRef = useRef(null);
@@ -54,6 +56,7 @@ export default function WorkspaceAccountDropdown() {
         <div
             ref={accountRef}
             className={styles.account}
+            style={colors}
             onKeyDown={handleEscape}
             onBlur={(event) => {
                 if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
@@ -82,6 +85,7 @@ export default function WorkspaceAccountDropdown() {
                     <div className={styles.accountDetails}>
                         <strong>{user.displayName || user.email}</strong>
                         <span>{user.email}</span>
+                        {user.provider === "google-demo" && <span>Frontend demo · No real Google sign-in, account or server session.</span>}
                     </div>
                 </div>
                 <ul className={styles.accountActions}>
@@ -92,7 +96,7 @@ export default function WorkspaceAccountDropdown() {
                         </li>
                     ))}
                     <li>
-                        <a className={styles.accountAction} href="#notifications" onClick={() => setOpen(false)}>
+                        <a className={styles.accountAction} href={notificationsHref} onClick={() => setOpen(false)}>
                             <Bell size={16} aria-hidden="true" />
                             Notifications
                         </a>

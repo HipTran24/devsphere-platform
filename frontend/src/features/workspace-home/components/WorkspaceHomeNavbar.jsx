@@ -2,10 +2,12 @@ import styles from "../styles/WorkspaceHomeNavbar.module.css";
 import Link from "next/link";
 import WorkspaceAccountDropdown from "./WorkspaceAccountDropdown";
 
-export default function WorkspaceHomeNavbar() {
+export default function WorkspaceHomeNavbar({ onSetupPage = false }) {
+    const homePrefix = onSetupPage ? "/workspace-home" : "";
+
     return (
         <header className={styles.header}>
-            <nav className={styles.navbar} aria-label="Main navigation">
+            <nav className={onSetupPage ? `${styles.navbar} ${styles.setupNavbar}` : styles.navbar} aria-label="Main navigation">
                 <div className="devsphere-brand">
                     <span className="devsphere-logo-frame" aria-hidden="true" />
                     <span>DEVSPHERE</span>
@@ -18,15 +20,10 @@ export default function WorkspaceHomeNavbar() {
                     </li>
 
                     <li>
-                        <a href="#gioi-thieu" className={styles.navLink}>
-                            About
-                        </a>
+                        <a href={`${homePrefix}#gioi-thieu`} className={styles.navLink}>About</a>
                     </li>
-
                     <li>
-                        <a href="#huong-dan" className={styles.navLink}>
-                            Instructions
-                        </a>
+                        <a href={`${homePrefix}#huong-dan`} className={styles.navLink}>Instructions</a>
                     </li>
 
                     <li>
@@ -36,7 +33,7 @@ export default function WorkspaceHomeNavbar() {
                     </li>
                 </ul>
 
-                <WorkspaceAccountDropdown />
+                <WorkspaceAccountDropdown notificationsHref={`${homePrefix}#notifications`} />
             </nav>
         </header>
     );

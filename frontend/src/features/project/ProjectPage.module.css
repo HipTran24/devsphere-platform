@@ -1,0 +1,82 @@
+.page {
+    width: min(100% - 32px, 720px);
+    margin-inline: auto;
+    padding-block-start: 32px;
+    padding-block-end: clamp(32px, 7vw, 80px);
+}
+
+.page h1 {
+    margin: 24px 0 16px;
+    font-size: clamp(24px, 5vw, 32px);
+}
+
+.panel {
+    display: grid;
+    gap: 16px;
+    padding: clamp(16px, 4vw, 24px);
+    border-radius: 16px;
+    background: var(--color-card);
+}
+
+.panel h2,
+.panel p {
+    margin: 0;
+}
+
+.panel p {
+    color: var(--color-text-secondary);
+    font-size: 14px;
+}
+
+.detailsHeader {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+    margin-bottom: 10px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid color-mix(in srgb, var(--color-text) 12%, transparent);
+}
+
+.projectHeading {
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.statusBadge {
+    padding: 3px 10px;
+    border: 1px solid color-mix(in srgb, var(--color-primary) 35%, transparent);
+    border-radius: 999px;
+    color: var(--color-primary);
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.workspaceHomeLink {
+    justify-self: start;
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.workspaceHomeLink:hover {
+    background: #363637;
+    color: var(--color-white);
+}
+
+@media (max-width: 520px) {
+    .page {
+        padding-block-start: 20px;
+    }
+}

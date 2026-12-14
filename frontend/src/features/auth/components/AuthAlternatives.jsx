@@ -22,7 +22,7 @@ export default function AuthAlternatives({ mode = "register", disabled = false, 
                 setPending(true);
                 try {
                     await auth.signInGoogle(getRemember?.() || false);
-                    router.replace('/workspaces');
+                    router.replace('/workspace-home');
                 } catch (error) { onError?.(error); }
                 finally { lock.current = false; setPending(false); }
             }}>

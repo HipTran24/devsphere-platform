@@ -38,7 +38,7 @@ export default function AuthShell({ mode = "register", children }) {
 
     useEffect(() => () => clearTimeout(navigationTimer.current), []);
     useEffect(() => {
-        if (!children && auth.ready && auth.session) router.replace('/workspaces');
+        if (!children && auth.ready && auth.session) router.replace('/workspace-home');
     }, [auth.ready, auth.session, children, router]);
 
     // Cho panel trượt xong trước khi chuyển sang đường dẫn Next.js tương ứng.

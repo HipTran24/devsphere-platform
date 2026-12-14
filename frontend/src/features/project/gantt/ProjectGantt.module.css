@@ -1,0 +1,2617 @@
+.page,
+.dialog {
+    --gantt-border: #30302e;
+    --gantt-surface: #20201e;
+}
+
+.page {
+    --focus-ring-color: var(--color-text-secondary);
+    --gantt-line: color-mix(in srgb, var(--gantt-border) 45%, var(--color-card));
+    --gantt-selection: color-mix(in srgb, var(--color-primary) 8%, var(--color-card));
+    --gantt-comparison-line: var(--color-text-secondary);
+    width: min(100% - 32px, var(--project-work-max-width, 1040px));
+    height: calc(100dvh - var(--topbar-height));
+    margin-inline: auto;
+    padding-block: clamp(16px, 4vh, 32px);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.page [data-pointer-focus] {
+    outline: none;
+}
+
+.schedule {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+    gap: 20px;
+}
+
+.chartFrame,
+.dialog {
+    border: 1px solid var(--gantt-border);
+    border-radius: 14px;
+    background: var(--color-card);
+    color: var(--color-text);
+}
+
+.chartFrame {
+    --table-ground: color-mix(in srgb, var(--color-black) 30%, var(--color-card));
+    --table-grid-line: color-mix(in srgb, var(--color-white) 7%, transparent);
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+    border-radius: 16px;
+    background: var(--table-ground);
+    box-shadow: 0 20px 50px color-mix(in srgb, var(--color-black) 70%, transparent);
+}
+
+.historyTrigger {
+    white-space: nowrap;
+}
+
+.comparisonLegend {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding-inline-start: 10px;
+    border-inline-start: 1px solid var(--gantt-border);
+    color: var(--color-text-secondary);
+    font-size: 11px;
+    white-space: nowrap;
+}
+
+.comparisonLegend > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.currentLegend::before,
+.baselineLegend::before {
+    content: "";
+    width: 12px;
+    height: 6px;
+}
+
+.currentLegend::before {
+    border-radius: 2px;
+    background: var(--color-white);
+}
+
+.baselineLegend::before {
+    border-inline: 1px solid var(--gantt-comparison-line);
+    background: linear-gradient(var(--gantt-comparison-line), var(--gantt-comparison-line)) center / 100% 1px no-repeat;
+}
+
+.filters {
+    --requirement-border: var(--gantt-border);
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    justify-content: flex-end;
+    margin-inline-start: auto;
+}
+
+.toolbar {
+    flex: none;
+    font-size: 13px;
+}
+
+.toolbarLayout {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.calendarControls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.calendarNavigation {
+    display: inline-flex;
+    align-items: center;
+    min-height: 38px;
+    padding-inline: 2px;
+    border: 1px solid var(--gantt-border);
+    border-radius: 8px;
+    background: var(--color-card);
+}
+
+.roleBadge {
+    display: inline-flex;
+    align-items: center;
+    min-height: 28px;
+    padding: 3px 10px;
+    border: 1px solid color-mix(in srgb, var(--color-primary) 35%, transparent);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--color-primary) 8%, transparent);
+    color: var(--color-primary);
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.scale {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    padding: 2px;
+    min-height: 38px;
+    border: 1px solid var(--gantt-border);
+    border-radius: 8px;
+    background: var(--color-black);
+    overflow: hidden;
+}
+
+.scalePill {
+    /* Spring displacement sampled with stiffness 260, damping 16 and mass 1. */
+    --scale-spring: linear(
+        0, .0705, .2405, .4549, .6706, .8587, 1.0035, 1.1001, 1.1516, 1.1661,
+        1.1539, 1.1253, 1.0897, 1.0539, 1.0228, .9989, .9831, .9747, .9724, .9745,
+        .9793, .9853, .9912, .9963, 1.0003, 1.0029, 1.0042, 1.0046, 1
+    );
+    position: absolute;
+    inset: 0 auto auto 0;
+    border: 1px solid var(--color-white);
+    border-radius: 5px;
+    background: var(--color-white);
+    box-shadow: 0 2px 8px color-mix(in srgb, var(--color-white) 14%, transparent);
+    visibility: hidden;
+    pointer-events: none;
+}
+
+.scalePill[data-positioned] {
+    visibility: visible;
+    transition-property: transform, width, height;
+    transition-duration: 700ms;
+    transition-timing-function: var(--scale-spring);
+}
+
+.calendarNavigation button,
+.scale button,
+.todayButton {
+    min-height: 32px;
+    padding: 4px 9px;
+    border-radius: 5px;
+    color: var(--color-text-secondary);
+    transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
+}
+
+.scale button {
+    position: relative;
+    width: 68px;
+    padding-inline: 0;
+    gap: 5px;
+    font-size: 13px;
+    line-height: 20px;
+    transition: color 150ms ease, transform 150ms ease;
+}
+
+.scale button[data-unit="week"] {
+    width: 76px;
+}
+
+.scale button:active {
+    transform: scale(.95);
+}
+
+.scale button:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -2px;
+}
+
+.scaleIcon {
+    display: inline-flex;
+    flex: none;
+}
+
+.scaleIcon svg {
+    scale: .92;
+}
+
+.scale button:not([aria-pressed="true"]):hover {
+    color: var(--color-white);
+}
+
+.calendarNavigation button:hover,
+.todayButton[data-current="true"]:hover {
+    background: color-mix(in srgb, var(--color-text) 6%, var(--color-card));
+    color: var(--color-text);
+}
+
+.scale button[aria-pressed="true"] {
+    color: var(--color-black);
+}
+
+.scale button[aria-pressed="true"] .scaleIcon svg {
+    animation: scaleIconSelect 450ms cubic-bezier(.22, 1, .36, 1) both;
+}
+
+@keyframes scaleIconSelect {
+    from {
+        scale: .72;
+        rotate: var(--scale-icon-rotation);
+    }
+    50% {
+        scale: 1.25;
+    }
+    to {
+        scale: 1;
+        rotate: 0deg;
+    }
+}
+
+.calendarRange {
+    display: grid;
+    place-items: center;
+    gap: 3px;
+    min-width: 204px;
+    padding-inline: 8px;
+    color: var(--color-text);
+    font-size: 13px;
+    font-weight: 550;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.calendarRangeViewport {
+    position: relative;
+    width: 100%;
+    overflow: hidden;
+}
+
+.calendarRangeText {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+}
+
+.calendarRangeText svg {
+    flex: none;
+    color: var(--color-text-secondary);
+}
+
+.calendarRail {
+    position: relative;
+    width: 80px;
+    height: 2px;
+    overflow: hidden;
+    border-radius: 2px;
+    background: color-mix(in srgb, var(--color-white) 16%, transparent);
+}
+
+.calendarRailThumb {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 25%;
+    border-radius: inherit;
+    background: var(--color-white);
+    transition: transform 280ms cubic-bezier(.22, 1, .36, 1);
+}
+
+.calendarRangeText[data-entering="true"],
+.calendarRangeOutgoing {
+    animation: calendarRangeEnter 280ms cubic-bezier(.22, 1, .36, 1) both;
+}
+
+.calendarRangeText[data-entering="true"] > svg {
+    animation: calendarIconEnter 280ms cubic-bezier(.22, 1, .36, 1) both;
+}
+
+.calendarRangeOutgoing {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    pointer-events: none;
+    animation-name: calendarRangeExit;
+}
+
+@keyframes calendarRangeEnter {
+    from { transform: translateX(var(--calendar-slide)); opacity: 0; }
+    to { transform: translateX(0); opacity: 1; }
+}
+
+@keyframes calendarRangeExit {
+    from { transform: translateX(0); opacity: 1; }
+    to { transform: translateX(calc(-1 * var(--calendar-slide))); opacity: 0; }
+}
+
+@keyframes calendarIconEnter {
+    from { rotate: var(--calendar-turn); scale: .72; }
+    52% { rotate: calc(-.35 * var(--calendar-turn)); scale: 1.2; color: var(--color-white); }
+    to { rotate: 0deg; scale: 1; }
+}
+
+.calendarNavigation > button {
+    width: 32px;
+    min-height: 36px;
+    padding-inline: 0;
+    transition-property: background-color, color, transform;
+}
+
+.calendarNavigation > button:active {
+    transform: scale(.9);
+}
+
+.todayButton {
+    min-height: 38px;
+    gap: 6px;
+    padding-inline: 10px;
+    border-color: var(--gantt-border);
+    border-radius: 8px;
+    background: var(--color-card);
+    color: var(--color-text);
+    font-size: 13px;
+    transition-property: background-color, border-color, color, box-shadow, transform;
+}
+
+.todayButton[data-current="false"] {
+    border-color: var(--color-white);
+    background: var(--color-white);
+    color: var(--color-black);
+    box-shadow: 0 2px 8px color-mix(in srgb, var(--color-white) 14%, transparent);
+}
+
+.todayOffset {
+    padding: 0 4px;
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--color-black) 14%, transparent);
+    font-size: 10px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    line-height: 16px;
+}
+
+.todayButton:active {
+    transform: scale(.94);
+}
+
+.filterMenu[popover] {
+    position: fixed;
+    position-area: block-end span-inline-start;
+    position-try-fallbacks: flip-inline, flip-block, flip-block flip-inline;
+    inset: auto;
+    width: min(420px, calc(100vw - 32px));
+    margin: 8px 0;
+}
+
+.filterMenu:not(:popover-open) {
+    display: none;
+}
+
+.filterMenu input[type="radio"] {
+    accent-color: var(--color-white);
+}
+
+.filterMenu .filterFields {
+    --filter-field-height: 34px;
+    --filter-field-gap: 4px;
+    --filter-field-inset: 10px;
+    position: relative;
+    isolation: isolate;
+    gap: var(--filter-field-gap);
+    padding: var(--filter-field-inset);
+}
+
+.filterFields::before {
+    position: absolute;
+    z-index: -1;
+    inset: var(--filter-field-inset) var(--filter-field-inset) auto;
+    height: var(--filter-field-height);
+    border-radius: 6px;
+    background: var(--color-white);
+    transform: translateY(calc((var(--filter-field-height) + var(--filter-field-gap)) * var(--filter-field-index, 0)));
+    transition: transform 240ms cubic-bezier(.22, 1, .36, 1);
+    pointer-events: none;
+    content: "";
+}
+
+
+.filterFields > .filterField {
+    justify-content: flex-start;
+    gap: 5px;
+    height: var(--filter-field-height);
+    padding: 0 6px;
+}
+
+.filterField svg {
+    flex: none;
+}
+
+.filterFieldArrow {
+    margin-inline-start: auto;
+}
+
+.filterFields > .filterField[aria-pressed="true"] {
+    background: transparent;
+    box-shadow: none;
+    color: var(--color-black);
+    font-weight: 600;
+}
+
+@media (max-width: 420px) {
+    .filterFieldArrow {
+        display: none;
+    }
+}
+
+@media (max-width: 360px) {
+    .filterField svg {
+        display: none;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .filterFields::before {
+        transition: none;
+    }
+
+    .calendarRangeText[data-entering="true"],
+    .calendarRangeText[data-entering="true"] > svg,
+    .calendarRangeOutgoing {
+        animation: none;
+    }
+
+    .calendarNavigation button,
+    .calendarRailThumb,
+    .scale button,
+    .scalePill[data-positioned],
+    .todayButton {
+        transition: none;
+    }
+
+    .calendarNavigation > button:active,
+    .todayButton:active,
+    .scale button:active {
+        transform: none;
+    }
+
+    .scale button[aria-pressed="true"] .scaleIcon svg {
+        animation: none;
+        scale: 1;
+    }
+}
+
+.scrollArea {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    border-radius: inherit;
+    scrollbar-width: thin;
+    scrollbar-color: #3a3a37 transparent;
+}
+
+.scrollArea:focus-visible {
+    outline-offset: -2px;
+}
+
+.grid {
+    --task-column: clamp(278px, 26.2vw, 335px);
+    --header-height: 44px;
+    display: grid;
+    grid-template-columns: var(--task-column) minmax(0, 1fr);
+    width: 100%;
+    min-width: calc(var(--task-column) + var(--timeline-width));
+    font-size: 13px;
+}
+
+.tasks {
+    position: sticky;
+    left: 0;
+    z-index: 3;
+    min-width: 0;
+    background: color-mix(in srgb, var(--color-black) 16%, var(--color-card));
+    border-right: 1px solid var(--gantt-line);
+}
+
+.taskHeading,
+.ticks {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    height: var(--header-height);
+    background: var(--gantt-surface);
+    border-bottom: 1px solid var(--gantt-line);
+    color: var(--color-text-secondary);
+    font-size: 12px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.taskHeading {
+    padding-inline: 16px;
+    letter-spacing: .02em;
+    justify-content: space-between;
+}
+
+.taskHeading,
+.group {
+    width: 100%;
+    border: 0;
+    border-bottom: 1px solid var(--gantt-line);
+    display: flex;
+    align-items: center;
+}
+
+.taskRow,
+.trackRow {
+    height: var(--row-height);
+    border-bottom: 1px solid var(--gantt-line);
+}
+
+.group,
+.trackRow[data-group="true"] {
+    height: var(--group-height);
+    border-bottom: 1px solid var(--gantt-line);
+    background: color-mix(in srgb, var(--color-black) 10%, var(--color-card));
+}
+
+.group {
+    gap: 10px;
+    padding-inline: 16px;
+    color: var(--color-text);
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    overflow-wrap: anywhere;
+    font-family: inherit;
+    text-align: start;
+    cursor: pointer;
+    transition: background-color 150ms ease;
+}
+
+.group:hover,
+.group:focus-visible {
+    background: color-mix(in srgb, var(--color-white) 5%, var(--color-card));
+}
+
+.group > svg {
+    flex: none;
+    margin-inline-start: auto;
+    color: var(--color-text-secondary);
+    transition: transform 200ms ease;
+}
+
+.group[aria-expanded="false"] > svg {
+    transform: rotate(-90deg);
+}
+
+.groupCount {
+    padding: 1px 6px;
+    border-radius: 4px;
+    border: 1px solid var(--gantt-border);
+    background: var(--gantt-surface);
+    color: var(--color-text);
+    font-size: 11px;
+    font-weight: 600;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-variant-numeric: tabular-nums;
+}
+
+.group::before {
+    content: "";
+    width: 8px;
+    height: 8px;
+    flex: none;
+    border-radius: 50%;
+    background: var(--color-text-secondary);
+    opacity: 0.65;
+    transition: scale 200ms ease;
+}
+
+.group[aria-expanded="false"]::before {
+    scale: .8;
+}
+
+.group:is(:hover, :focus-visible)::before {
+    background: var(--color-white);
+}
+
+.taskRow {
+    --task-key-color: var(--color-text-secondary);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding-inline: 12px;
+}
+
+.taskRow[data-type="Bug"] {
+    --task-key-color: var(--color-text);
+}
+
+.taskRow[data-nested="true"] {
+    padding-inline-start: 34px;
+}
+
+.subtaskToggle {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--color-text-secondary);
+    cursor: pointer;
+}
+
+.subtaskToggle[aria-expanded="false"] svg {
+    rotate: -90deg;
+}
+
+.subtaskToggle:hover,
+.subtaskToggle:focus-visible {
+    background: var(--gantt-surface);
+    color: var(--color-text);
+}
+
+.taskRow,
+.trackRow {
+    overflow: clip;
+    transition: height 250ms ease, opacity 200ms ease, background-color 150ms ease, visibility 0s;
+}
+
+.trackRow:not([data-collapsed="true"]) {
+    overflow-clip-margin: 5px;
+}
+
+.taskRow[data-collapsed="true"],
+.trackRow[data-collapsed="true"] {
+    height: 0;
+    min-height: 0;
+    border-bottom-width: 0;
+    opacity: 0;
+    visibility: hidden;
+    transition-delay: 0s, 0s, 0s, 250ms;
+    pointer-events: none;
+}
+
+.trackRow {
+    position: relative;
+    cursor: pointer;
+}
+
+.taskRow[data-highlighted="true"],
+.taskRow:focus-within,
+.trackRow[data-highlighted="true"] {
+    background-color: color-mix(in srgb, var(--color-white) 4%, transparent);
+}
+
+.taskRow[data-selected="true"],
+.trackRow[data-selected="true"] {
+    background-color: color-mix(in srgb, var(--color-white) 8%, var(--color-card));
+}
+
+.workIcon {
+    display: grid;
+    place-items: center;
+    flex: none;
+    align-self: flex-start;
+    width: 24px;
+    height: 24px;
+    margin-top: 10px;
+    padding: 0;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    cursor: pointer;
+    transition: background-color 150ms ease;
+}
+
+.workIcon[data-type="Task"][data-clicked="false"] {
+    transition: background-color 150ms ease, scale 380ms cubic-bezier(.22, 1, .36, 1);
+}
+
+.workIcon:hover,
+.workIcon:focus-visible {
+    background: color-mix(in srgb, var(--color-white) 10%, var(--color-card));
+}
+
+.taskRow[data-highlighted="true"] .workIcon[data-type="Task"][data-clicked="false"] {
+    scale: 1.08;
+}
+
+.scheduleButton {
+    --gantt-sweep: color-mix(in srgb, var(--color-text-secondary) 45%, transparent);
+    position: relative;
+    min-height: 32px;
+    flex: none;
+    gap: 6px;
+    padding: 6px 14px;
+    border: 1px solid color-mix(in srgb, var(--color-white) 16%, var(--color-card));
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--color-white) 5%, var(--color-card));
+    color: var(--color-text);
+    font-size: 12px;
+    line-height: 18px;
+    font-weight: 500;
+    user-select: none;
+    overflow: hidden;
+    transition: transform 150ms ease, background-color 150ms ease, color 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.scheduleButton:hover:not(:disabled),
+.scheduleButton:focus-visible {
+    border-color: var(--color-white);
+    background: var(--color-white);
+    color: var(--color-black);
+    font-weight: 600;
+    box-shadow: 0 2px 14px color-mix(in srgb, var(--color-white) 25%, transparent);
+}
+
+.scheduleButton:active:not(:disabled, [data-pressing="true"]) {
+    transform: scale(.91);
+}
+
+.taskMenuTrigger {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 24px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--color-text-secondary);
+    cursor: pointer;
+}
+
+.taskMenuTrigger:is(:hover, :focus-visible) {
+    background: var(--gantt-surface);
+    color: var(--color-text);
+}
+
+.taskMenu {
+    --requirement-border: var(--gantt-border);
+    font: 12px/1.35 var(--font-family-base);
+}
+
+.taskMenu p {
+    margin: 4px 8px 6px;
+    color: var(--color-error);
+}
+
+.mobileFrozen { color: var(--color-text-secondary); }
+
+.scheduleStage {
+    display: inline-grid;
+    grid-template-areas: "face";
+    perspective: 360px;
+    pointer-events: none;
+}
+
+.scheduleFace {
+    grid-area: face;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+    transform-style: preserve-3d;
+    backface-visibility: hidden;
+}
+
+.scheduleFace svg {
+    flex: none;
+}
+
+.scheduleFace[data-schedule-motion="outgoing"] {
+    opacity: 0;
+}
+
+.scheduleSweep {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 66.6667%;
+    background: linear-gradient(90deg, transparent, var(--gantt-sweep), transparent);
+    transform: skewX(12deg);
+    opacity: 0;
+    pointer-events: none;
+}
+
+.taskButton {
+    display: grid;
+    flex: 1;
+    gap: 2px;
+    padding-block: 4px;
+    padding-inline: 0 6px;
+    min-width: 0;
+    text-align: left;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    transition: background 120ms ease;
+}
+
+.taskButton > .taskIdentity {
+    display: flex;
+    align-items: baseline;
+    gap: 7px;
+}
+
+.taskButton > span,
+.taskIdentity strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.taskButton strong {
+    font-size: 12px;
+    font-weight: 500;
+}
+
+.taskRow:is([data-type="Bug"], [data-status="In progress"]) .taskButton strong {
+    font-weight: 600;
+}
+
+.taskButton small,
+.taskMeta,
+.mobileDates {
+    color: var(--color-text-secondary);
+    font-size: 12px;
+}
+
+.taskButton small {
+    flex: none;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-variant-numeric: tabular-nums;
+}
+
+.taskIdentity small {
+    color: var(--task-key-color);
+    font-size: 14px;
+}
+
+.taskRow[data-type="Bug"] .taskIdentity small {
+    font-weight: 600;
+    text-decoration: underline solid var(--color-text-secondary);
+    text-underline-offset: 2px;
+}
+
+.taskMeta {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.taskAssignee {
+    display: inline-flex;
+    flex: none;
+}
+
+.assigneeAvatar {
+    display: grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: var(--avatar-background, var(--gantt-surface));
+    color: var(--avatar-text, var(--color-text-secondary));
+    font-size: 9px;
+    font-weight: 600;
+    line-height: 1;
+}
+
+.assigneeNote[popover] {
+    position: fixed;
+    inset: auto;
+    margin: 0;
+    max-width: min(260px, calc(100vw - 16px));
+    padding: 7px 10px;
+    border: 1px solid var(--gantt-border);
+    border-radius: 8px;
+    background: var(--gantt-surface);
+    color: var(--color-text);
+    box-shadow: 0 6px 18px color-mix(in srgb, var(--color-black) 45%, transparent);
+    font-size: 12px;
+    font-weight: 600;
+    text-align: start;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    pointer-events: none;
+}
+
+.assigneeNote small {
+    display: block;
+    margin-top: 3px;
+    color: var(--color-text-secondary);
+    font: 500 11px / 1.2 var(--font-family-base);
+}
+
+.taskStatus {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 6px;
+    margin-inline-start: 6px;
+    color: var(--task-key-color);
+    font-size: 11px;
+    font-weight: 400;
+}
+
+.taskStatus::before {
+    content: "";
+    flex: none;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background-color: var(--color-text-secondary);
+}
+
+.taskRow[data-status="In progress"] .taskStatus::before {
+    background-color: #95c8f2;
+}
+
+.taskRow[data-status="In review"] .taskStatus::before {
+    background-color: #f5ce7e;
+}
+
+.taskRow[data-status="Done"] .taskStatus::before {
+    background-color: var(--color-primary);
+}
+
+.blockedBadge {
+    flex: none;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--color-error) 20%, transparent);
+    color: color-mix(in srgb, var(--color-error) 75%, var(--color-white));
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 14px;
+}
+
+.mobileDates {
+    display: none;
+}
+
+@property --devsphere-gantt-column {
+    syntax: "<percentage>";
+    inherits: true;
+    initial-value: 0%;
+}
+
+.timeline {
+    min-width: 0;
+    /* Move the beam, beacon and intersections together with the reference spring (320/26). */
+    transition: --devsphere-gantt-column 500ms linear(
+        0, .0802, .2550, .4541, .6370, .7850, .8933, .9653, 1.0079, 1.0290,
+        1.0358, 1.0342, 1.0284, 1.0213, 1.0145, 1.0088, 1.0046, 1.0017, 1, .9991, 1
+    );
+}
+
+.ticks {
+    display: grid;
+    grid-template-columns: repeat(var(--tick-count), minmax(0, 1fr));
+}
+
+.ticks button {
+    display: grid;
+    place-items: center;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    color: var(--color-text-secondary);
+    background: transparent;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
+}
+
+.ticks button:hover {
+    background: color-mix(in srgb, var(--color-white) 6%, var(--color-card));
+    color: var(--color-white);
+}
+
+.ticks button[aria-current="date"]:not([aria-pressed="true"]) {
+    color: var(--color-white);
+}
+
+.ticks button[aria-pressed="true"] {
+    position: relative;
+    z-index: 1;
+    background: color-mix(in srgb, var(--color-white) 3%, var(--gantt-surface));
+    color: var(--color-white);
+    font-weight: 700;
+    box-shadow: inset 0 1px color-mix(in srgb, var(--color-white) 14%, transparent);
+}
+
+.ticks button:focus-visible {
+    outline-offset: -2px;
+}
+
+.ticks button span {
+    position: relative;
+    z-index: 2;
+}
+
+.trackBody {
+    position: relative;
+    isolation: isolate;
+}
+
+.ticks::before,
+.trackBody::before {
+    content: "";
+    position: absolute;
+    z-index: 1;
+    inset: 0;
+    background-image: linear-gradient(to right, transparent calc(100% - 1px), var(--table-grid-line) 0);
+    background-size: calc(100% / var(--tick-count)) 100%;
+    pointer-events: none;
+}
+
+.ticks::before {
+    z-index: 2;
+}
+
+.columnShade {
+    position: absolute;
+    z-index: 1;
+    inset-block: 0;
+    left: var(--devsphere-gantt-column);
+    width: calc(100% / var(--tick-count));
+    background: color-mix(in srgb, var(--color-white) 2%, transparent);
+    translate: -50%;
+    pointer-events: none;
+}
+
+.gridCrosshairs {
+    position: absolute;
+    z-index: 1;
+    inset: auto 0 -1px;
+    display: grid;
+    grid-template-columns: repeat(var(--tick-count), minmax(0, 1fr));
+    color: color-mix(in srgb, var(--color-text-secondary) 50%, var(--table-ground));
+    font: 10px / 1 ui-monospace, SFMono-Regular, Menlo, monospace;
+    pointer-events: none;
+    user-select: none;
+}
+
+.gridCrosshairs > span {
+    justify-self: end;
+    translate: 50% 50%;
+    transition: color 150ms ease;
+}
+
+.gridCrosshairs > [data-active="true"],
+.trackRow[data-highlighted="true"] .gridCrosshairs > span {
+    color: var(--color-text);
+    font-weight: 700;
+}
+
+.columnMarker {
+    position: absolute;
+    inset-block: 0;
+    left: var(--devsphere-gantt-column);
+    z-index: 2;
+    width: 1.5px;
+    background: color-mix(in srgb, var(--color-white) 88%, transparent);
+    box-shadow: 0 0 10px color-mix(in srgb, var(--color-white) 85%, transparent);
+    translate: -50%;
+    pointer-events: none;
+}
+
+.columnBeacon {
+    position: absolute;
+    z-index: 3;
+    top: 100%;
+    left: var(--devsphere-gantt-column);
+    display: grid;
+    place-items: center;
+    translate: -50% -50%;
+    pointer-events: none;
+}
+
+.columnDot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--color-white);
+    box-shadow: 0 0 12px var(--color-white);
+}
+
+.columnRadarRing {
+    position: absolute;
+    width: 12px;
+    height: 12px;
+    border: 1px solid var(--color-white);
+    border-radius: 50%;
+    animation: ganttRadarPulse 1.5s ease-out infinite;
+}
+
+@keyframes ganttRadarPulse {
+    from { scale: 1; opacity: .7; }
+    to { scale: 2.3; opacity: 0; }
+}
+
+.columnIntersection {
+    position: absolute;
+    z-index: 3;
+    top: 50%;
+    left: var(--devsphere-gantt-column);
+    width: 10px;
+    height: 10px;
+    translate: -50% -50%;
+    border-radius: 50%;
+    background: var(--color-white);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-white) 20%, transparent),
+        0 0 10px color-mix(in srgb, var(--color-white) 90%, transparent);
+    pointer-events: none;
+    animation: ganttIntersectionEnter 200ms ease-out both;
+}
+
+@keyframes ganttIntersectionEnter {
+    from { scale: 0; opacity: 0; }
+    to { scale: 1; opacity: 1; }
+}
+
+.sprintBand {
+    position: absolute;
+    inset-block: 0;
+    border-inline: 1px solid color-mix(in srgb, var(--color-text) 25%, transparent);
+}
+
+.comparisonLine {
+    position: absolute;
+    top: calc(50% + 23px);
+    z-index: 1;
+    translate: 0 -50%;
+    background: linear-gradient(var(--gantt-comparison-line), var(--gantt-comparison-line)) center / 100% 1px no-repeat;
+}
+
+.comparisonLine[data-start-visible="true"]::before,
+.comparisonLine[data-end-visible="true"]::after {
+    content: "";
+    position: absolute;
+    inset-block: 2px;
+    width: 1px;
+    background: var(--gantt-comparison-line);
+}
+
+.comparisonLine::before { inset-inline-start: 0; }
+.comparisonLine::after { inset-inline-end: 0; }
+
+.bar {
+    position: absolute;
+    top: 50%;
+    translate: 0 -50%;
+    z-index: 1;
+    padding: 0 7px;
+    border: 1px solid color-mix(in srgb, var(--color-text) 17%, var(--color-card));
+    border-radius: 5px;
+    background: color-mix(in srgb, var(--color-text) 8%, var(--color-card));
+    color: var(--color-text);
+    font-size: 10.5px;
+    font-weight: 500;
+    line-height: 16px;
+    text-align: left;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    cursor: pointer;
+    transition: border-color 120ms ease, background 120ms ease;
+}
+
+.taskBar {
+    container-type: inline-size;
+    z-index: 2;
+    padding-inline: 3px;
+    border-color: color-mix(in srgb, white 90%, var(--color-white));
+    border-radius: 9px;
+    background: color-mix(in srgb, white 60%, var(--color-white));
+    color: var(--color-black);
+    font-family: var(--font-family-base);
+    box-shadow: 0 3px 14px color-mix(in srgb, var(--color-white) 16%, transparent);
+    pointer-events: auto;
+}
+
+.taskBar[data-critical="true"] {
+    outline: 1px solid var(--color-white);
+    outline-offset: 2px;
+}
+
+.taskBar[data-status="Done"]:not([data-planned-late="true"], [data-approved-late="true"]) {
+    background: color-mix(in srgb, var(--color-text) 4%, var(--color-card));
+    border-color: color-mix(in srgb, var(--color-text) 12%, var(--color-card));
+    color: var(--color-text-secondary);
+    box-shadow: none;
+}
+
+.taskBar[data-blocked="true"] {
+    border-width: 1.5px;
+    border-style: dashed;
+    border-color: color-mix(in srgb, var(--color-white) 72%, var(--color-text-secondary));
+    background: color-mix(in srgb, var(--color-card) 84%, var(--color-black));
+    color: var(--color-text);
+    box-shadow: 0 0 12px color-mix(in srgb, var(--color-white) 8%, transparent);
+}
+
+.taskBar:is(:hover, [data-selected="true"]) {
+    border-color: var(--color-text);
+    box-shadow: 0 0 12px color-mix(in srgb, var(--color-white) 26%, transparent);
+}
+
+.taskBar:not([data-blocked="true"], [data-late-full="true"], [data-status="Done"]:not([data-planned-late="true"], [data-approved-late="true"])):hover {
+    background: white;
+}
+
+.taskBar:focus-visible {
+    outline: 2px solid var(--color-white);
+    outline-offset: 2px;
+}
+
+.barContinuation {
+    position: absolute;
+    z-index: 3;
+    top: 50%;
+    translate: 0 -50%;
+    display: grid;
+    place-items: center;
+    width: 17px;
+    height: 22px;
+    padding: 0;
+    border: 1px solid #ffffff40;
+    border-radius: 4px;
+    background: var(--gantt-surface);
+    color: var(--color-white);
+    cursor: pointer;
+}
+.barContinuation[data-edge="start"] { left: 5px; }
+.barContinuation[data-edge="end"] { right: 5px; }
+.barContinuation:is(:hover, :focus-visible) { background: var(--color-white); color: var(--color-black); }
+.taskBar[data-clipped-start="true"] .barContent { padding-left: 16px; }
+.taskBar[data-clipped-end="true"] .barContent { padding-right: 16px; }
+
+.trackBody {
+    --gantt-late-border: color-mix(in srgb, var(--color-error) 62%, var(--color-card));
+    --gantt-late-text: color-mix(in srgb, var(--color-error) 35%, var(--color-white));
+    --gantt-late-fill: repeating-linear-gradient(135deg,
+        color-mix(in srgb, var(--color-error) 16%, var(--color-card)) 0 5px,
+        color-mix(in srgb, var(--color-error) 42%, var(--color-card)) 5px 7px);
+}
+
+.taskBar[data-late-overlap="true"]::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 0 var(--late-start);
+    background: var(--gantt-late-fill);
+    pointer-events: none;
+}
+
+.taskBar[data-approved-late="true"][data-late-overlap="true"]::before {
+    border-start-end-radius: inherit;
+    border-end-end-radius: inherit;
+    box-shadow: inset 0 0 0 1px var(--gantt-late-border);
+}
+
+.taskBar[data-late-full="true"] {
+    border-color: var(--gantt-late-border);
+    color: var(--gantt-late-text);
+}
+
+.taskBar[data-late-overlap="true"] .barDuration {
+    color: var(--gantt-late-text);
+}
+
+.taskBar:has(.approvalTailLabel) .barContent {
+    max-width: max(0px, calc(var(--approval-start) - 4px));
+}
+
+.taskBar[data-planned-late="false"]:has(.approvalTailLabel) .barDuration {
+    color: inherit;
+}
+
+.approvalTailLabel,
+.separateApprovalTail {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    overflow: hidden;
+    color: var(--gantt-late-text);
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+}
+
+.approvalTailLabel {
+    position: absolute;
+    z-index: 1;
+    inset: 0 calc(100% - var(--approval-end)) 0 var(--approval-start);
+    padding-inline: 3px;
+    pointer-events: none;
+}
+
+.approvalTailLabel > svg { flex: none; }
+
+.approvalTailLabel > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.separateApprovalTail {
+    border-color: var(--gantt-late-border);
+    border-radius: 9px;
+    background: var(--gantt-late-fill);
+    cursor: default;
+}
+
+.overdueCutoff {
+    position: absolute;
+    top: 50%;
+    z-index: 3;
+    width: 1.5px;
+    height: 40px;
+    translate: -50% -50%;
+    background: var(--gantt-late-text);
+    box-shadow: 0 0 8px color-mix(in srgb, var(--color-error) 45%, transparent);
+    pointer-events: none;
+}
+
+.overdueTooltip {
+    color: color-mix(in srgb, var(--color-error) 55%, var(--color-white));
+}
+
+.overdueDescription {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+.barContent {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.barIcon,
+.barLockIcon,
+.barDuration {
+    flex: none;
+}
+
+.barIcon {
+    opacity: .63;
+}
+
+.barLockIcon { opacity: .68; }
+
+.taskBar:is(:hover, [data-blocked="true"]) .barIcon {
+    opacity: 1;
+}
+
+.taskBar[data-blocked="true"] .barIcon {
+    color: var(--color-error);
+}
+
+.barLabel {
+    min-width: 0;
+    overflow: hidden;
+    font-size: 11px;
+    font-weight: 650;
+    letter-spacing: -.025em;
+    font-variant-numeric: tabular-nums;
+    text-overflow: ellipsis;
+}
+
+.barDuration {
+    margin-inline-start: auto;
+    font-size: 10px;
+    font-variant-numeric: tabular-nums;
+    opacity: .75;
+}
+
+.barHandles::before,
+.barHandles::after {
+    content: "";
+    position: absolute;
+    z-index: 2;
+    inset-block-start: 50%;
+    width: 2.5px;
+    height: 14px;
+    translate: 0 -50%;
+    border-radius: 999px;
+    background: currentColor;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.barHandles::before { inset-inline-start: 2px; }
+.barHandles::after { inset-inline-end: 2px; }
+
+@container (width >= 88px) {
+    .barContent { padding-inline: 2px; }
+
+    .taskBar:not(:active, [data-move-original="true"]):is(:hover, :focus-visible) .barHandles::before,
+    .taskBar:not(:active, [data-move-original="true"]):is(:hover, :focus-visible) .barHandles::after {
+        opacity: .55;
+        scale: 1;
+    }
+}
+
+@container (width < 85px) {
+    .barDuration { display: none; }
+}
+
+@container (width < 54px) {
+    .barIcon { display: none; }
+}
+
+.barTooltip {
+    --tooltip-half-width: 112px;
+    --tooltip-width: min(calc(var(--tooltip-half-width) * 2), var(--tooltip-available, 100%));
+    position: absolute;
+    z-index: 5;
+    inset-block-end: calc(50% + 23px);
+    left: clamp(calc(var(--tooltip-visible-start, 0px) + var(--tooltip-width) / 2), var(--bar-center),
+        calc(var(--tooltip-visible-end, 100%) - var(--tooltip-width) / 2));
+    translate: -50% 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 2px 8px;
+    width: max-content;
+    max-width: var(--tooltip-width);
+    padding: 4px 10px;
+    border: 1px solid color-mix(in srgb, var(--color-text-secondary) 45%, var(--color-card));
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--color-black) 68%, var(--color-card));
+    color: var(--color-text-secondary);
+    box-shadow: 0 8px 22px color-mix(in srgb, var(--color-black) 55%, transparent);
+    font: 600 11px/16px var(--font-family-base);
+    overflow-wrap: anywhere;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.barTooltip[data-planned-late="true"] { --tooltip-half-width: 150px; }
+
+.barTooltip strong { color: var(--color-text); }
+
+.comparisonTooltip {
+    --tooltip-half-width: 150px;
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    justify-content: start;
+    visibility: hidden;
+}
+
+.trackRow[data-due-hovered]:has(.dueTooltip) {
+    overflow: visible;
+    z-index: 4;
+}
+
+.trackRow:not([data-due-hovered]) .dueTooltip,
+.trackRow[data-due-hovered]:has(.dueTooltip) .barTooltip:not(.dueTooltip) {
+    visibility: hidden;
+}
+
+.trackRow[data-due-hovered] .dueTooltip {
+    opacity: 1;
+    transform: none;
+}
+
+.trackRow:not([data-collapsed="true"]):has(
+    .taskBar:not(:active, [data-move-original="true"]):is(:hover, :focus-visible),
+    .comparisonLine:is(:hover, :focus-visible)
+) {
+    overflow: visible;
+    z-index: 4;
+}
+
+.taskBar:not(:active, [data-move-original="true"]):is(:hover, :focus-visible) + .barTooltip {
+    opacity: 1;
+}
+
+.trackRow:not([data-due-hovered]) .comparisonLine:is(:hover, :focus-visible) + .comparisonTooltip {
+    visibility: visible;
+    opacity: 1;
+    transform: none;
+}
+
+.trackRow:has(.taskBar:hover) .comparisonLine:not(:hover) + .comparisonTooltip,
+.trackRow:has(.comparisonLine:hover) .taskBar + .barTooltip {
+    visibility: hidden;
+}
+
+.bar[data-movable="true"] {
+    cursor: grab;
+    user-select: none;
+}
+
+.bar[data-movable="true"]:active {
+    cursor: grabbing;
+}
+
+.bar[data-move-original="true"] {
+    opacity: .45;
+}
+
+.movePreview {
+    z-index: 4;
+    border-style: dashed;
+    border-color: var(--color-white);
+    background: color-mix(in srgb, var(--color-white) 20%, var(--color-card));
+    pointer-events: none;
+}
+
+.arrows {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+    overflow: hidden;
+    fill: none;
+    stroke: var(--color-text-secondary);
+    stroke-width: 1.35;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+}
+
+.arrows > g {
+    opacity: .65;
+}
+
+.arrows > g:is([data-highlighted="true"], [data-critical="true"]) {
+    stroke: var(--color-white);
+    stroke-width: 1.8;
+    opacity: 1;
+}
+
+.arrowHead {
+    stroke: context-stroke;
+}
+
+.dependencyPulse {
+    opacity: 0;
+    stroke: var(--color-white);
+    stroke-width: 2;
+    stroke-dasharray: 14 86;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .taskBar {
+        animation: ganttBarEnter 300ms cubic-bezier(.22, 1, .36, 1) 20ms backwards;
+        transform-origin: left center;
+        transition: translate 220ms cubic-bezier(.22, 1, .36, 1), background-color 150ms ease, box-shadow 150ms ease;
+    }
+
+    .taskBar:not(:active, [data-move-original="true"]):hover { translate: 0 calc(-50% - 2px); }
+
+    .barHandles::before,
+    .barHandles::after {
+        scale: 1 .4;
+        transition: scale 200ms cubic-bezier(.22, 1, .36, 1), opacity 150ms ease;
+    }
+
+    .taskBar::after {
+        content: "";
+        position: absolute;
+        inset: 0 auto 0 0;
+        width: 50%;
+        background: linear-gradient(90deg, transparent, color-mix(in srgb, white 55%, transparent), transparent);
+        opacity: 0;
+        pointer-events: none;
+    }
+
+    .taskBar:not(:active):hover::after {
+        animation: ganttBarSweep 580ms ease-out;
+    }
+
+    .taskBar[data-blocked="true"]:is(:hover, [data-chain-highlighted="true"]) .barIcon {
+        animation: ganttBlockedIcon 420ms ease-out;
+    }
+
+    .barTooltip {
+        transform: translateY(6px) scale(.94);
+        transition: opacity 140ms ease, transform 140ms ease;
+    }
+
+    .taskBar:is(:hover, :focus-visible) + .barTooltip {
+        transform: translateY(0);
+    }
+
+    .arrows path[marker-end] {
+        stroke-dasharray: 100;
+        animation: ganttArrowsEnter 550ms 250ms cubic-bezier(.22, 1, .36, 1) both;
+    }
+
+    .arrows > g[data-highlighted="true"] .dependencyPulse {
+        opacity: 1;
+        filter: drop-shadow(0 0 3px var(--color-white));
+        animation: ganttDependencyPulse 1.05s linear infinite;
+    }
+}
+
+@keyframes ganttBarEnter {
+    from { opacity: 0; transform: translateX(-14px) scaleX(.25); }
+    to { opacity: 1; }
+}
+
+@keyframes ganttBarSweep {
+    from { opacity: .65; transform: translateX(-110%) skewX(-14deg); }
+    to { opacity: 0; transform: translateX(210%) skewX(-14deg); }
+}
+
+@keyframes ganttBlockedIcon {
+    25% { transform: rotate(-14deg) scale(1.18); }
+    50% { transform: rotate(14deg); }
+    75% { transform: rotate(-5deg); }
+}
+
+@keyframes ganttArrowsEnter {
+    from { opacity: 0; stroke-dashoffset: 100; }
+    to { opacity: 1; stroke-dashoffset: 0; }
+}
+
+@keyframes ganttDependencyPulse {
+    from { stroke-dashoffset: 100; }
+    to { stroke-dashoffset: 0; }
+}
+
+.empty {
+    flex: 1;
+    display: grid;
+    place-items: center;
+    margin: 0;
+    padding: 34px 16px;
+    text-align: center;
+    color: var(--color-text-secondary);
+    font-size: 13px;
+}
+
+.historyPanel[popover] {
+    position: fixed;
+    position-area: block-end span-inline-start;
+    position-try-fallbacks: flip-inline, flip-block, flip-block flip-inline;
+    inset: auto;
+    width: min(320px, calc(100vw - 24px));
+    max-height: min(420px, calc(100dvh - 24px));
+    margin: 6px 0;
+    padding: 0;
+    overflow: auto;
+    border: 1px solid var(--gantt-border);
+    border-radius: 12px;
+    background: var(--color-card);
+    color: var(--color-text);
+    font-family: var(--font-family-base);
+    box-shadow: 0 12px 28px color-mix(in srgb, var(--color-black) 50%, transparent);
+}
+
+.historyHeader {
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--gantt-border);
+}
+
+.historyHeader h2 { margin: 0; font-size: 16px; }
+
+.historyBody {
+    display: grid;
+    align-content: start;
+    gap: 10px;
+    padding: 8px 10px 10px;
+    font-size: 13px;
+}
+
+.historyBody > p { margin: 0; }
+
+.historyProjectDates {
+    display: grid;
+    gap: 6px;
+    padding: 2px 2px 8px;
+    border-bottom: 1px solid var(--gantt-border);
+}
+
+.historyProjectDates dl {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 6px 8px;
+    margin: 0;
+}
+
+.historyProjectDates dt { color: var(--color-text-secondary); }
+.historyProjectDates dd { margin: 0; font-variant-numeric: tabular-nums; }
+.historyForecastNote { color: var(--color-text-secondary); font-size: 11px; white-space: nowrap; }
+.historyProjectDates p { margin: 0; color: var(--color-text-secondary); font-size: 12px; }
+
+.historyBody button,
+.historyBody small { font-size: inherit; }
+
+.historyVersions,
+.historyChanges ul {
+    display: grid;
+    gap: 4px;
+    padding: 0;
+    margin: 0;
+    list-style: none;
+}
+
+.historyVersions button {
+    display: grid;
+    justify-content: stretch;
+    justify-items: start;
+    gap: 2px;
+    width: 100%;
+    padding: 6px 8px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    text-align: start;
+}
+
+.historyVersions button[aria-pressed="true"] {
+    border-color: var(--gantt-border);
+    background: var(--gantt-surface);
+}
+
+.historyVersionTitle,
+.historyActions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.historyVersionTitle > span,
+.historyVersions small,
+.historyChanges dt,
+.historyChanges small { color: var(--color-text-secondary); }
+
+.historyActions button {
+    min-height: 34px;
+    padding: 5px 12px;
+    border: 1px solid var(--gantt-border);
+    border-radius: 8px;
+}
+
+.historyViewActions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.historyViewActions button {
+    min-height: 30px;
+    padding: 4px 8px;
+    border: 1px solid var(--gantt-border);
+    border-radius: 7px;
+    white-space: nowrap;
+}
+
+.historyViewActions button:is([aria-expanded="true"], [aria-pressed="true"]) {
+    background: color-mix(in srgb, var(--color-white) 9%, var(--color-card));
+}
+
+.historyViewActions button:hover {
+    background: color-mix(in srgb, var(--color-white) 16%, var(--color-card));
+}
+
+.historyCriticalPath p { margin: 6px 0 0; }
+.criticalExclusions { margin: 4px 0 0; padding-inline-start: 16px; color: var(--color-text-secondary); }
+
+.historyActions .historyPrimary:not(:disabled) {
+    border-color: var(--color-white);
+    background: var(--color-white);
+    color: var(--color-black);
+}
+
+.historyChanges,
+.historyConfirmation { border-top: 1px solid var(--gantt-border); padding: 8px 2px 0; }
+.historyChanges li + li { border-top: 1px solid var(--gantt-border); padding-top: 6px; }
+.historyConfirmation p { margin: 0 0 10px; }
+.historyChanges dl { display: grid; gap: 4px; margin: 6px 0; }
+.historyChanges dl > div { display: grid; grid-template-columns: 55px 1fr; gap: 8px; }
+.historyChanges dd { margin: 0; }
+.historyError { margin: 0; color: var(--color-white); }
+
+.milestoneDropdown[popover] {
+    --requirement-border: var(--gantt-border);
+    font: 13px/1.45 var(--font-family-base);
+}
+
+.milestoneHeading,
+.milestoneTrack {
+    height: var(--group-height);
+    border-bottom: 1px solid var(--gantt-line);
+    background: color-mix(in srgb, var(--color-black) 10%, var(--color-card));
+}
+
+.milestoneHeading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-inline: 12px;
+}
+
+.milestoneTrack { position: relative; }
+
+.milestoneButton,
+.milestoneMarker {
+    min-height: 26px;
+    padding: 3px 8px;
+    border: 1px solid var(--gantt-border);
+    border-radius: 6px;
+    line-height: 17px;
+    white-space: nowrap;
+}
+
+.milestoneToggle { color: var(--color-text-secondary); }
+
+.milestoneButton:is(:hover, :focus-visible),
+.milestoneMarker:is(:hover, :focus-visible),
+.milestoneListButton:is(:hover, :focus-visible) {
+    background: var(--gantt-surface);
+    color: var(--color-white);
+}
+
+.milestoneMarkerSlot {
+    position: absolute;
+    z-index: 3;
+    top: 50%;
+    translate: -50% -50%;
+}
+
+.milestoneMarker {
+    min-width: 24px;
+    min-height: 24px;
+    gap: 3px;
+    padding-inline: 4px;
+    border-color: transparent;
+    background: var(--color-card);
+}
+
+.milestonePopup[popover] {
+    position-area: block-end span-inline-end;
+    position-try-fallbacks: flip-inline, flip-block, flip-block flip-inline;
+    inset: auto;
+    width: min(290px, calc(100vw - 24px));
+    max-height: min(360px, calc(100dvh - 24px));
+    margin: 6px;
+    padding: 12px;
+    border: 1px solid var(--gantt-border);
+    border-radius: 10px;
+    background: var(--color-card);
+    color: var(--color-text);
+    font: 13px/1.45 var(--font-family-base);
+    box-shadow: 0 8px 20px rgb(0 0 0 / 40%);
+}
+
+.milestonePopup h2 { margin: 0; font-size: 15px; overflow-wrap: anywhere; }
+.milestonePopup h3 { margin: 10px 0 4px; font-size: 13px; }
+.milestonePopup p { margin: 7px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.milestoneDetailHeader {
+    display: flex;
+    justify-content: space-between;
+    align-items: start;
+    gap: 10px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--gantt-border);
+}
+
+.milestoneDetailIdentity {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.milestoneDetailIcon {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 26px;
+    height: 26px;
+    border: 1px solid var(--gantt-border);
+    border-radius: 7px;
+    background: var(--gantt-surface);
+    color: var(--color-white);
+}
+
+.milestoneDetailHeader h2 {
+    color: var(--color-white);
+    font-size: 16px;
+    line-height: 1.25;
+}
+
+.milestoneEdit {
+    flex: none;
+    gap: 5px;
+}
+
+.milestonePopup small,
+.milestoneDates dt {
+    color: var(--color-text-secondary);
+}
+
+.milestoneDates {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin: 10px 0;
+}
+
+.milestoneDates dt,
+.milestoneDescription { font-size: 12px; }
+
+.milestoneDates dd { margin: 2px 0 0; line-height: 20px; }
+.milestoneDue { color: var(--color-white); font-size: 15px; font-weight: 650; }
+.milestoneUnavailable,
+.milestoneDescription,
+.milestoneLinkedTasks p { color: var(--color-text-secondary); }
+
+.milestoneLinkedTasks {
+    margin-top: 10px;
+    padding-top: 8px;
+    border-top: 1px solid var(--gantt-border);
+}
+
+.milestoneLinkedTasks h3 { margin: 0 0 4px; }
+.milestoneLinkedTasks h3 small { font-weight: 400; }
+
+.milestoneTaskLinks {
+    margin: 4px 0;
+    padding: 0;
+    list-style: none;
+}
+
+.milestoneListButton {
+    width: 100%;
+    flex-wrap: wrap;
+    justify-content: start;
+    gap: 4px;
+    min-height: 28px;
+    padding: 4px 6px;
+    border-radius: 5px;
+    white-space: normal;
+    text-align: start;
+    overflow-wrap: anywhere;
+}
+
+.milestoneTaskLink {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 6px;
+    text-align: start;
+}
+
+.milestoneTaskLink span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.milestoneTaskLink svg { color: var(--color-text-secondary); }
+
+.dialog {
+    --schedule-surface: #121214;
+    --schedule-border: color-mix(in srgb, var(--color-white) 10%, var(--schedule-surface));
+    --schedule-muted: #a1a1aa;
+    max-height: calc(100dvh - 32px);
+    width: min(100% - 32px, 490px);
+    padding: clamp(20px, 5vw, 28px);
+    border-color: #3f3f46;
+    border-radius: 20px;
+    background: var(--schedule-surface);
+    color: #f4f4f5;
+    accent-color: #f4f4f5;
+    font-family: var(--font-family-base);
+    font-size: 14px;
+    box-shadow: 0 24px 65px rgb(0 0 0 / 88%);
+}
+
+.dialog::backdrop {
+    background: color-mix(in srgb, var(--color-black) 65%, transparent);
+}
+
+.scheduleCorners {
+    position: absolute;
+    inset: 12px;
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    align-content: space-between;
+    color: #52525b;
+    pointer-events: none;
+}
+
+.scheduleCorners > :nth-child(even) {
+    justify-self: end;
+}
+
+.dialogHeader {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    padding-bottom: 20px;
+    border-bottom: 1px solid var(--schedule-border);
+}
+
+.dialogHeader h2 {
+    margin: 6px 0 0;
+    font-size: 20px;
+    line-height: 1.3;
+    letter-spacing: -0.02em;
+    overflow-wrap: anywhere;
+}
+
+.moveDates > div {
+    display: grid;
+    grid-template-rows: auto 1fr;
+    gap: 8px;
+}
+
+.moveDates dt {
+    display: flex;
+    align-items: start;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    color: #d4d4d8;
+    font-size: 12px;
+    font-weight: 500;
+}
+
+.moveDates .moveDateValue {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    margin: 0;
+    padding: 8px 12px;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.35;
+}
+
+.moveDelta {
+    color: var(--schedule-muted);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+}
+
+.scheduleKey,
+.dueDate dd,
+.schedulePreviewLabels,
+.dateField input {
+    font-variant-numeric: tabular-nums;
+}
+
+.scheduleKey,
+.dueDate dt {
+    color: var(--schedule-muted);
+}
+
+.scheduleKey {
+    margin: 0;
+    font-size: 11px;
+}
+
+.scheduleKey span {
+    color: #8b8b96;
+}
+
+.fields label {
+    font-size: 12px;
+}
+
+.closeSchedule {
+    flex: none;
+    width: 32px;
+    min-height: 32px;
+    padding: 0;
+    border-radius: 10px;
+    color: var(--schedule-muted);
+}
+
+.closeSchedule:hover:not(:disabled) {
+    background: #27272a;
+    color: #fff;
+}
+
+.dialog button:focus-visible {
+    outline: 2px solid var(--schedule-muted);
+    outline-offset: 2px;
+}
+
+.fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+    margin: 0;
+    padding: 0;
+    min-width: 0;
+    border: 0;
+}
+
+.fields label {
+    display: grid;
+    gap: 8px;
+    font-weight: 500;
+    color: #d4d4d8;
+}
+
+.fields label:focus-within {
+    color: #fff;
+}
+
+.dueDate {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 12px;
+    margin: 0;
+    padding-block: 16px;
+}
+
+.dueDate dd {
+    margin: 0;
+    font-weight: 500;
+}
+
+.dateField {
+    position: relative;
+    display: block;
+    min-width: 0;
+    overflow: hidden;
+    border: 1px solid var(--schedule-border);
+    border-radius: 12px;
+    background: var(--schedule-surface);
+}
+
+.dateField:focus-within {
+    border-color: #52525b;
+    background: #16161a;
+}
+
+.dateField::after {
+    position: absolute;
+    inset: auto 0 0;
+    height: 2px;
+    background: #fff;
+    box-shadow: 0 0 10px rgb(255 255 255 / 65%);
+    opacity: 0;
+    transform: scaleX(.5);
+    pointer-events: none;
+    content: "";
+}
+
+.dateField:focus-within::after {
+    opacity: 1;
+    transform: scaleX(1);
+}
+
+.dateField:has(input[aria-invalid="true"]) {
+    border-color: var(--color-error);
+}
+
+.dateField input {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    min-height: 42px;
+    padding: 8px 12px;
+    border: 0;
+    border-radius: inherit;
+    background: transparent;
+    color: #f4f4f5;
+    color-scheme: dark;
+    font-size: 13px;
+}
+
+.dateField input:focus {
+    outline: none;
+}
+
+.dateIcon {
+    display: none;
+    position: absolute;
+    inset-inline-end: 13px;
+    top: 50%;
+    translate: 0 -50%;
+    color: var(--schedule-muted);
+    pointer-events: none;
+}
+
+.dateField:focus-within .dateIcon {
+    color: #fff;
+}
+
+@supports selector(input::-webkit-calendar-picker-indicator) {
+    .dateIcon {
+        display: block;
+    }
+
+    .dateField input::-webkit-calendar-picker-indicator {
+        opacity: 0;
+        cursor: pointer;
+    }
+
+    .dateField input::-webkit-datetime-edit-month-field:focus,
+    .dateField input::-webkit-datetime-edit-day-field:focus,
+    .dateField input::-webkit-datetime-edit-year-field:focus {
+        background: #52525b;
+        color: #fff;
+    }
+}
+
+.scheduleSave {
+    position: relative;
+    overflow: hidden;
+    min-height: 42px;
+    min-width: 162px;
+    padding: 9px 20px;
+    border-color: #fff;
+    background: #fff;
+    color: var(--color-black);
+    font-size: 14px;
+    font-weight: 600;
+    box-shadow: 0 4px 18px rgb(255 255 255 / 20%);
+}
+
+.scheduleSave:hover:not(:disabled) {
+    background: #e4e4e7;
+}
+
+.scheduleSave:disabled {
+    opacity: 1;
+    box-shadow: 0 4px 18px rgb(255 255 255 / 14%);
+}
+
+.schedulePreview {
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px solid var(--schedule-border);
+}
+
+.schedulePreviewLabels {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    gap: 6px;
+    color: var(--schedule-muted);
+    font-size: 10px;
+}
+
+.schedulePreviewLabels strong {
+    color: var(--color-text);
+}
+
+.schedulePreviewLabels > :last-child {
+    text-align: end;
+}
+
+.schedulePreviewTrack {
+    height: 6px;
+    margin-top: 9px;
+    overflow: hidden;
+    border: 1px solid var(--schedule-border);
+    border-radius: 999px;
+    background: #19191c;
+}
+
+.schedulePreviewTrack > span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--color-white);
+    transform: scaleX(0);
+    transform-origin: left;
+}
+
+.schedulePreviewTrack[data-has-range="true"] > span {
+    transform: scaleX(1);
+}
+
+.scheduleActions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-top: 24px;
+}
+
+.resetSchedule {
+    color: var(--schedule-muted);
+    font-size: 12px;
+}
+
+.resetSchedule:hover:not(:disabled) {
+    color: #fff;
+}
+
+.saveSweep {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 66%;
+    background: linear-gradient(90deg, transparent, rgb(161 161 170 / 50%), transparent);
+    opacity: 0;
+    pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .dialog[open] {
+        animation: scheduleEnter 280ms cubic-bezier(.22, 1, .36, 1) both;
+    }
+
+    .dialog[open][data-closing="true"] {
+        animation-name: scheduleExit;
+    }
+
+    .closeSchedule,
+    .closeSchedule svg,
+    .scheduleSave {
+        transition: transform 180ms cubic-bezier(.22, 1, .36, 1), background-color 160ms ease;
+    }
+
+    .dateField {
+        transition: background-color 150ms ease, border-color 150ms ease;
+    }
+
+    .dateField::after {
+        transition: opacity 160ms ease, transform 200ms cubic-bezier(.22, 1, .36, 1);
+    }
+
+    .schedulePreviewTrack > span {
+        transition: transform 280ms cubic-bezier(.22, 1, .36, 1);
+    }
+
+    .closeSchedule:hover:not(:disabled) svg {
+        transform: rotate(90deg);
+    }
+
+    .closeSchedule:active:not(:disabled) {
+        transform: scale(.88);
+    }
+
+    .scheduleSave:active:not(:disabled) {
+        transform: scale(.94);
+    }
+
+    .saveSweep {
+        animation: scheduleSweep 580ms ease-out both;
+    }
+
+    .savedCheck path {
+        stroke-dasharray: 24;
+        animation: scheduleCheckDraw 320ms ease-out both;
+    }
+}
+
+@keyframes scheduleExit {
+    to {
+        opacity: 0;
+        transform: translateY(10px) scale(.95);
+    }
+}
+
+@keyframes scheduleCheckDraw {
+    from { stroke-dashoffset: 24; }
+    to { stroke-dashoffset: 0; }
+}
+
+@keyframes scheduleEnter {
+    from {
+        opacity: 0;
+        transform: translateY(14px) scale(.96);
+    }
+    to {
+        opacity: 1;
+        transform: none;
+    }
+}
+
+@keyframes scheduleSweep {
+    from {
+        opacity: .85;
+        transform: translateX(-130%) skewX(-12deg);
+    }
+    to {
+        opacity: 0;
+        transform: translateX(150%) skewX(-12deg);
+    }
+}
+
+.warningBox,
+.milestoneImpact {
+    margin-top: 12px;
+    padding: 10px 12px;
+    border: 1px solid var(--gantt-border);
+    border-radius: 8px;
+    color: inherit;
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+.warningBox strong,
+.milestoneImpact strong {
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.warningBox ul {
+    margin: 4px 0 8px;
+    padding-inline-start: 16px;
+    overflow-wrap: anywhere;
+}
+
+.warningBox label,
+.milestoneImpact label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.warningBox input,
+.milestoneImpact input {
+    flex: none;
+    margin: 0;
+}
+
+.milestoneImpact p {
+    margin: 2px 0 8px;
+    color: var(--schedule-muted);
+    overflow-wrap: anywhere;
+}
+
+.milestoneImpact dl {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 5px 12px;
+    margin: 0;
+}
+
+.milestoneImpact dl > :first-child {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+}
+
+.milestoneImpact dt { color: var(--schedule-muted); }
+.milestoneImpact dd { margin: 0; font-variant-numeric: tabular-nums; }
+.milestoneImpact dl > :last-child dd { font-weight: 600; }
+
+.projectFinishImpact dl { margin-top: 4px; }
+.projectFinishImpact dl > :first-child { display: block; grid-column: auto; }
+
+.milestoneImpact ul {
+    display: grid;
+    gap: 3px;
+    margin: 7px 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.milestoneImpact li { display: flex; align-items: start; gap: 6px; overflow-wrap: anywhere; }
+.milestoneImpact li svg { flex: none; margin-top: 2px; color: var(--schedule-muted); }
+.milestoneImpact label { margin-top: 7px; }
+
+.dependencyImpact p { margin: 3px 0 7px; color: var(--schedule-muted); }
+
+.dependencyImpact ul {
+    display: grid;
+    gap: 5px;
+    max-height: 180px;
+    padding: 0;
+    overflow: auto;
+    list-style: none;
+}
+
+.dependencyImpact li {
+    display: grid;
+    gap: 1px;
+    padding: 6px 8px;
+    border-radius: 5px;
+    background: color-mix(in srgb, var(--color-white) 5%, transparent);
+}
+
+.dependencyImpact li small { color: var(--schedule-muted); font-size: 12px; }
+
+.error {
+    color: var(--color-error);
+}
+
+@media (max-width: 639px) {
+    .fields {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .group,
+    .group::before,
+    .group > svg,
+    .taskRow,
+    .trackRow,
+    .workIcon,
+    .ticks button,
+    .gridCrosshairs > span,
+    .timeline,
+    .scheduleButton {
+        transition: none;
+    }
+
+    .workIcon[data-type="Task"][data-clicked="false"] {
+        transition: none;
+    }
+
+    .taskRow[data-highlighted="true"] .workIcon[data-type="Task"][data-clicked="false"] {
+        scale: 1;
+    }
+
+    .columnIntersection,
+    .arrows {
+        animation: none;
+    }
+
+    .columnRadarRing {
+        display: none;
+    }
+
+    .scheduleButton:active:not([data-pressing="true"]) {
+        transform: none;
+    }
+}
+
+@media (max-width: 700px) {
+    .filters {
+        margin-inline-start: 0;
+    }
+
+    .grid {
+        grid-template-columns: minmax(0, 1fr);
+        min-width: 0;
+    }
+
+    .tasks {
+        position: static;
+        border-right: 0;
+    }
+
+    .taskRow {
+        height: auto;
+        min-height: 68px;
+    }
+
+    .scheduleButton {
+        min-height: 36px;
+    }
+
+    .calendarControls,
+    .comparisonLegend,
+    .scale,
+    .timeline {
+        display: none;
+    }
+
+    .mobileDates {
+        display: inline;
+    }
+}

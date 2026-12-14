@@ -1,3 +1,4 @@
+import RequireSession from "../../features/auth/components/RequireSession";
 import WorkspaceHomeNavbar from "../../features/workspace-home/components/WorkspaceHomeNavbar";
 import WorkspaceHomeFooter from "../../features/workspace-home/components/WorkspaceHomeFooter";
 import WorkspaceSprintMotion from "../../features/workspace-home/components/WorkspaceSprintMotion";
@@ -10,12 +11,14 @@ export const metadata = {
 
 export default function WorkspaceHomePage() {
     return (
-        <div className={styles.workspaceHome}>
-            <WorkspaceHomeNavbar />
-            <WorkspaceHomeMain>
-                <WorkspaceSprintMotion />
-            </WorkspaceHomeMain>
-            <WorkspaceHomeFooter />
-        </div>
+        <RequireSession>
+            <div className={styles.workspaceHome}>
+                <WorkspaceHomeNavbar />
+                <WorkspaceHomeMain>
+                    <WorkspaceSprintMotion />
+                </WorkspaceHomeMain>
+                <WorkspaceHomeFooter />
+            </div>
+        </RequireSession>
     );
 }

@@ -1,0 +1,715 @@
+main.page {
+    --members-border: #30302e;
+    --members-page-gap: clamp(8px, 1.6dvh, 12px);
+    display: block;
+    height: auto;
+}
+
+.pageTitle {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+.toolbarActions,
+.tabs,
+.identity {
+    display: flex;
+    align-items: center;
+}
+
+.toolbarActions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 12px;
+    margin-inline-start: auto;
+}
+
+.toolbar {
+    --members-control-height: 38px;
+}
+
+.toolbar .search input {
+    min-height: calc(var(--members-control-height) - 2px);
+}
+
+.toolbar .inviteButton,
+.toolbar .roleFilterTrigger {
+    min-height: var(--members-control-height);
+}
+
+.toolbar svg {
+    display: block;
+    flex: none;
+}
+
+.secondary {
+    border-color: var(--members-border, color-mix(in srgb, var(--color-text) 14%, transparent));
+}
+
+.secondary:hover {
+    background: color-mix(in srgb, var(--color-text) 8%, transparent);
+}
+
+.announcement {
+    margin: 0;
+    color: var(--color-primary);
+    font-size: 13px;
+    overflow-wrap: anywhere;
+}
+
+.announcement:not(:empty) {
+    margin-bottom: 12px;
+}
+
+.invitationNotice {
+    position: absolute;
+    z-index: 1;
+    inset-block-start: 50%;
+    inset-inline-end: 0;
+    translate: 0 -50%;
+    pointer-events: none;
+}
+
+.invitationNoticeBody {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 12px;
+    border: 1px solid var(--members-border, #333);
+    border-radius: 8px;
+    background: var(--color-card, #18181b);
+    box-shadow: 0 6px 20px rgb(0 0 0 / 28%);
+    color: #fff;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 17px;
+    white-space: nowrap;
+    animation: invitationNotice var(--invitation-notice-duration) ease both;
+}
+
+@container members-pagination (max-width: 420px) {
+    .invitationNoticeBody {
+        gap: 5px;
+        padding-inline: 7px;
+        font-size: 12px;
+    }
+}
+
+@container members-pagination (max-width: 340px) {
+    .invitationNotice {
+        inset-block-start: calc(100% + 4px);
+        translate: none;
+    }
+}
+
+@keyframes invitationNotice {
+    0% {
+        opacity: 0;
+        transform: translateY(-6px);
+    }
+
+    7%, 92% {
+        opacity: 1;
+        transform: translateY(0);
+    }
+
+    100% {
+        opacity: 0;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .invitationNoticeBody {
+        animation: none;
+    }
+}
+
+.tabs {
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 12px;
+}
+
+.tabs button {
+    min-height: 44px;
+    color: var(--color-text-secondary);
+}
+
+.tabs button::before {
+    flex: none;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--color-primary);
+    content: "";
+}
+
+.tabs button + button::before {
+    background: #f4ce82;
+}
+
+.tabs button[aria-pressed="true"]:not(:hover) {
+    background: var(--color-card);
+    color: var(--color-text);
+}
+
+.tabs span {
+    color: var(--color-text-secondary);
+    font-variant-numeric: tabular-nums;
+}
+
+.results {
+    --workspace-pagination-height: 30px;
+    --members-results-gap: 12px;
+    min-width: 0;
+}
+
+.tableFrame {
+    --members-header-height: 40px;
+    --members-regular-row-height: clamp(58px, 8svh, 76px);
+    --members-row-height: var(--members-regular-row-height);
+    --members-compact-row-height: 46px;
+    --members-row-background: var(--color-card);
+    border: 1px solid var(--members-border);
+    border-radius: 12px;
+    background: var(--members-row-background);
+    overflow: clip;
+}
+
+.tableFrame[data-view="members"] {
+    overflow-x: auto;
+}
+
+.tableFrame[data-view="members"] .table {
+    min-width: var(--workspace-table-min-width);
+    border-collapse: collapse;
+}
+
+.tableFrame[data-view="members"] thead tr {
+    height: var(--workspace-table-header-height);
+}
+
+.tableFrame[data-view="members"] thead th {
+    height: auto;
+    padding-block: 8px;
+    white-space: nowrap;
+}
+
+.tableFrame[data-view="members"] tbody tr:not(.emptyRow) {
+    height: var(--workspace-table-row-height);
+}
+
+.tableFrame[data-view="members"] tbody :is(th, td) {
+    padding-block: 4px;
+}
+
+.tableFrame[data-view="members"] thead th:first-child {
+    width: 57%;
+}
+
+.sampleAction {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 12px;
+}
+
+.paginationRow {
+    position: relative;
+    container: members-pagination / inline-size;
+    margin-top: var(--members-results-gap);
+}
+
+.table {
+    width: 100%;
+    table-layout: fixed;
+    border-spacing: 0;
+    font-size: 13px;
+}
+
+.table th,
+.table td {
+    padding: 8px clamp(10px, 1.4vw, 20px);
+    border-bottom: 1px solid var(--members-border);
+    text-align: left;
+    vertical-align: middle;
+    overflow-wrap: anywhere;
+}
+
+.table tbody tr:last-child > * {
+    border-bottom: 0;
+}
+
+.table thead th {
+    height: var(--members-header-height);
+    background: #242526;
+    color: color-mix(in srgb, var(--color-text-secondary) 80%, var(--color-white));
+    font-weight: 600;
+}
+
+.table thead th:first-child {
+    border-start-start-radius: 11px;
+}
+
+.table thead th:last-child {
+    border-start-end-radius: 11px;
+}
+
+@media (min-width: 641px) {
+    .table th,
+    .table td {
+        padding-block: 4px;
+    }
+
+    .identity > span:last-child {
+        min-width: 0;
+    }
+
+    .rowName,
+    .identity small {
+        display: block;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .tableFrame[data-view="invitations"] thead th:nth-child(2) {
+        width: clamp(112px, 14vw, 172px);
+    }
+
+    .tableFrame[data-view="invitations"] thead th:nth-child(3) {
+        width: clamp(100px, 12vw, 154px);
+    }
+
+    .tableFrame[data-view="invitations"] thead th:nth-child(4) {
+        width: clamp(72px, 10vw, 116px);
+    }
+}
+
+.table tbody tr {
+    height: var(--members-row-height);
+}
+
+.table tbody tr:hover:not(.emptyRow) {
+    background: color-mix(in srgb, var(--color-white) 2%, var(--members-row-background));
+}
+
+.table tbody td,
+.rowName {
+    color: var(--color-text-secondary);
+}
+
+.rowName {
+    font-weight: 500;
+}
+
+.memberRole {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--color-text-secondary);
+    font-weight: 500;
+    vertical-align: middle;
+}
+
+.memberRole svg {
+    flex-shrink: 0;
+}
+
+.memberRole[data-role="PM"] {
+    color: var(--color-primary);
+}
+
+.memberRole[data-role="Developer"] {
+    color: #83c9ff;
+}
+
+.memberRole[data-role="Client"] {
+    color: #fbbf24;
+}
+
+.mobileLabel {
+    display: none;
+}
+
+.identity {
+    gap: 10px;
+}
+
+.identity small {
+    display: block;
+    color: var(--color-text-secondary);
+    font-weight: 400;
+    font-size: 12px;
+}
+
+.inviteEmail,
+.inviteStatus {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.inviteEmail svg {
+    flex-shrink: 0;
+    color: var(--color-text-secondary);
+}
+
+.inviteEmail .rowName {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.inviteStatus {
+    color: var(--color-text-secondary);
+    white-space: nowrap;
+}
+
+.inviteStatus::before {
+    flex: 0 0 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+    content: "";
+}
+
+.inviteStatus[data-status="ACCEPTED"] {
+    color: var(--color-primary);
+}
+
+.inviteStatus[data-status="PENDING"] {
+    color: #f4ce82;
+}
+
+.tableFrame[data-view="invitations"] time {
+    white-space: nowrap;
+}
+
+.table .actionHeading,
+.table .rowAction {
+    width: 76px;
+    padding-inline: 12px;
+    text-align: center;
+    white-space: nowrap;
+}
+
+.table .rowAction {
+    position: relative;
+}
+
+.rowMenuTrigger {
+    display: inline-grid;
+    width: 36px;
+    min-height: 36px;
+    padding: 0;
+    place-items: center;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+}
+
+.rowMenuTrigger:hover,
+.rowMenuTrigger:has(+ :popover-open) {
+    background: #363637;
+    color: var(--color-white);
+}
+
+.rowAction .rowActionMenu {
+    position-area: block-end span-inline-start;
+}
+
+.tableFrame[data-view="invitations"] .rowActionMenu {
+    position-area: block-end center;
+    width: max-content;
+}
+
+.tableFrame[data-view="invitations"] .rowActionMenu > button {
+    justify-content: center;
+    padding-inline: 12px;
+    white-space: nowrap;
+}
+
+.table .empty {
+    padding: 24px 16px;
+    color: var(--color-text-secondary);
+    text-align: center;
+    font-size: 13px;
+}
+
+.table .emptyRow {
+    height: auto;
+    min-height: 0;
+}
+
+.dialogNote {
+    margin: 0;
+    color: var(--color-text-secondary);
+    font-size: 13px;
+    overflow-wrap: anywhere;
+}
+
+.dialogHeading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    min-width: 0;
+}
+
+.memberTag {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: fit-content;
+    max-width: 100%;
+    padding: 4px 10px 4px 5px;
+    border: 1px solid var(--members-border);
+    border-radius: 999px;
+    background: #242526;
+    font-size: 13px;
+    overflow-wrap: anywhere;
+}
+
+.roleEditor {
+    --editor-input-height: 42px;
+    display: grid;
+    gap: 6px;
+    font-size: 13px;
+}
+
+.roleEditor :is(.roleSelect, .editorEmail) {
+    width: 100%;
+    min-height: var(--editor-input-height);
+    padding: 0 calc(var(--sprint-input-inset) + 1px);
+    border: 1px solid var(--sprint-input-border);
+    border-radius: var(--sprint-input-radius);
+    background: var(--sprint-input-background);
+    color: var(--color-text);
+    font-size: 15px;
+    font-weight: 400;
+}
+
+.roleEditor .roleSelect {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    text-align: start;
+    cursor: pointer;
+}
+
+.emailField {
+    display: grid;
+    gap: 6px;
+}
+
+.roleEditor .editorEmail:focus {
+    border-color: var(--color-primary);
+    outline: none;
+}
+
+.roleSelect svg {
+    flex: none;
+}
+
+.roleSelect:focus-visible {
+    outline: 1px solid var(--color-text-secondary);
+    outline-offset: 2px;
+}
+
+.roleEditor .roleSelect[data-invalid="true"] {
+    border-color: var(--color-error);
+}
+
+.roleEditor .roleEditorMenu {
+    width: min(100%, 216px);
+    margin: 0;
+}
+
+.roleEditor .roleEditorMenu button {
+    min-height: auto;
+    padding-block: 4px;
+    font-size: inherit;
+}
+
+@media (min-height: 540px) {
+    main.page {
+        display: flex;
+        flex-direction: column;
+        height: calc(100dvh - var(--topbar-height, 56px));
+        margin-block: 0;
+        padding-block: clamp(10px, 2dvh, 16px);
+        gap: var(--members-page-gap);
+    }
+
+    .page > :is(.toolbar, .tabs, .announcement) {
+        flex: none;
+        margin-block: 0;
+    }
+
+    .announcement:empty {
+        display: none;
+    }
+
+    .results {
+        --members-results-gap: var(--members-page-gap);
+        --members-pagination-space: calc(var(--workspace-pagination-height) + var(--members-results-gap));
+        flex: 1 1 0;
+        min-block-size: 0;
+        container-type: size;
+    }
+
+    .tableFrame {
+        --members-row-height: clamp(
+            var(--members-compact-row-height),
+            calc((100cqh - var(--members-header-height) - var(--members-pagination-space) - 2px) / var(--members-per-page)),
+            var(--members-regular-row-height)
+        );
+    }
+}
+
+@media (max-width: 640px) {
+    .toolbar {
+        --members-control-height: 44px;
+    }
+
+    .toolbar .search {
+        width: 100%;
+    }
+
+    .tableFrame[data-view="members"] .identity > span:last-child {
+        min-width: 0;
+    }
+
+    .tableFrame[data-view="members"] :is(.rowName, .identity small) {
+        display: block;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .tableFrame[data-view="invitations"] {
+        --members-regular-row-height: 156px;
+        --members-compact-row-height: 80px;
+    }
+
+    .tableFrame[data-view="invitations"] .rowMenuTrigger {
+        width: 44px;
+        min-height: 44px;
+    }
+
+    .tableFrame[data-view="invitations"] :is(.table, thead, tbody, tr) {
+        display: block;
+    }
+
+    .tableFrame[data-view="invitations"] thead {
+        position: relative;
+    }
+
+    .tableFrame[data-view="invitations"] thead th:first-child {
+        display: flex;
+        align-items: center;
+        width: 100%;
+        padding-inline: 12px;
+        border-start-end-radius: 11px;
+    }
+
+    .tableFrame[data-view="invitations"] thead th:not(:first-child, .actionHeading) {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        border: 0;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
+
+    .tableFrame[data-view="invitations"] .actionHeading {
+        position: absolute;
+        inset-block-start: 0;
+        inset-inline-end: 0;
+        display: grid;
+        width: 60px;
+        padding: 0;
+        place-items: center;
+        border: 0;
+        background: transparent;
+    }
+
+    .tableFrame[data-view="invitations"] tbody tr {
+        position: relative;
+        height: auto;
+        min-height: var(--members-row-height);
+        padding-block: 4px;
+        border-bottom: 1px solid var(--members-border);
+    }
+
+    .tableFrame[data-view="invitations"] tbody tr:last-child {
+        border-bottom: 0;
+    }
+
+    .tableFrame[data-view="invitations"] tbody :is(th, td) {
+        display: block;
+        padding: 3px 12px;
+        border: 0;
+    }
+
+    .tableFrame[data-view="invitations"] td.labeledCell {
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+    }
+
+    .tableFrame[data-view="invitations"] .mobileLabel {
+        display: inline;
+        color: var(--color-text-secondary);
+    }
+
+    .tableFrame[data-view="invitations"] .rowAction:empty {
+        display: none;
+    }
+
+    .tableFrame[data-view="invitations"] .rowAction {
+        position: absolute;
+        inset-block-start: 3px;
+        inset-inline-end: 8px;
+        width: auto;
+        padding: 0;
+    }
+
+    .tableFrame[data-view="invitations"] tbody tr:has(.rowAction:not(:empty)) > th {
+        padding-inline-end: 56px;
+    }
+
+    .tableFrame[data-view="invitations"] tbody tr:not(.emptyRow) {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        align-content: center;
+        padding-block: 3px;
+    }
+
+    .tableFrame[data-view="invitations"] tbody :is(th, td:nth-child(4)) {
+        grid-column: 1 / -1;
+    }
+
+    .tableFrame[data-view="invitations"] tbody td:not(.rowAction),
+    .tableFrame[data-view="invitations"] tbody th {
+        padding-block: 1px;
+    }
+}
+
+@media (max-width: 375px) {
+    .tableFrame[data-view="invitations"] td.labeledCell {
+        flex-wrap: wrap;
+        column-gap: 6px;
+        row-gap: 2px;
+    }
+}

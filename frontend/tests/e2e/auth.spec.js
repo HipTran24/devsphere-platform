@@ -17,7 +17,7 @@ async function login(page, remember=false) {
     await page.locator('input[name="password"]:visible').fill(password);
     if (remember) await page.getByRole('checkbox', {name:'Remember me'}).check();
     await page.getByRole('button', {name:'Sign In',exact:true}).click();
-    await expect(page).toHaveURL(/\/workspaces$/);
+    await expect(page).toHaveURL(/\/workspace-home$/);
 }
 
 test('approved auth layout: submit-only error, red line, gray eye, no focus rectangle', async ({page}) => {
@@ -69,11 +69,12 @@ test('forgot password requires verified OTP before reset and consumes grant', as
 test('Remember me persists demo session in another tab; logout revokes access', async ({page,context}) => {
     await login(page,true);
     await page.reload();
-    await expect(page.getByRole('heading',{name:'My Workspaces',exact:true})).toBeVisible();
+    await expect(page.getByRole('table',{name:'My Workspaces',exact:true})).toBeVisible();
     const another = await context.newPage();
-    await another.goto('/workspaces');
-    await expect(another.getByRole('heading',{name:'My Workspaces',exact:true})).toBeVisible();
-    await page.getByRole('button',{name:'Log out',exact:true}).click();
+    await another.goto('/workspace-home');
+    await expect(another.getByRole('table',{name:'My Workspaces',exact:true})).toBeVisible();
+    await page.getByRole('button',{name:'Account',exact:true}).click();
+    await page.getByRole('button',{name:'Sign out',exact:true}).click();
     await expect(page).toHaveURL(/\/login$/);
     await expect(another).toHaveURL(/\/login$/);
 });
@@ -81,9 +82,9 @@ test('Remember me persists demo session in another tab; logout revokes access', 
 test('unchecked Remember me is tab-only; expired demo session cannot open workspace', async ({page,context}) => {
     await login(page);
     await page.reload();
-    await expect(page.getByRole('heading',{name:'My Workspaces',exact:true})).toBeVisible();
+    await expect(page.getByRole('table',{name:'My Workspaces',exact:true})).toBeVisible();
     const another = await context.newPage();
-    await another.goto('/workspaces');
+    await another.goto('/workspace-home');
     await expect(another).toHaveURL(/\/login$/);
     await page.evaluate(() => {
         const key='devsphere.demo.session';
@@ -98,7 +99,8 @@ test('unchecked Remember me is tab-only; expired demo session cannot open worksp
 test('Google button starts only a clearly labeled frontend demo', async ({page}) => {
     await page.goto('/login');
     await page.getByRole('button',{name:'Continue with Google',exact:true}).click();
-    await expect(page).toHaveURL(/\/workspaces$/);
+    await expect(page).toHaveURL(/\/workspace-home$/);
+    await page.getByRole('button',{name:'Account',exact:true}).click();
     await expect(page.getByText('Frontend demo · No real Google sign-in, account or server session.',{exact:true})).toBeVisible();
     await expect(page.getByText('Google Demo',{exact:true})).toBeVisible();
 });

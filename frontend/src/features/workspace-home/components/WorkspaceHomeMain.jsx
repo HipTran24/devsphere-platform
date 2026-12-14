@@ -1,19 +1,22 @@
 "use client";
 
 import { useState } from "react";
-import WorkspaceHomeContent, { sampleWorkspaces } from "./WorkspaceHomeContent";
+import WorkspaceHomeContent from "./WorkspaceHomeContent";
+import { useAuth } from "../../auth/components/AuthProvider";
+import { createDemoWorkspace, workspaceList } from "../demo-workspaces";
+import useWorkspaceUpdates from "../useWorkspaceUpdates";
 import WorkspaceHomeHero from "./WorkspaceHomeHero";
 import styles from "../styles/WorkspaceHomeContent.module.css";
 
 export default function WorkspaceHomeMain({ children }) {
-    const [workspaces, setWorkspaces] = useState(sampleWorkspaces);
+    const { session } = useAuth();
+    const userEmail = session.user.email;
+    useWorkspaceUpdates();
+    const workspaces = workspaceList(userEmail);
     const [announcement, setAnnouncement] = useState("");
 
-    function createWorkspace(workspace) {
-        setWorkspaces((current) => [
-            { ...workspace, role: "Owner", status: "SETUP_INCOMPLETE", createdBy: "You" },
-            ...current,
-        ]);
+    async function createWorkspace(workspace) {
+        await createDemoWorkspace(session.user, workspace);
         setAnnouncement(`${workspace.name} was added to My Workspaces for this preview.`);
     }
 
@@ -22,7 +25,7 @@ export default function WorkspaceHomeMain({ children }) {
             <WorkspaceHomeHero workspaces={workspaces} onCreate={createWorkspace} />
             <div className={styles.creationAnnouncement} role="status">{announcement}</div>
             {children}
-            <WorkspaceHomeContent workspaces={workspaces} />
+            <WorkspaceHomeContent key={userEmail} workspaces={workspaces} currentUser={session.user} />
         </main>
     );
 }

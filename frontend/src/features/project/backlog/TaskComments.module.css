@@ -1,0 +1,291 @@
+.comments,
+.threads,
+.replies,
+.comment {
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+}
+
+.threads,
+.replies {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.comment {
+    overflow-wrap: anywhere;
+    grid-template-columns: 28px minmax(0, 1fr);
+    align-items: start;
+    column-gap: 10px;
+    row-gap: 4px;
+}
+
+.threads {
+    row-gap: 14px;
+}
+
+.comment > :not(.avatar) {
+    grid-column: 2;
+}
+
+.comment > .avatar {
+    grid-row: 1 / span 2;
+}
+
+.commentHeader {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 28px;
+    gap: 6px;
+}
+
+.commentHeader .meta {
+    min-width: 0;
+    column-gap: 6px;
+}
+
+.commentHeader time::before {
+    margin-inline-end: 6px;
+    content: "·";
+}
+
+.commentMenuTrigger {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--color-text-secondary);
+    cursor: pointer;
+}
+
+.commentMenuTrigger:is(:hover, :focus-visible, :has(+ :popover-open)) {
+    background: var(--work-detail-surface);
+    color: var(--color-text);
+}
+
+.commentHeader .commentMenu {
+    position-area: block-end span-inline-start;
+    width: 112px;
+}
+
+.commentHeader .commentMenu[data-confirming="true"] {
+    width: 216px;
+}
+
+.commentMenu .deleteAction {
+    color: var(--color-error);
+}
+
+.deleteConfirmation {
+    display: grid;
+    gap: 8px;
+    padding: 8px;
+}
+
+.deleteButtons {
+    display: flex;
+    justify-content: flex-end;
+    gap: 4px;
+}
+
+.deleteButtons button {
+    width: auto;
+}
+
+.deletedComment {
+    color: var(--color-text-secondary);
+    font-style: italic;
+}
+
+.comment > .replies {
+    row-gap: 10px;
+    margin-block-start: 4px;
+    padding-inline-start: 12px;
+    border-inline-start: 1px solid var(--work-detail-border);
+}
+
+.comment .actions {
+    font-size: 12px;
+}
+
+.threads + .composer {
+    margin-block-start: 4px;
+    padding-block-start: 10px;
+    border-block-start: 1px solid var(--work-detail-border);
+}
+
+.avatar {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: var(--avatar-background);
+    color: var(--avatar-text);
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.composer {
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+}
+
+.composerInput {
+    position: relative;
+}
+
+.composer label {
+    display: grid;
+}
+
+.composer textarea {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+    max-height: 140px;
+    field-sizing: content;
+    padding: 10px 48px 10px 12px;
+    border: 1px solid var(--work-detail-border);
+    border-radius: 8px;
+    background: var(--work-detail-surface);
+    color: inherit;
+    font: inherit;
+    line-height: 22px;
+    resize: none;
+}
+
+@supports not (field-sizing: content) {
+    .composer textarea {
+        resize: vertical;
+    }
+}
+
+.composer textarea::placeholder {
+    color: var(--color-text-secondary);
+}
+
+.composer textarea:focus {
+    outline: none;
+    border-color: var(--work-detail-border);
+    background: color-mix(in srgb, var(--color-text) 10%, var(--work-detail-surface));
+}
+
+.sendButton {
+    position: absolute;
+    inset-inline-end: 4px;
+    inset-block-start: 4px;
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--color-white);
+    cursor: pointer;
+}
+
+.sendButton:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
+.sendButton:enabled:is(:hover, :focus-visible) {
+    background: rgb(255 255 255 / 12%);
+}
+
+.composerContext {
+    color: var(--color-text-secondary);
+    font-size: 12px;
+    overflow-wrap: anywhere;
+}
+
+.meta,
+.actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 12px;
+}
+
+.meta :is(time, span) {
+    color: var(--color-text-secondary);
+    font-size: 12px;
+}
+
+.body {
+    white-space: pre-wrap;
+}
+
+.mention {
+    color: var(--color-primary);
+}
+
+.mentionSuggestions {
+    padding: 4px;
+    border: 1px solid var(--work-detail-border);
+    border-radius: 6px;
+    background: #141417;
+}
+
+.mentionSuggestions ul {
+    max-block-size: 180px;
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+}
+
+.mentionSuggestions button {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 8px;
+    width: 100%;
+    padding: 6px 8px;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+}
+
+.mentionSuggestions button:is(:hover, [aria-selected="true"]) {
+    background: var(--work-detail-surface);
+}
+
+.mentionSuggestions button span {
+    color: var(--color-text-secondary);
+    font-size: 12px;
+}
+
+.actions button {
+    min-height: 24px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--color-text-secondary);
+    font: inherit;
+    cursor: pointer;
+}
+
+.actions button:hover,
+.actions button:is([aria-expanded="true"], [aria-pressed="true"]) {
+    color: var(--color-text);
+    text-decoration: underline;
+}

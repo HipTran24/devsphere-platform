@@ -1,5 +1,6 @@
 import { Layers, X } from "lucide-react";
 import { useId, useRef, useState } from "react";
+import { workspaceSlugInUse } from "../demo-workspaces";
 import styles from "../styles/CreateWorkspaceDialog.module.css";
 
 const nameLimit = 160;
@@ -47,7 +48,7 @@ export default function CreateWorkspaceDialog({ className, workspaces, onCreate 
         inputRef.current.focus();
     }
 
-    function submit(event) {
+    async function submit(event) {
         event.preventDefault();
         const trimmedName = name.trim();
 
@@ -66,14 +67,18 @@ export default function CreateWorkspaceDialog({ className, workspaces, onCreate 
             return;
         }
 
-        if (workspaces.some((workspace) => (workspace.slug ?? makeSlug(workspace.name)) === slug)) {
+        if (workspaceSlugInUse(slug) || workspaces.some((workspace) => (workspace.slug ?? makeSlug(workspace.name)) === slug)) {
             showError("slug", "This workspace URL is already in use.", slugRef);
             return;
         }
 
         const description = new FormData(event.currentTarget).get("description").trim();
-        dialogRef.current.close();
-        onCreate({ name: trimmedName, slug, description });
+        try {
+            await onCreate({ name: trimmedName, slug, description });
+            dialogRef.current?.close();
+        } catch (error) {
+            showError("slug", error.message, slugRef);
+        }
     }
 
     const nameError = error?.field === "name";

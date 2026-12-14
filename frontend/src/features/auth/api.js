@@ -1,4 +1,5 @@
 import { readDemoValue, writeDemoValue } from './demo-store.js';
+import { randomAvatarColor } from '../../lib/avatar.js';
 
 // This adapter deliberately never grants a real session. Production disables it.
 export const isAuthMock = process.env.NODE_ENV === 'development' && process.env.NEXT_PUBLIC_AUTH_MOCK !== 'false';
@@ -17,8 +18,8 @@ async function simulate(email = '') {
     return scenario;
 }
 function records(key) { return readDemoValue(key) || {}; }
-function createChallenge(email, purpose) {
-    const challenge = { id: crypto.randomUUID(), email, purpose, expiresAt: Date.now() + 600000, resendAt: Date.now() + 30000, attempts: 0 };
+function createChallenge(email, purpose, displayName) {
+    const challenge = { id: crypto.randomUUID(), email, purpose, displayName, expiresAt: Date.now() + 600000, resendAt: Date.now() + 30000, attempts: 0 };
     const all = records(CHALLENGES_KEY);
     for (const [id, item] of Object.entries(all)) if (item.expiresAt < Date.now() - 600000) delete all[id];
     all[challenge.id] = challenge;
@@ -45,15 +46,18 @@ function checkCode(id, code, purpose) {
 }
 export async function registerAccount({ displayName, email }) {
     if (await simulate(email) === 'existing') throw new AuthError('EMAIL_EXISTS', 'Email already registered.', 'email');
-    return { ...createChallenge(email, 'VERIFY_EMAIL'), displayName };
+    return createChallenge(email, 'VERIFY_EMAIL', displayName);
 }
+function profileKey(email) { return `devsphere.demo.profile:${email.trim().toLowerCase()}`; }
+
 export async function loginAccount({ email }) {
     const scenario = await simulate(email);
     if (scenario === 'invalid') throw new AuthError('AUTH_INVALID', 'Email or password is incorrect.');
     if (scenario === 'locked') throw new AuthError('ACCOUNT_LOCKED', 'Account locked. Contact your administrator.');
     if (scenario === 'limited') throw new AuthError('RATE_LIMITED', 'Too many attempts. Please try later.');
     if (scenario === 'unverified') return { verificationRequired: true, challenge: createChallenge(email, 'VERIFY_EMAIL') };
-    return { mock: true, user: { id: 'demo-user', displayName: email.split('@')[0], email, provider: 'email' } };
+    const profile = readDemoValue(profileKey(email), true);
+    return { mock: true, user: { id: 'demo-user', displayName: email.split('@')[0], ...profile, email, provider: 'email' } };
 }
 export async function loginWithGoogle() {
     await simulate();
@@ -68,7 +72,19 @@ export async function resendCode(id) {
     writeDemoValue(CHALLENGES_KEY, { ...records(CHALLENGES_KEY), [id]: challenge });
     return challenge;
 }
-export async function verifyEmail({ challengeId, code }) { await simulate(); checkCode(challengeId, code, 'VERIFY_EMAIL'); return { mock: true }; }
+export async function verifyEmail({ challengeId, code }) {
+    await simulate();
+    const { email, displayName } = checkCode(challengeId, code, 'VERIFY_EMAIL');
+    const key = profileKey(email);
+    if (!readDemoValue(key, true)) {
+        writeDemoValue(key, {
+            id: crypto.randomUUID(),
+            displayName: displayName || email.split('@')[0],
+            avatarColor: randomAvatarColor(),
+        }, true);
+    }
+    return { mock: true };
+}
 export async function verifyResetCode({ challengeId, code }) {
     await simulate();
     checkCode(challengeId, code, 'RESET_PASSWORD');

@@ -1,0 +1,87 @@
+.toast {
+    --toast-accent: #f5ce7e;
+    position: fixed;
+    z-index: 50;
+    inset-inline-end: max(16px, env(safe-area-inset-right));
+    inset-block-end: max(20px, env(safe-area-inset-bottom));
+    box-sizing: border-box;
+    width: min(360px, calc(100% - 32px));
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 8px;
+    padding: 12px;
+    border: 1px solid var(--requirement-border, #30302e);
+    border-radius: 10px;
+    background: var(--color-card);
+    color: var(--color-text);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 40%);
+}
+
+.toast[data-tone="error"] {
+    --toast-accent: var(--color-error);
+}
+
+.toast[data-tone="success"] {
+    --toast-accent: var(--color-primary);
+    align-items: center;
+}
+
+.message {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 10px;
+    overflow-wrap: anywhere;
+}
+
+.message > svg {
+    margin-block-start: 2px;
+    color: var(--toast-accent);
+}
+
+.message p {
+    margin: 4px 0 0;
+    color: var(--color-text-secondary);
+    font-size: 13px;
+    line-height: 1.4;
+}
+
+.dismiss {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--color-text-secondary);
+    cursor: pointer;
+}
+
+.dismiss:is(:hover, :focus-visible) {
+    background: color-mix(in srgb, var(--color-text) 10%, transparent);
+    color: var(--color-text);
+}
+
+.toast[data-compact] {
+    width: fit-content;
+    max-width: calc(100% - 32px);
+    align-items: center;
+    gap: 6px;
+    padding: 5px 6px 5px 9px;
+    font-size: 12px;
+    line-height: 16px;
+}
+
+.toast[data-compact] .message {
+    align-items: center;
+    gap: 6px;
+}
+
+.toast[data-compact] .message > svg { margin-block-start: 0; }
+
+.toast[data-compact] .dismiss {
+    width: 24px;
+    height: 24px;
+}

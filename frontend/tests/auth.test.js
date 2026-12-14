@@ -67,6 +67,17 @@ test("mock adapter handles errors, OTP expiry/replay, reset purpose and producti
             await api.verifyEmail({ challengeId: challenge.id, code: api.MOCK_OTP });
             Date.now = realNow;
         });
+        await t.test("verified accounts retain their assigned avatar color across sign-ins", async () => {
+            const email = "avatar@example.com";
+            const challenge = await api.registerAccount({ email, displayName: "An Nguyen" });
+            await api.verifyEmail({ challengeId: challenge.id, code: api.MOCK_OTP });
+            const first = (await api.loginAccount({ email })).user;
+            const second = (await api.loginAccount({ email: email.toUpperCase() })).user;
+            assert.ok(["amber", "navy", "sky", "wine"].includes(first.avatarColor));
+            assert.equal(first.displayName, "An Nguyen");
+            assert.equal(second.id, first.id);
+            assert.equal(second.avatarColor, first.avatarColor);
+        });
         await t.test("reset code cannot activate an account", async () => {
             const challenge = await api.requestPasswordReset({ email: "demo@example.com" });
             await rejectsCode(api.verifyEmail({ challengeId: challenge.id, code: api.MOCK_OTP }), "OTP_EXPIRED");

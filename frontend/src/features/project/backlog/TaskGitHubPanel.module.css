@@ -1,0 +1,173 @@
+.panel {
+    --github-action-inset: 8px;
+    display: grid;
+    gap: 8px;
+    padding: 10px 12px;
+    border: 1px solid var(--work-detail-border);
+    border-radius: 8px;
+    background: var(--work-detail-surface);
+    font-size: 13px;
+}
+
+.pullRequest {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 12px;
+}
+
+.pullRequestInfo {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.prStatus,
+.checksCount,
+.checks li > span:last-child,
+.panel .note {
+    color: var(--color-text-secondary);
+}
+
+.prStatus {
+    padding: 2px 6px;
+    border: 1px solid var(--work-detail-border);
+    border-radius: 5px;
+    font-size: 11px;
+}
+
+.openLink {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    min-height: 32px;
+    padding-inline: var(--github-action-inset);
+    box-shadow: inset 0 0 0 1px var(--work-detail-border);
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--color-text) 9%, var(--work-detail-surface));
+    color: var(--color-text);
+    font-weight: 600;
+    text-decoration: none;
+    white-space: nowrap;
+}
+
+.openLink:hover {
+    background: color-mix(in srgb, var(--color-text) 15%, var(--work-detail-surface));
+}
+
+.openLink svg { flex: none; }
+
+.actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+}
+
+.linkForm,
+.linkForm label {
+    display: grid;
+    min-width: 0;
+    gap: 8px;
+}
+
+.linkForm label {
+    gap: 4px;
+}
+
+.linkForm input {
+    width: 100%;
+    min-width: 0;
+    min-height: 36px;
+    padding: 6px 8px;
+    border: 1px solid transparent;
+    background: var(--color-background);
+    font: inherit;
+}
+
+.linkForm input:focus {
+    border-color: transparent;
+    background: color-mix(in srgb, var(--color-text) 14%, var(--color-background));
+}
+
+.panel .note { margin: 0; }
+.checks span[data-status="Failed"] { color: var(--color-error); }
+
+.checks {
+    padding: 4px var(--github-action-inset);
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--color-background) 55%, var(--work-detail-surface));
+}
+
+.checks > summary,
+.checksResult {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.checks > summary {
+    position: relative;
+    isolation: isolate;
+    justify-content: space-between;
+    min-height: 52px;
+    border-radius: 6px;
+    cursor: pointer;
+    list-style: none;
+}
+
+.checks > summary::-webkit-details-marker { display: none; }
+.checks > summary:hover::before {
+    position: absolute;
+    z-index: -1;
+    inset: 0 -4px;
+    border-radius: inherit;
+    background: color-mix(in srgb, var(--color-text) 5%, var(--work-detail-surface));
+    pointer-events: none;
+    content: "";
+}
+.checksProgress { display: grid; gap: 4px; min-width: 0; }
+.checksCount { font-size: 12px; }
+.checksCount strong { color: var(--color-text); font-size: 16px; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.checksProgress progress {
+    appearance: none;
+    width: 120px;
+    max-width: 100%;
+    height: 4px;
+    overflow: hidden;
+    border: 0;
+    border-radius: 999px;
+    background: var(--work-detail-border);
+}
+.checksProgress progress::-webkit-progress-bar { background: var(--work-detail-border); }
+.checksProgress progress::-webkit-progress-value { background: var(--color-text-secondary); }
+.checksProgress progress::-moz-progress-bar { background: var(--color-text-secondary); }
+
+.checksStatus {
+    padding: 2px 7px;
+    border-radius: 5px;
+    background: color-mix(in srgb, var(--color-text) 8%, var(--work-detail-surface));
+    color: var(--color-text-secondary);
+    font-size: 12px;
+}
+.checks[data-status="Running"] .checksStatus {
+    background: color-mix(in srgb, #fbbf24 13%, var(--work-detail-surface));
+    color: #fbbf24;
+}
+.checks[data-status="Failed"] .checksStatus {
+    background: color-mix(in srgb, var(--color-error) 13%, var(--work-detail-surface));
+    color: var(--color-error);
+}
+.checksResult svg { flex: none; }
+.checks[open] .checksResult svg { transform: rotate(90deg); }
+.checks ul { display: grid; gap: 4px; margin: 0; padding: 4px 0; list-style: none; }
+.checks li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 10px; }
+.checks .note { margin-block-start: 6px; }
+
+.actions { justify-content: space-between; }
+.actions > div { margin-inline-start: auto; }
+.prActions { border-block-start: 1px solid var(--work-detail-border); padding-block-start: 8px; }

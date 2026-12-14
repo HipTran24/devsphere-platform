@@ -59,7 +59,7 @@ a {
 
 /* Hiển thị vị trí focus khi điều hướng bằng bàn phím. */
 :focus-visible {
-  outline: 2px solid var(--color-primary);
+  outline: 2px solid var(--focus-ring-color, var(--color-primary));
   outline-offset: 3px;
 }
 

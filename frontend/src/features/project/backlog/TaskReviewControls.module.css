@@ -1,0 +1,435 @@
+.review {
+    display: grid;
+    gap: 8px;
+}
+
+.review:empty {
+    display: none;
+}
+
+.review:not(:empty) {
+    padding-block: 10px 4px;
+}
+
+.reviewActionRow {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.reviewActionRow > .actions { margin-inline-start: auto; }
+
+.reviewActionRow .checklistProgress {
+    min-height: 30px;
+    padding: 0 8px;
+    gap: 5px;
+    border: 1px solid var(--work-detail-border);
+    border-radius: 6px;
+    background: var(--work-detail-surface);
+    color: var(--color-text-secondary);
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+.reviewActionRow .checklistProgress:hover {
+    background: color-mix(in srgb, var(--color-text) 8%, var(--work-detail-surface));
+    color: var(--color-text);
+}
+
+.actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.actions:has(> :is(.whiteAction, .ghostAction)) {
+    justify-content: flex-end;
+}
+
+.actions :is(.whiteAction, .ghostAction) {
+    min-height: 30px;
+    padding: 0 12px;
+    gap: 6px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.actions :is(.whiteAction, .ghostAction) svg {
+    flex: none;
+}
+
+.actions .whiteAction {
+    background: var(--color-white);
+    color: var(--color-background);
+}
+
+.actions .whiteAction:hover:enabled {
+    background: color-mix(in srgb, var(--color-white) 55%, white);
+}
+
+.actions .ghostAction:enabled:is(:hover, :focus-visible, :active) {
+    background: #363637;
+}
+
+.secondary {
+    border: 1px solid var(--work-detail-border);
+    background: var(--work-detail-surface);
+}
+
+.secondary:hover:enabled {
+    background: #242428;
+}
+
+.form,
+.blocked,
+.note,
+.changesRequested,
+.evidence {
+    display: grid;
+    gap: 8px;
+    padding: 10px;
+    border: 1px solid var(--work-detail-border);
+    border-radius: 8px;
+    background: var(--work-detail-surface);
+    overflow-wrap: anywhere;
+}
+
+.changesRequested {
+    gap: 6px;
+    margin-block: 2px 8px;
+    padding: 10px 12px;
+    border-inline-start: 3px solid #fbbf24;
+    background: color-mix(in srgb, var(--color-text) 4%, var(--work-detail-surface));
+}
+
+.changesRequested > strong { color: var(--color-text); }
+.changesRequested > span { white-space: pre-wrap; }
+
+.blocked {
+    padding: 10px 12px;
+    border-inline-start: 3px solid var(--color-error);
+}
+
+.blockedHeader {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 10px;
+}
+
+.blockedHeader strong {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: color-mix(in srgb, var(--color-error) 72%, var(--color-text));
+}
+
+.blockedHeader .clearBlocker {
+    min-height: 28px;
+    padding: 3px 10px;
+    font-size: 12px;
+}
+
+.blockedReason {
+    margin: 0;
+    white-space: pre-wrap;
+}
+
+.blockedRelated {
+    display: grid;
+    justify-items: start;
+    gap: 2px;
+}
+
+.blockedRelated .blockedLink {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.blockedLink svg {
+    flex: none;
+}
+
+.note strong {
+    color: #fbbf24;
+}
+
+.form label {
+    display: grid;
+    gap: 4px;
+}
+
+.form :is(input:not([type="checkbox"]), select, textarea) {
+    width: 100%;
+    min-width: 0;
+    padding: 6px 8px;
+    border: 1px solid var(--work-detail-border);
+    border-radius: 5px;
+    background: #141417;
+    color: inherit;
+    font: inherit;
+}
+
+.form textarea {
+    resize: vertical;
+}
+
+.handoffForm {
+    gap: 16px;
+    margin-block: 6px 16px;
+    padding: 16px;
+}
+
+.handoffTitle {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 650;
+}
+
+.handoffSummary {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 12px 20px;
+    margin: 0;
+}
+
+.handoffSummary > div:last-child { text-align: end; }
+
+.handoffSummary dt {
+    margin-bottom: 5px;
+    color: var(--color-text-secondary);
+    font-size: 12px;
+}
+
+.handoffSummary dd { margin: 0; }
+
+.handoffPullRequest {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+    min-width: 0;
+}
+
+.handoffPullRequest a {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    font-weight: 600;
+    text-underline-offset: 3px;
+}
+
+.handoffPullRequest svg { flex: none; }
+
+.handoffStatus {
+    padding: 2px 6px;
+    border: 1px solid var(--work-detail-border);
+    border-radius: 5px;
+    color: var(--color-text-secondary);
+    font-size: 11px;
+}
+
+.handoffForm > .actions {
+    padding-top: 12px;
+    border-top: 1px solid var(--work-detail-border);
+}
+
+@media (max-width: 420px) {
+    .handoffSummary { grid-template-columns: minmax(0, 1fr); }
+    .handoffSummary > div:last-child { text-align: start; }
+}
+
+.definition {
+    display: grid;
+    gap: 4px;
+    margin-bottom: 8px;
+    padding: 8px 10px;
+    border: 1px solid var(--work-detail-border);
+    border-radius: 8px;
+    background: var(--work-detail-surface);
+}
+
+.definitionHeader {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 12px;
+}
+
+.definition .definitionHeader {
+    justify-content: flex-start;
+    gap: 4px 8px;
+}
+
+.definitionKind {
+    padding-inline: 7px;
+    border: 1px solid var(--work-detail-border);
+    border-radius: 6px;
+    color: var(--color-text-secondary);
+    font-size: 12px;
+    line-height: 20px;
+}
+
+.definition .definitionHeader > button {
+    width: auto;
+    max-width: 100%;
+    padding-inline: 4px;
+}
+
+.definition > :is(.hint, .error) {
+    margin: 0;
+}
+
+.attachedPullRequests {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 8px;
+}
+
+.form .attachedPullRequests > button {
+    width: auto;
+    max-width: 100%;
+}
+
+.blockerForm {
+    padding: 12px;
+    gap: 10px;
+}
+
+.blockerForm textarea {
+    min-height: 72px;
+}
+
+.relatedPicker {
+    display: grid;
+    min-width: 0;
+    gap: 4px;
+}
+
+.relatedPicker > button {
+    min-height: 30px;
+}
+
+.form .check {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.check input[type="checkbox"] {
+    width: auto;
+    accent-color: var(--color-primary);
+}
+
+.evidence {
+    margin-top: 8px;
+    white-space: pre-wrap;
+}
+
+.evidence a {
+    color: var(--color-primary);
+    text-decoration: underline;
+}
+
+.submissionHeading {
+    color: var(--color-white);
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.submissionChecks {
+    margin-top: 8px;
+}
+
+.hint,
+.error {
+    margin: 0;
+    font-size: 12px;
+}
+
+.hint {
+    color: var(--color-text-secondary);
+}
+
+.jumpLink {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--color-primary);
+    text-align: start;
+    text-decoration: underline;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+}
+
+.missing {
+    display: grid;
+    gap: 4px;
+    margin: 0;
+    padding-inline-start: 16px;
+}
+
+.error {
+    color: var(--color-error);
+}
+
+.history {
+    display: grid;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.history li {
+    display: grid;
+    gap: 3px;
+    padding: 8px;
+    border: 1px solid var(--work-detail-border);
+    border-radius: 6px;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+
+.history li.assignmentEntry {
+    gap: 8px;
+    padding: 12px 14px;
+}
+
+.assignmentTransition {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+    min-width: 0;
+}
+
+.assignmentPerson {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    max-width: 100%;
+    min-width: 0;
+}
+
+.assignmentAvatar {
+    display: inline-grid;
+    flex: 0 0 20px;
+    width: 20px;
+    height: 20px;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--avatar-background);
+    color: var(--avatar-text);
+    font-size: 10px;
+    font-weight: 600;
+}

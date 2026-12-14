@@ -17,6 +17,12 @@ import {
     Search,
 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
+import Link from "next/link";
+import { avatarInitials, avatarStyle } from "../../../lib/avatar";
+import tableDimensions from "../../../styles/WorkspaceTableDimensions.module.css";
+import { isAuthMock } from "../../auth/api";
+import { filterProjectInvitations, InvitationExpiry, InvitationPagination, invitationPageSize, InvitationStatus } from "../../project/shared/ProjectInvitationPresentation";
+import { demoPeopleByName, projectRoles, receivedProjectInvitations, respondToProjectInvitation, sampleWorkspaces } from "../demo-workspaces";
 import WorkspaceNotifications from "./WorkspaceNotifications";
 import styles from "../styles/WorkspaceHomeContent.module.css";
 
@@ -27,62 +33,24 @@ const menuItems = [
 ];
 
 const workspacesPerPage = 6;
-const invitationsPerPage = 4;
-
-export const sampleWorkspaces = [
-    {
-        name: "DevSphere",
-        createdBy: "Kieu Tien",
-        role: "Owner",
-        status: "ACTIVE",
-    },
-    {
-        name: "Client Portal",
-        createdBy: "Linh Pham",
-        role: "Member",
-        status: "ACTIVE",
-    },
-    {
-        name: "Engineering Tools",
-        createdBy: "Kieu Tien",
-        role: "Owner",
-        status: "SETUP_INCOMPLETE",
-    },
-    {
-        name: "Design Library",
-        createdBy: "Minh Tran",
-        role: "Member",
-        status: "ACTIVE",
-    },
-    {
-        name: "Release Hub",
-        createdBy: "Kieu Tien",
-        role: "Owner",
-        status: "ACTIVE",
-    },
-    {
-        name: "QA Lab",
-        createdBy: "Alex Nguyen",
-        role: "Member",
-        status: "ACTIVE",
-    },
-];
 
 const sampleInvitations = [
-    { id: "platform-ops", workspace: "Platform Ops", inviter: "Kieu Tien", expiresAt: "2026-12-01T18:00:00Z" },
-    { id: "research-lab", workspace: "Research Lab", inviter: "Alex Nguyen", expiresAt: "2026-12-03T18:00:00Z" },
-    { id: "documentation", workspace: "Documentation", inviter: "Minh Tran", expiresAt: "2026-12-05T18:00:00Z" },
-    { id: "developer-hub", workspace: "Developer Hub", inviter: "Linh Pham", expiresAt: "2026-12-08T18:00:00Z" },
+    { id: "platform-ops", workspace: "Platform Ops", inviter: "Kieu Tien", role: "Developer", expiresAt: "2026-12-01T18:00:00Z" },
+    { id: "research-lab", workspace: "Research Lab", inviter: "Alex Nguyen", role: "Viewer", expiresAt: "2026-12-03T18:00:00Z" },
+    { id: "documentation", workspace: "Documentation", inviter: "Minh Tran", role: "Client", expiresAt: "2026-12-05T18:00:00Z" },
+    { id: "developer-hub", workspace: "Developer Hub", inviter: "Linh Pham", role: "Developer", expiresAt: "2026-12-08T18:00:00Z" },
 ];
 
-const invitationDateFormat = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: "UTC" });
-
-export default function WorkspaceHomeContent({ workspaces = sampleWorkspaces, pendingInvitations = sampleInvitations }) {
+export default function WorkspaceHomeContent({ workspaces = sampleWorkspaces, currentUser }) {
     const invitationGradientPrefix = useId();
     const workspaceGradientPrefix = useId();
     const [invitationResponses, setInvitationResponses] = useState({});
+    const [inviteError, setInviteError] = useState("");
+    const [respondingId, setRespondingId] = useState(null);
     const [invitePage, setInvitePage] = useState(1);
     const [inviteFilter, setInviteFilter] = useState("all");
+    const [inviteQuery, setInviteQuery] = useState("");
+    const [inviteRole, setInviteRole] = useState("");
     const [currentHref, setCurrentHref] = useState(menuItems[0].href);
     const [searchOpen, setSearchOpen] = useState(false);
     const [query, setQuery] = useState("");
@@ -104,28 +72,43 @@ export default function WorkspaceHomeContent({ workspaces = sampleWorkspaces, pe
     const currentPage = Math.min(page, Math.max(1, pageCount));
     const pageStart = (currentPage - 1) * workspacesPerPage;
     const visibleWorkspaces = matchingWorkspaces.slice(pageStart, pageStart + workspacesPerPage);
-    const isInvitationPreview = pendingInvitations === sampleInvitations;
-    const awaitingResponse = pendingInvitations.filter(({ id }) => !invitationResponses[id]);
-    const respondedInvites = pendingInvitations.filter(({ id }) => invitationResponses[id]);
+    const invitations = [...receivedProjectInvitations(currentUser.email), ...(isAuthMock ? sampleInvitations : [])].map((invite) => ({
+        ...invite, status: invite.status ?? invitationResponses[invite.id] ?? "PENDING",
+    }));
+    const awaitingResponse = invitations.filter(({ status }) => status === "PENDING");
+    const respondedInvites = invitations.filter(({ status }) => status !== "PENDING");
     const inviteFilters = [
-        { key: "all", label: "All", invitations: pendingInvitations, emptyMessage: "No invitations yet" },
+        { key: "all", label: "All", invitations, emptyMessage: "No invitations yet" },
         { key: "pending", label: "Pending", invitations: awaitingResponse, emptyMessage: "No pending invitations" },
         { key: "responded", label: "Responded", invitations: respondedInvites, emptyMessage: "No responded invitations yet" },
     ];
     const selectedInviteFilter = inviteFilters.find(({ key }) => key === inviteFilter);
-    const matchingInvites = selectedInviteFilter.invitations;
-    const invitePageCount = Math.ceil(matchingInvites.length / invitationsPerPage);
-    const currentInvitePage = Math.min(invitePage, Math.max(1, invitePageCount));
-    const inviteStart = (currentInvitePage - 1) * invitationsPerPage;
-    const visibleInvites = matchingInvites.slice(inviteStart, inviteStart + invitationsPerPage);
+    const matchingInvites = filterProjectInvitations(selectedInviteFilter.invitations, inviteRole, inviteQuery,
+        (invite) => `${invite.workspace} ${invite.inviter}`);
+    const invitePageCount = Math.max(1, Math.ceil(matchingInvites.length / invitationPageSize));
+    const currentInvitePage = Math.min(invitePage, invitePageCount);
+    const inviteStart = (currentInvitePage - 1) * invitationPageSize;
+    const visibleInvites = matchingInvites.slice(inviteStart, inviteStart + invitationPageSize);
 
     function selectInviteFilter(filter) {
         setInviteFilter(filter);
         setInvitePage(1);
     }
 
-    function respondToInvitation(id, response) {
-        setInvitationResponses((previous) => ({ ...previous, [id]: response }));
+    async function respondToInvitation(invite, response) {
+        if (!invite.shared) {
+            setInvitationResponses((previous) => ({ ...previous, [invite.id]: response }));
+            return;
+        }
+        setRespondingId(invite.id);
+        setInviteError("");
+        try {
+            await respondToProjectInvitation(currentUser, invite.slug, invite.id, response === "ACCEPTED");
+        } catch (error) {
+            setInviteError(error.message);
+        } finally {
+            setRespondingId(null);
+        }
     }
 
     useEffect(() => {
@@ -181,7 +164,8 @@ export default function WorkspaceHomeContent({ workspaces = sampleWorkspaces, pe
     }, []);
 
     return (
-        <section className={styles.section} aria-label="Workspace content">
+        <section className={`${styles.section} ${tableDimensions.dimensions}`} aria-label="Workspace content"
+            style={{ "--table-rows-per-page": workspacesPerPage }}>
             <nav className={styles.sidebar} aria-label="Workspace navigation">
                 <ul className={styles.menu}>
                     {menuItems.map(({ href, label, Icon }) => (
@@ -237,7 +221,6 @@ export default function WorkspaceHomeContent({ workspaces = sampleWorkspaces, pe
 
                     <div
                         className={styles.workspaceTableFrame}
-                        style={{ "--workspaces-per-page": workspacesPerPage }}
                         role="region"
                         aria-label="My Workspaces"
                         tabIndex={0}
@@ -271,8 +254,8 @@ export default function WorkspaceHomeContent({ workspaces = sampleWorkspaces, pe
                             <tbody>
                                 {visibleWorkspaces.map(({ slug, name, role, createdBy, status }, index) => {
                                     const gradientId = `${workspaceGradientPrefix}-${index}`;
-                                    const creatorNames = createdBy.trim().split(/\s+/);
-                                    const creatorInitials = (creatorNames[0].charAt(0) + (creatorNames.length > 1 ? creatorNames.at(-1).charAt(0) : "")).toUpperCase();
+                                    const creator = (createdBy === "You" ? currentUser : demoPeopleByName.get(createdBy))
+                                        ?? { displayName: createdBy };
                                     const inSetup = status === "SETUP_INCOMPLETE";
                                     const StatusIcon = inSetup ? Clock : CircleCheck;
                                     const action = inSetup
@@ -303,7 +286,9 @@ export default function WorkspaceHomeContent({ workspaces = sampleWorkspaces, pe
                                             <td>{role}</td>
                                             <td className={styles.workspaceCreator}>
                                                 <span className={styles.workspaceCreatorIdentity}>
-                                                    <span className={styles.workspaceCreatorAvatar} aria-hidden="true">{creatorInitials}</span>
+                                                    <span className={styles.workspaceCreatorAvatar} style={avatarStyle(creator)} aria-hidden="true">
+                                                        {avatarInitials(creator.displayName || creator.email)}
+                                                    </span>
                                                     {createdBy}
                                                 </span>
                                             </td>
@@ -314,7 +299,16 @@ export default function WorkspaceHomeContent({ workspaces = sampleWorkspaces, pe
                                                 </span>
                                             </td>
                                             <td className={styles.workspaceActionCell}>
-                                                {action && (
+                                                {action && slug ? (
+                                                    <Link
+                                                        href={`/w/${encodeURIComponent(slug)}/${inSetup ? "setup" : "projects"}`}
+                                                        className={styles.workspaceAction}
+                                                        aria-label={inSetup ? `Continue setup for ${name}` : `Open project for ${name}`}
+                                                        title={action}
+                                                    >
+                                                        <ArrowUpRight size={18} aria-hidden="true" />
+                                                    </Link>
+                                                ) : action && (
                                                     <ArrowUpRight
                                                         className={styles.workspaceAction}
                                                         size={18}
@@ -373,8 +367,22 @@ export default function WorkspaceHomeContent({ workspaces = sampleWorkspaces, pe
                 <section id="invitations" className={styles.invitesContent} aria-labelledby="workspace-invitations-title">
                     <div className={styles.inviteIntro}>
                         <div>
-                            <h2 id="workspace-invitations-title">Workspace Invitations</h2>
-                            <p>Accept or decline invitations to join a workspace.</p>
+                            <h2 id="workspace-invitations-title">My invitations</h2>
+                            <p>Accept or decline invitations to join a project.</p>
+                        </div>
+                        <div className={styles.inviteSearchFilters}>
+                            <input type="search" aria-label="Search invitations by project or inviter"
+                                placeholder="Search project or inviter…" value={inviteQuery} onChange={(event) => {
+                                    setInviteQuery(event.target.value);
+                                    setInvitePage(1);
+                                }} />
+                            <select aria-label="Filter invitations by project role" value={inviteRole} onChange={(event) => {
+                                setInviteRole(event.target.value);
+                                setInvitePage(1);
+                            }}>
+                                <option value="">All roles</option>
+                                {projectRoles.map((role) => <option key={role}>{role}</option>)}
+                            </select>
                         </div>
                         <div className={styles.inviteFilters} role="group" aria-label="Filter invitations">
                             {inviteFilters.map(({ key, label, invitations }) => (
@@ -392,16 +400,18 @@ export default function WorkspaceHomeContent({ workspaces = sampleWorkspaces, pe
                     </div>
 
                     <div className={styles.inviteList}>
+                        {inviteError && <p role="alert">{inviteError}</p>}
                         {matchingInvites.length === 0 && (
                             <div className={styles.emptyInvites}>
                                 <Inbox size={28} strokeWidth={1.5} aria-hidden="true" />
-                                <h3 role="status">{selectedInviteFilter.emptyMessage}</h3>
-                                {pendingInvitations.length === 0 && <p>New workspace invitations will appear here.</p>}
+                                <h3 role="status">{selectedInviteFilter.invitations.length
+                                    ? "No invitations match your search or filters" : selectedInviteFilter.emptyMessage}</h3>
+                                {invitations.length === 0 && <p>New project invitations will appear here.</p>}
                             </div>
                         )}
-                        {visibleInvites.map(({ id, workspace, inviter, expiresAt }) => {
+                        {visibleInvites.map((invite) => {
+                            const { id, workspace, inviter, expiresAt, slug, shared, status } = invite;
                             const gradientId = `${invitationGradientPrefix}-${id}`;
-                            const response = invitationResponses[id];
 
                             return (
                                 <article key={id} className={styles.inviteCard}>
@@ -420,7 +430,10 @@ export default function WorkspaceHomeContent({ workspaces = sampleWorkspaces, pe
                                         </defs>
                                     </MailPlus>
                                     <div className={styles.inviteInfo}>
-                                        <h3>Join {workspace}</h3>
+                                        <div className={styles.inviteTitle}>
+                                            <h3>Join {workspace}</h3>
+                                            <InvitationStatus status={status} className={styles.inviteStatus} />
+                                        </div>
                                         <p>Invited by {inviter}</p>
                                     </div>
 
@@ -428,44 +441,40 @@ export default function WorkspaceHomeContent({ workspaces = sampleWorkspaces, pe
                                         <dl className={styles.inviteFacts}>
                                             <div>
                                                 <dt>Role</dt>
-                                                <dd>Member</dd>
+                                                <dd>{invite.role ?? "Member"}</dd>
                                             </div>
                                             <div>
                                                 <dt>Expires</dt>
-                                                <dd><time dateTime={expiresAt}>{invitationDateFormat.format(new Date(expiresAt))}</time></dd>
+                                                <dd><InvitationExpiry value={expiresAt} /></dd>
                                             </div>
                                         </dl>
 
                                         <footer className={styles.inviteFooter}>
-                                            <button
-                                                type="button"
-                                                className={`devsphere-button ${styles.inviteAccept}`}
-                                                disabled={!isInvitationPreview}
-                                                onClick={() => respondToInvitation(id, "accepted")}
-                                            >
-                                                Accept
-                                            </button>
-                                            <button
-                                                type="button"
-                                                className={`devsphere-button ${styles.inviteDecline}`}
-                                                disabled={!isInvitationPreview}
-                                                onClick={() => respondToInvitation(id, "declined")}
-                                            >
-                                                Decline
-                                            </button>
-                                            {response && (
+                                            {status === "PENDING" && (
+                                                <>
+                                                    <button type="button" className={`devsphere-button ${styles.inviteAccept}`}
+                                                        disabled={respondingId !== null} onClick={() => respondToInvitation(invite, "ACCEPTED")}>
+                                                        Accept
+                                                    </button>
+                                                    <button type="button" className={`devsphere-button ${styles.inviteDecline}`}
+                                                        disabled={respondingId !== null} onClick={() => respondToInvitation(invite, "DECLINED")}>
+                                                        Decline
+                                                    </button>
+                                                </>
+                                            )}
+                                            {status !== "PENDING" && (!shared || status === "ACCEPTED") && (
                                                 <div className={styles.inviteResponse}>
-                                                    <span role="status">
-                                                        {response === "accepted" ? "Invitation accepted" : "Invitation declined"}
-                                                    </span>
-                                                    <button
+                                                    {shared && status === "ACCEPTED" && (
+                                                        <Link className="devsphere-button" href={`/w/${encodeURIComponent(slug)}/projects`}>Open Project</Link>
+                                                    )}
+                                                    {!shared && <button
                                                         type="button"
                                                         className={`devsphere-button ${styles.inviteUndo}`}
-                                                        onClick={() => respondToInvitation(id, null)}
+                                                        onClick={() => respondToInvitation(invite, null)}
                                                     >
                                                         <RotateCcw size={12} aria-hidden="true" />
                                                         Undo
-                                                    </button>
+                                                    </button>}
                                                 </div>
                                             )}
                                         </footer>
@@ -473,35 +482,11 @@ export default function WorkspaceHomeContent({ workspaces = sampleWorkspaces, pe
                                 </article>
                             );
                         })}
-                        {invitePageCount > 1 && (
-                            <nav className={styles.workspacePagination} aria-label="Invitation pagination">
-                                <button
-                                    type="button"
-                                    className={styles.workspacePageButton}
-                                    aria-label="Previous invitation page"
-                                    disabled={currentInvitePage === 1}
-                                    onClick={() => setInvitePage(currentInvitePage - 1)}
-                                >
-                                    <ChevronLeft size={17} aria-hidden="true" />
-                                </button>
-                                <span className={styles.workspaceCurrentPage} aria-live="polite" aria-current="page">
-                                    {currentInvitePage}
-                                </span>
-                                <button
-                                    type="button"
-                                    className={styles.workspacePageButton}
-                                    aria-label="Next invitation page"
-                                    disabled={currentInvitePage === invitePageCount}
-                                    onClick={() => setInvitePage(currentInvitePage + 1)}
-                                >
-                                    <ChevronRight size={17} aria-hidden="true" />
-                                </button>
-                            </nav>
-                        )}
+                        <InvitationPagination page={currentInvitePage} pageCount={invitePageCount} onPageChange={setInvitePage} />
                     </div>
                 </section>
 
-                <WorkspaceNotifications />
+                <WorkspaceNotifications currentUser={currentUser} workspaces={workspaces} />
             </div>
         </section>
     );

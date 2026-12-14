@@ -1,0 +1,3144 @@
+.page,
+.embeddedDrawer {
+    --requirement-border: #30302e;
+}
+
+.page {
+    width: min(100% - 32px, var(--project-work-max-width, 1040px));
+    margin: clamp(16px, 4vh, 32px) auto;
+}
+
+html:has(.workDetailDrawer:modal) {
+    overflow: hidden;
+}
+
+dialog.workDetailDrawer {
+    --work-detail-surface: #18181b;
+    --work-detail-border: #27272a;
+    --work-detail-inset: clamp(16px, 5vw, 24px);
+    width: min(100%, 512px);
+    border-color: var(--work-detail-border);
+    background: #111113;
+    color: var(--color-text);
+    overflow: clip;
+}
+
+.workDetailDrawer > .workDetailHeader {
+    align-items: center;
+    padding: 12px var(--work-detail-inset) 0;
+    border-bottom: 0;
+}
+
+.workDetailHeaderIdentity {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.workDetailHeader .workDetailBack {
+    flex: 0 0 32px;
+    justify-content: center;
+    width: 32px;
+    min-height: 32px;
+    padding: 0;
+}
+
+.workDetailIdentity {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 8px;
+    border: 1px solid var(--work-detail-border);
+    border-radius: 6px;
+    background: var(--work-detail-surface);
+    color: var(--color-text-secondary);
+    font-size: 12px;
+    font-weight: 500;
+}
+
+.workDetailIdentity span:first-of-type {
+    color: var(--color-text);
+    font-family: ui-monospace, monospace;
+}
+
+.workDetailPanel {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    min-height: 0;
+}
+
+.workDetailIntro {
+    display: grid;
+    gap: 8px;
+    padding: 8px var(--work-detail-inset) 16px;
+    border-bottom: 1px solid var(--work-detail-border);
+}
+
+.workDetailTitle {
+    font-size: 21px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.workDetailActions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 13px;
+}
+
+.workDetailStatus,
+.workDetailPriority {
+    display: inline-flex;
+    align-items: center;
+    min-inline-size: 0;
+    min-height: 32px;
+    border: 1px solid var(--work-detail-border);
+    border-radius: 999px;
+    background: var(--work-detail-surface);
+    color: inherit;
+    font: inherit;
+    white-space: nowrap;
+}
+
+.workDetailStatus {
+    --work-status-color: #a1a1aa;
+    position: relative;
+    gap: 8px;
+    padding: 5px 10px 5px 24px;
+}
+
+:is(button.workDetailStatus, button.workDetailPriority) {
+    cursor: pointer;
+}
+
+:is(button.workDetailStatus, button.workDetailPriority) > svg:last-child {
+    flex: none;
+    margin-inline-start: auto;
+}
+
+:is(button.workDetailStatus, button.workDetailPriority):is(:hover, :focus, :has(+ :popover-open)) {
+    background: #242428;
+    outline: none;
+}
+
+.workDetailStatus[data-status="In progress"] {
+    --work-status-color: #60a5fa;
+}
+
+.workDetailStatus[data-status="In review"] {
+    --work-status-color: #fbbf24;
+}
+
+.workDetailStatus[data-status="Done"] {
+    --work-status-color: var(--color-primary);
+}
+
+.workDetailStatus::before {
+    position: absolute;
+    inset-inline-start: 10px;
+    inset-block-start: 50%;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--work-status-color);
+    transform: translateY(-50%);
+    pointer-events: none;
+    content: "";
+}
+
+.workDetailPriority {
+    gap: 6px;
+    padding: 5px 9px;
+}
+
+.workDetailPriority > svg {
+    flex: none;
+}
+
+.workDetailPriority > svg:first-child {
+    color: #f3bf8a;
+}
+
+.workDetailPriority > span:not(.workDetailFieldLabel) {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.workDetailPriority > .workDetailFieldLabel {
+    font-size: inherit;
+}
+
+.workDetailScroll {
+    min-height: 0;
+    overflow-y: auto;
+    padding: 4px var(--work-detail-inset) 24px;
+    overscroll-behavior: contain;
+}
+
+.workDetailSection {
+    padding-block: 14px;
+}
+
+.workDetailSection + .workDetailSection {
+    border-top: 1px solid var(--work-detail-border);
+}
+
+.workDetailSection h3,
+.workDetailSection > summary {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    font-size: 14px;
+    font-weight: 500;
+}
+
+.workDetailSection > summary {
+    min-height: 28px;
+    list-style: none;
+    cursor: pointer;
+}
+
+.workDetailSection > summary::-webkit-details-marker {
+    display: none;
+}
+
+.workDetailSection[open] > summary {
+    margin-bottom: 8px;
+}
+
+.workDetailPanel [data-tone="blue"] {
+    --work-detail-tone: #83c9ff;
+}
+
+.workDetailPanel [data-tone="violet"] {
+    --work-detail-tone: #c6a7f8;
+}
+
+.workDetailPanel [data-tone="teal"] {
+    --work-detail-tone: var(--color-primary);
+}
+
+.workDetailPanel [data-tone="amber"] {
+    --work-detail-tone: #fbbf24;
+}
+
+.workDetailSection > :is(h3, summary) svg,
+.workDetailFactIcon {
+    flex: none;
+    color: var(--work-detail-tone, var(--color-text-secondary));
+}
+
+.workDetailChevron {
+    margin-inline-start: auto;
+}
+
+.workDetailSection[open] .workDetailChevron {
+    transform: rotate(90deg);
+}
+
+.workDetailSection > summary > span {
+    padding-inline: 6px;
+    border: 1px solid var(--work-detail-border);
+    border-radius: 999px;
+    color: var(--color-text-secondary);
+    font-size: 11px;
+}
+
+.workDetailProgress {
+    margin-inline-start: auto;
+    white-space: nowrap;
+}
+
+.workDetailProgress + .workDetailChevron {
+    margin-inline-start: 0;
+}
+
+.workDetailSection p {
+    margin: 8px 0 0;
+    color: var(--color-text-secondary);
+}
+
+.linkedWorkItems {
+    display: grid;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.linkedWorkItems > li {
+    min-width: 0;
+}
+
+.linkedWorkItems .linkedWorkItem {
+    width: 100%;
+    border-color: var(--work-detail-border);
+    border-radius: 8px;
+    background: var(--work-detail-surface);
+    font-size: 13px;
+    text-align: start;
+}
+
+.linkedWorkItem:hover {
+    border-color: var(--color-text-secondary);
+}
+
+.linkedWorkItem > :is(svg, .itemKey) {
+    flex: none;
+}
+
+.dependencies {
+    display: grid;
+    gap: 6px;
+}
+
+.dependencyRow {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.dependencyConfirmation,
+.dependentItems {
+    display: grid;
+    gap: 6px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.dependencyConfirmation p,
+.dependentItems > strong {
+    margin: 0;
+    color: var(--color-text-secondary);
+    font-size: 13px;
+}
+
+.linkedWorkItems .dependencyLink {
+    flex: 1;
+    min-width: 0;
+    gap: 5px;
+}
+
+.dependencyLink > .status {
+    flex: none;
+}
+
+.dependencyRow .removeDependency {
+    flex: 0 0 28px;
+    min-height: 28px;
+    padding: 0;
+    border-radius: 6px;
+}
+
+.addDependency {
+    justify-self: end;
+}
+
+.addDependency > button {
+    min-height: 30px;
+    padding-inline: 6px;
+}
+
+.dependencyRow .removeDependency:hover:enabled {
+    background: var(--work-detail-surface);
+}
+
+.workDetailSection h3 + .workDetailText {
+    margin-top: 8px;
+}
+
+.workDetailText {
+    border-radius: 8px;
+    overflow-wrap: anywhere;
+}
+
+.workDetailText > span {
+    display: block;
+    padding: 9px 10px;
+    border: 1px solid var(--work-detail-border);
+    border-radius: inherit;
+    background: var(--work-detail-surface);
+    white-space: pre-wrap;
+}
+
+.workDetailQuickFacts {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    padding-top: 10px;
+}
+
+.workDetailFact {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    padding: 8px;
+    border: 1px solid var(--work-detail-border);
+    border-radius: 8px;
+    background: var(--work-detail-surface);
+}
+
+.workDetailFact > div {
+    display: grid;
+    gap: 1px;
+    min-width: 0;
+}
+
+.workDetailFact .workDetailFieldLabel {
+    line-height: 1.2;
+}
+
+.workDetailFactIcon {
+    display: grid;
+    width: 28px;
+    height: 28px;
+    place-items: center;
+    border-radius: 6px;
+    background: color-mix(in srgb, currentColor 14%, transparent);
+}
+
+.workDetailFieldLabel {
+    display: block;
+    color: var(--color-text-secondary);
+    font-size: 12px;
+}
+
+.workDetailPickerTrigger {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    min-height: 24px;
+    color: inherit;
+    font: inherit;
+}
+
+button.workDetailPickerTrigger {
+    position: relative;
+    isolation: isolate;
+    width: 100%;
+    padding-block: 0;
+    padding-inline: 0 4px;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    text-align: start;
+    cursor: pointer;
+}
+
+button.workDetailPickerTrigger:is(:hover, :focus, :has(+ :popover-open)) {
+    outline: none;
+}
+
+button.workDetailPickerTrigger:is(:hover, :focus, :has(+ :popover-open))::before {
+    position: absolute;
+    z-index: -1;
+    inset: 0 -4px;
+    border-radius: inherit;
+    background: #242428;
+    pointer-events: none;
+    content: "";
+}
+
+.workDetailPickerTrigger > svg {
+    flex: none;
+    margin-inline-start: auto;
+}
+
+.workDetailAssigneeAvatar {
+    display: grid;
+    flex: none;
+    width: 22px;
+    height: 22px;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--avatar-background, #27272a);
+    color: var(--avatar-text, var(--color-text-secondary));
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1;
+}
+
+.workDetailPickerTrigger .workDetailAssigneeAvatar {
+    width: 18px;
+    height: 18px;
+    font-size: 9px;
+}
+
+.workDetailPickerLabel {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.workDetailPickerLabel[data-placeholder] {
+    color: var(--color-text-secondary);
+    font-size: 12px;
+}
+
+.workDetailFields {
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) repeat(2, minmax(0, 1fr));
+    gap: 10px 12px;
+    padding: 12px;
+    border: 1px solid var(--work-detail-border);
+    border-radius: 8px;
+    background: #141417;
+}
+
+.progressValues {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 114px), 1fr));
+    gap: 10px 12px;
+    margin: 0;
+}
+
+dl.progressValues {
+    padding: 10px;
+    border: 1px solid var(--work-detail-border);
+    border-radius: 8px;
+    background: var(--work-detail-surface);
+}
+
+.progressValues dd {
+    margin: 4px 0 0;
+}
+
+.progressHistory {
+    margin-bottom: 10px;
+}
+
+.progressHistory h4 {
+    margin: 0 0 8px;
+    font-size: 13px;
+    font-weight: 500;
+}
+
+.workDetailFields > div {
+    min-width: 0;
+}
+
+.workDetailFields > div:not(.workDetailParent) {
+    display: grid;
+    gap: 3px;
+}
+
+.workDetailParent {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+    align-items: center;
+    gap: 10px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--work-detail-border);
+}
+
+.workDetailParentPicker {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+}
+
+.workDetailParentPicker > .workDetailPickerTrigger {
+    flex: 1;
+    min-width: 0;
+    justify-content: space-between;
+}
+
+.openWorkItemParent {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--color-text-secondary);
+    cursor: pointer;
+}
+
+.openWorkItemParent:is(:hover, :focus-visible) {
+    background: var(--work-detail-surface);
+    color: var(--color-text);
+}
+
+.workDetailParent > .workDetailError {
+    grid-column: 2;
+}
+
+.workDetailFields > div > :is(input, button) {
+    width: 100%;
+    padding-inline-start: 0;
+}
+
+.workDetailFields > div > input {
+    min-height: 34px;
+    padding-inline: 8px;
+}
+
+.workDetailFields input:focus {
+    border-color: transparent;
+    background: #242428;
+}
+
+.workDetailFields .workDetailDate:has(> .sprintWarning) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 6px;
+}
+
+.workDetailDate > :is(.workDetailFieldLabel, .workDetailError, .workDetailOverdue) {
+    grid-column: 1 / -1;
+}
+
+.workDetailOverdue {
+    color: var(--color-error);
+    font-size: 12px;
+}
+
+.workDetailDate > .sprintWarning {
+    grid-column: 2;
+    grid-row: 2;
+}
+
+.workDetailFields .workDetailDate:not(:has(> input)):has(> .sprintWarning) {
+    grid-template-columns: max-content auto;
+    justify-content: start;
+}
+
+@supports selector(input::-webkit-datetime-edit-fields-wrapper) {
+    @media (forced-colors: none) {
+        .workDetailFields .workDetailDate:has(> input + .sprintWarning) {
+            grid-template-columns: minmax(0, 1fr);
+        }
+
+        .workDetailDate > input:has(+ .sprintWarning)::-webkit-datetime-edit-fields-wrapper {
+            /* The native calendar button stays outside the date segments. */
+            padding-inline-end: 19px;
+            background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ff5a65' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3'/%3E%3Cpath d='M12 9v4m0 4h.01'/%3E%3C/svg%3E") no-repeat right center / 14px;
+        }
+
+        .workDetailDate > input + .sprintWarning {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            overflow: hidden;
+            clip-path: inset(50%);
+        }
+    }
+}
+
+:is(.workDetailFact, .workDetailFields) span:not(.workDetailFactIcon) {
+    overflow-wrap: anywhere;
+}
+
+@media (max-width: 440px) {
+    .workDetailFields {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .workDetailDate {
+        grid-column: 1 / -1;
+    }
+}
+
+.workDetailPanel :where(input, textarea, .workDetailParent > button:not(.workDetailPickerTrigger)) {
+    min-width: 0;
+    max-width: 100%;
+    padding: 5px 7px;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+}
+
+.workDetailPanel :where(input, textarea, .workDetailParent > button:not(.workDetailPickerTrigger)):hover {
+    background: #1f1f23;
+}
+
+.workDetailPanel :where(input, textarea):focus {
+    outline: none;
+    border-color: var(--color-primary);
+}
+
+.workDetailPanel :where(input, textarea) {
+    width: 100%;
+}
+
+.workDetailText textarea {
+    display: block;
+    min-height: 86px;
+    padding: 9px 10px;
+    border-color: var(--work-detail-border);
+    border-radius: inherit;
+    background: var(--work-detail-surface);
+    resize: none;
+}
+
+.workDetailText textarea:focus {
+    border-color: var(--work-detail-border);
+    background: #242428;
+}
+
+.workDetailTitle input {
+    padding-inline: 8px;
+}
+
+.workDetailTitle input:focus {
+    border-color: transparent;
+    background: #242428;
+}
+
+.workDetailPanel :is(input[type="number"], input[type="date"]) {
+    font-variant-numeric: tabular-nums;
+}
+
+.workDetailParent > button:not(.workDetailPickerTrigger) {
+    text-align: start;
+    cursor: pointer;
+}
+
+.workDetailError {
+    color: var(--color-error);
+}
+
+.toolbarActions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+}
+
+.filterTrigger {
+    min-height: 38px;
+    font-size: 13px;
+    line-height: 20px;
+}
+
+.sprintAction {
+    align-items: center;
+    justify-content: center;
+    min-height: 38px;
+    padding: 0 14px;
+    border-color: var(--requirement-border);
+    border-radius: 8px;
+    font-size: 13px;
+    line-height: 20px;
+    white-space: nowrap;
+}
+
+.sprintAction svg,
+.filterTrigger > svg {
+    flex: none;
+}
+
+.backlogToolbar {
+    position: relative;
+    z-index: 2;
+}
+
+.filters summary::-webkit-details-marker {
+    display: none;
+}
+
+.filterTrigger:hover,
+.branchToggle:hover,
+.sprintActions > .sprintAction:hover {
+    background: #363637;
+    color: var(--color-white);
+}
+
+.filterMenu {
+    position: absolute;
+    inset: calc(100% + 8px) 0 auto auto;
+    display: grid;
+    grid-template-columns: minmax(100px, 1fr) minmax(0, 2fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+    width: min(420px, 100%);
+    height: clamp(240px, 58dvh, 320px);
+    border: 1px solid var(--requirement-border);
+    border-radius: 12px;
+    background: var(--color-card);
+    box-shadow: 0 12px 28px rgb(0 0 0 / 55%);
+    font-size: 13px;
+}
+
+.filters[open] .filterTrigger,
+.filterTrigger:has(+ :popover-open) {
+    border-color: var(--requirement-border);
+    color: var(--color-white);
+}
+
+.filterGroups,
+.filterValues {
+    display: grid;
+    align-content: start;
+    gap: 4px;
+    min-width: 0;
+    padding: 10px;
+}
+
+.filterGroups {
+    border-inline-end: 1px solid var(--requirement-border);
+}
+
+.filterValues {
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    min-height: 0;
+    padding-block-end: 4px;
+}
+
+.filterGroups button,
+.clearField {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    padding: 7px 8px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--color-text-secondary);
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+}
+
+.filterGroups button:hover,
+.filterOption:hover,
+.clearField:hover:enabled,
+.filterFooter button:hover:enabled {
+    background: #242526;
+}
+
+.filterGroups button[aria-pressed="true"] {
+    background: color-mix(in srgb, var(--color-primary) 10%, transparent);
+    color: var(--color-white);
+    box-shadow: inset 2px 0 var(--color-primary);
+}
+
+.filterCount {
+    color: inherit;
+    font-variant-numeric: tabular-nums;
+}
+
+.filterSearch,
+.filterOption {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    border-radius: 6px;
+}
+
+.filterSearch {
+    padding: 0 8px;
+    border: 1px solid var(--requirement-border);
+    color: var(--color-text-secondary);
+}
+
+.filterSearch:focus-within {
+    border-color: var(--color-white);
+}
+
+.filterSearch input {
+    width: 100%;
+    min-width: 0;
+    min-height: 34px;
+    border: 0;
+    outline: none;
+    background: transparent;
+    color: var(--color-text);
+    font: inherit;
+}
+
+.filterOptions {
+    min-height: 0;
+    overflow-y: auto;
+}
+
+.filterOptions p {
+    margin: 8px;
+    color: var(--color-text-secondary);
+}
+
+.filterOption {
+    min-height: 34px;
+    padding: 4px 8px;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+}
+
+.filterOption input {
+    flex: none;
+    margin: 0;
+    accent-color: var(--color-primary);
+}
+
+.filterOption .assignee {
+    flex: none;
+    color: var(--avatar-text);
+}
+
+.filterSelection {
+    display: grid;
+    grid-template-columns: auto auto;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-inline-end: 8px;
+    color: var(--color-text-secondary);
+    font-size: 13px;
+    font-weight: 400;
+    line-height: 20px;
+}
+
+.filterSelection .clearField,
+.filterSelection > span {
+    display: block;
+    font: inherit;
+}
+
+.clearField:disabled {
+    opacity: 0.45;
+    cursor: default;
+}
+
+.filterFooter {
+    grid-column: 1 / -1;
+    display: flex;
+    justify-content: flex-start;
+    padding: 4px 10px;
+    border-top: 1px solid var(--requirement-border);
+}
+
+.filterFooter:has(> :nth-child(2)) {
+    justify-content: space-between;
+}
+
+.filterFooter button {
+    min-height: 34px;
+    padding: 6px 8px;
+    border-radius: 6px;
+    font-size: 13px;
+    font-weight: 400;
+    line-height: 20px;
+}
+
+.planningGroups {
+    --planning-group-gap: 16px;
+    display: grid;
+    gap: var(--planning-group-gap);
+}
+
+.sprintGroup {
+    min-width: 0;
+}
+
+.sprintFooter {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
+    min-height: 24px;
+    gap: 12px;
+    margin: var(--planning-group-gap) 0 0;
+    padding-inline: 12px;
+    color: var(--color-text-secondary);
+    font-size: 14px;
+}
+
+.sprintFooterCount {
+    display: flex;
+    align-items: center;
+    gap: inherit;
+    text-align: end;
+}
+
+.sprintFooter::before,
+.sprintFooterCount::before {
+    flex: 1;
+    border-top: 2px solid color-mix(in srgb, currentColor 32%, transparent);
+    opacity: 0;
+    content: "";
+}
+
+@media (hover: hover) {
+    .sprintFooter:hover::before,
+    .sprintFooter:hover .sprintFooterCount::before {
+        opacity: 1;
+    }
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    .sprintFooter::before,
+    .sprintFooterCount::before {
+        transition: opacity 120ms ease-out;
+    }
+}
+
+.planningGroup {
+    min-width: 0;
+    padding: 12px;
+    border: 1px solid var(--requirement-border);
+    border-radius: 12px;
+    background: var(--color-card);
+    overflow: hidden;
+}
+
+.planningGroup[data-drop-target="true"] {
+    border-color: var(--color-primary);
+}
+
+.planningGroup[data-collapsed="true"] {
+    padding-block: 5px;
+}
+
+.planningGroup[data-collapsed="true"] > .groupHeader {
+    padding-block-end: 0;
+}
+
+.backlogHeading {
+    margin: 0;
+    font-size: inherit;
+}
+
+.workItemsEmpty {
+    display: grid;
+    min-height: 42px;
+    place-items: center;
+    margin: 0;
+    padding: 8px 12px;
+    border: 1px dashed var(--requirement-border);
+    border-radius: 10px;
+    color: var(--color-text-secondary);
+    font-size: 13px;
+    text-align: center;
+}
+
+.groupHeader {
+    font-size: 14px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 0 4px 10px;
+}
+
+.sprintHeading {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.selectionCheckbox {
+    flex: none;
+    width: 15px;
+    height: 15px;
+    margin: 0;
+    accent-color: var(--color-primary);
+    cursor: pointer;
+}
+
+.selectionCheckbox:disabled {
+    cursor: default;
+}
+
+.selectionPlaceholder {
+    flex: 0 0 15px;
+}
+
+@media (hover: hover) {
+    .rowCheckbox:not(:checked) {
+        opacity: 0;
+    }
+
+    tr:is(:hover, :focus-within) .rowCheckbox {
+        opacity: 1;
+    }
+}
+
+.groupToggle {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    min-height: 36px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--color-text);
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+}
+
+.groupToggle svg {
+    flex: none;
+    color: var(--color-text-secondary);
+}
+
+.groupToggle[aria-expanded="true"] svg:first-child {
+    transform: rotate(90deg);
+}
+
+.groupToggle strong {
+    overflow-wrap: anywhere;
+}
+
+.sprintMeta {
+    color: var(--color-text-secondary);
+}
+
+.sprintAction:enabled:is(:hover, :has(+ :popover-open)) {
+    background: #363637;
+    color: var(--color-white);
+}
+
+.sprintActions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+}
+
+.workItemStatusCounts {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    margin-inline-end: 8px;
+    white-space: nowrap;
+}
+
+.workItemStatusCounts > span {
+    --status-color: var(--color-text-secondary);
+    position: relative;
+    display: grid;
+    place-items: center;
+    min-width: 24px;
+    height: 24px;
+    color: var(--status-color);
+    line-height: 18px;
+    font-variant-numeric: tabular-nums;
+}
+
+.workItemStatusCounts svg {
+    stroke: currentColor;
+    stroke-dasharray: 0.8 0.2;
+}
+
+:is(.status, .workItemStatusCounts > span)[data-status="In progress"] {
+    --status-color: #9cc9f5;
+}
+
+:is(.status, .workItemStatusCounts > span)[data-status="In review"] {
+    --status-color: #fbbf24;
+}
+
+:is(.status, .workItemStatusCounts > span)[data-status="Done"] {
+    --status-color: var(--color-primary);
+}
+
+.sprintActions > .sprintAction {
+    min-height: 30px;
+    padding: 0 9px;
+    gap: 5px;
+    border-color: transparent;
+    color: var(--color-white);
+    font-size: inherit;
+    opacity: 1;
+}
+
+.sprintActions > .sprintAction:hover {
+    border-color: #363637;
+}
+
+@media (min-width: 1024px) {
+    .sprintActions {
+        --sprint-action-width: 9rem;
+        --sprint-menu-width: 24px;
+        --sprint-actions-gap: 4px;
+        gap: var(--sprint-actions-gap);
+    }
+
+    .sprintActions > .sprintAction {
+        box-sizing: border-box;
+        width: var(--sprint-action-width);
+        justify-content: flex-start;
+    }
+
+    .sprintActions:not(:has(> .branchToggle))::after {
+        content: "";
+        flex: 0 0 var(--sprint-menu-width);
+    }
+
+    .sprintActions:not(:has(> .sprintAction))::after {
+        flex-basis: calc(var(--sprint-action-width) + var(--sprint-menu-width) + var(--sprint-actions-gap));
+    }
+}
+
+.deleteSprint {
+    color: #ff8c91;
+}
+
+.addToSprint {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 42px;
+    margin-top: 8px;
+    padding: 0 10px;
+    border: 1px dashed var(--requirement-border);
+    border-radius: 8px;
+    background: transparent;
+    color: var(--color-text-secondary);
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.addToSprint:hover {
+    border-color: #747975;
+    background: #242526;
+    color: var(--color-white);
+}
+
+.quickCreate {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 6px;
+    margin-top: 8px;
+    padding: 0 8px;
+    min-height: 42px;
+    border: 1px solid var(--requirement-border);
+    border-radius: 8px;
+    background: #202021;
+}
+
+.quickCreate:focus-within {
+    border-color: #85e4d6;
+    box-shadow: inset 0 0 0 1px #85e4d6;
+}
+
+.quickCreateError {
+    grid-column: 1 / -1;
+    padding-block-end: 6px;
+    color: var(--color-error);
+    font-size: 12px;
+}
+
+.workDetailPanel .quickCreate:focus-within {
+    border-color: var(--work-detail-border);
+    background: #242428;
+    box-shadow: none;
+}
+
+.quickCreate > input {
+    min-width: 0;
+    min-height: 28px;
+    padding: 0 4px;
+    border: 0;
+    background: transparent;
+    color: var(--color-white);
+    font: inherit;
+    font-size: 13px;
+}
+
+.quickCreate > input::placeholder {
+    color: #b4b7b4;
+    opacity: 1;
+}
+
+.quickCreate > input:focus-visible {
+    outline: none;
+}
+
+.quickCreateType {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-width: var(--quick-create-type-width, 50px);
+    min-height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--color-text);
+    cursor: pointer;
+}
+
+.quickCreateType svg,
+.quickCreateSubmit svg {
+    flex: none;
+}
+
+.quickCreateType:is(:hover, :focus-visible, [aria-expanded="true"]) {
+    background: linear-gradient(#303032, #303032) center / 100% 24px no-repeat;
+}
+
+.quickCreateType:focus-visible {
+    outline: none;
+    background: #3a3a3c;
+}
+
+.workTypeIcon[data-type="Epic"] { color: #f27f99; }
+.workTypeIcon[data-type="Story"] { color: #9bd453; }
+.workTypeIcon[data-type="Task"] { color: var(--color-primary); }
+.workTypeIcon[data-type="Bug"] { color: #ff936e; }
+.workTypeIcon[data-type="Subtask"] { color: #c6a7f8; }
+
+.bugBadge {
+    --bug-color: #ffb071;
+    flex: none;
+    padding: 1px 6px;
+    border: 1px solid color-mix(in srgb, var(--bug-color) 36%, transparent);
+    border-radius: 4px;
+    background-color: color-mix(in srgb, var(--bug-color) 14%, transparent);
+    color: var(--bug-color);
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 14px;
+}
+
+.workTypeMenu {
+    font-size: 13px;
+    line-height: 20px;
+}
+
+.workTypeMenu button {
+    gap: 8px;
+}
+
+.workTypeMenu button > svg:first-child {
+    flex: none;
+    width: 14px;
+    height: 14px;
+}
+
+.workTypeMenu button > span {
+    flex: 1;
+}
+
+.quickCreateSubmit {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.quickCreate > button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 28px;
+    padding-block: 0;
+}
+
+.quickCreate > .quickCreateSubmit {
+    min-height: 24px;
+    padding-inline: 10px;
+    gap: 5px;
+    line-height: 18px;
+}
+
+.quickCreateSubmit svg {
+    width: 13px;
+    height: 13px;
+}
+
+.quickCreate > .quickCreateSubmit:enabled {
+    border-color: #fff;
+    background: #fff;
+    box-shadow: none;
+}
+
+.quickCreate > .quickCreateSubmit:enabled:hover {
+    border-color: var(--color-white);
+    background: var(--color-white);
+}
+
+.quickCreate .quickCreateSubmit:disabled {
+    background: #353537;
+    border-color: transparent;
+    color: #b4b7b4;
+    box-shadow: none;
+    cursor: default;
+}
+
+@media (max-width: 480px) {
+    .quickCreate {
+        gap: 3px;
+        padding-inline: 4px;
+    }
+
+    .quickCreateSubmit svg {
+        display: none;
+    }
+
+}
+
+.panel {
+    position: relative;
+    max-height: clamp(180px, calc(100dvh - var(--topbar-height) - 158px), 560px);
+    overflow: auto;
+    scrollbar-gutter: stable;
+    border: 1px solid var(--requirement-border);
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--color-white) 7%, var(--color-card));
+}
+
+.table {
+    --row-control-height: 26px;
+    --row-compact-height: 23px;
+    --row-compact-font-size: 12px;
+    width: 100%;
+    min-width: 680px;
+    table-layout: fixed;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: 13px;
+}
+
+.table th,
+.table td {
+    padding: 6px 12px;
+    border-bottom: 1px solid var(--requirement-border);
+    text-align: start;
+}
+
+.columnLabels th {
+    height: 0;
+    padding: 0;
+    border: 0;
+}
+
+.columnLabels span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+.table tbody tr:last-child td {
+    border-bottom: 0;
+}
+
+.table tbody td {
+    vertical-align: middle;
+}
+
+.table time,
+.sprintDueDate,
+.sprintWarning {
+    font-size: 14px;
+    font-weight: 500;
+}
+
+.table tbody td:is(:nth-last-child(6), :nth-last-child(5)) {
+    padding-inline: 12px 4px;
+    text-align: start;
+}
+
+.table tbody td:nth-last-child(-n + 4) {
+    padding-inline: 4px;
+    text-align: center;
+}
+
+.table tbody td:last-child {
+    padding-inline-end: 8px;
+}
+
+.table .itemButton span:last-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.table :is(.status, .storyPoints, .priorityIcon, .assignee, td:last-child .branchToggle) {
+    box-sizing: border-box;
+    height: var(--row-control-height);
+    vertical-align: middle;
+}
+
+.table .status:not(.statusEditor),
+.table :is(.storyPoints:not(input), td:last-child .branchToggle) {
+    display: inline-grid;
+    place-items: center;
+}
+
+.table .assignee {
+    width: var(--row-control-height);
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1;
+}
+
+.assigneeTrigger {
+    padding: 0;
+    border: 0;
+    cursor: pointer;
+}
+
+.assigneeTrigger:hover {
+    box-shadow: 0 0 0 2px var(--requirement-border);
+}
+
+.assigneePicker {
+    position-area: block-end span-inline-start;
+    position-try-fallbacks: flip-block, flip-inline;
+    width: min(304px, calc(100vw - 24px));
+    margin: 4px 0;
+    padding: 6px;
+    border: 1px solid var(--requirement-border);
+    border-radius: 8px;
+    background: var(--color-card);
+    color: var(--color-text);
+    box-shadow: 0 8px 20px rgb(0 0 0 / 35%);
+    text-align: start;
+}
+
+.assigneeSearch {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding-inline: 8px;
+    border: 1px solid var(--requirement-border);
+    border-radius: 5px;
+    color: var(--color-text-secondary);
+}
+
+.assigneeSearch input {
+    width: 100%;
+    min-height: 32px;
+    padding: 0;
+    border: 0;
+    outline: none;
+    background: transparent;
+    color: var(--color-text);
+    font: inherit;
+}
+
+.assigneeOptions {
+    max-height: 192px;
+    margin-block-start: 4px;
+    overflow: auto;
+}
+
+.assigneeOptions button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 36px;
+    padding: 4px 8px;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+}
+
+.assigneeOptions button:is(:hover, :focus-visible, [aria-pressed="true"]) {
+    background: color-mix(in srgb, var(--color-white) 9%, transparent);
+}
+
+.assigneeOptions .assignee {
+    flex: none;
+}
+
+.assigneeIdentity {
+    display: grid;
+    flex: 1;
+    min-width: 0;
+    gap: 2px;
+}
+
+.assigneeNameLine {
+    display: flex;
+    align-items: baseline;
+    gap: 5px;
+    min-width: 0;
+}
+
+.assigneeName,
+.assigneeEmail {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.assigneeTrigger:not([style]),
+.assigneeOptions .assignee:not([style]) {
+    background: var(--requirement-border);
+    color: var(--color-text-secondary);
+}
+
+.assigneeOptions small,
+.assigneeOptions p {
+    color: var(--color-text-secondary);
+}
+
+.assigneePicker[data-capacity-picker="true"] {
+    width: min(280px, calc(100vw - 32px));
+}
+
+.assigneeCapacity,
+.assigneeCapacityHint {
+    color: var(--color-text-secondary);
+    font-size: 12px;
+}
+
+.assigneeIdentity .assigneeCapacity[data-warning="true"] { color: #ffb071; }
+.assigneeCapacityHint { margin: 2px 4px 4px; }
+
+.assigneeLoadRow {
+    display: flex;
+    grid-column: 1 / -1;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 2px 12px;
+    min-width: 0;
+    padding: 5px 8px;
+    border-radius: 6px;
+    background: var(--work-detail-surface);
+    color: var(--color-text-secondary);
+    font-size: 12px;
+    line-height: 1.35;
+}
+
+.assigneeCurrentCapacity {
+    margin: 0;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+
+.assigneeCurrentCapacity[data-warning="true"] { color: #ffb071; }
+
+.table td:last-child .branchToggle {
+    width: 28px;
+}
+
+.table th.blockedColumn {
+    width: 32px;
+}
+
+.table td.blockedColumn {
+    padding-inline: 0;
+    text-align: center;
+}
+
+.table th:nth-last-child(6) {
+    width: 120px;
+}
+
+.table th:nth-last-child(5) {
+    width: 84px;
+}
+
+.table th:nth-last-child(4),
+.table th:nth-last-child(3),
+.table th:nth-last-child(2) {
+    width: 44px;
+}
+
+.table th:last-child {
+    width: 46px;
+}
+
+.storyPoints,
+.table .priorityIcon {
+    --row-control-height: var(--row-compact-height);
+    min-width: 26px;
+    padding: 1px 2px;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--color-white) 17%, var(--color-card));
+}
+
+.storyPoints {
+    display: inline-block;
+    color: var(--color-text);
+    font-size: var(--row-compact-font-size);
+    font-variant-numeric: tabular-nums;
+}
+
+.storyPointsInput {
+    appearance: textfield;
+    width: 26px;
+    font-family: inherit;
+    text-align: center;
+}
+
+.storyPointsInput::-webkit-inner-spin-button,
+.storyPointsInput::-webkit-outer-spin-button {
+    appearance: none;
+    margin: 0;
+}
+
+.storyPointsInput:hover,
+.table .priorityEditor:hover {
+    background: color-mix(in srgb, var(--color-white) 22%, var(--color-card));
+}
+
+.storyPointsInput:focus,
+.table .priorityEditor:focus-visible {
+    outline: 2px solid var(--focus-ring-color, var(--color-primary));
+    outline-offset: 0;
+    background: var(--color-card);
+}
+
+.priorityIcon {
+    display: inline-grid;
+    place-items: center;
+    vertical-align: middle;
+}
+
+.priorityEditor {
+    width: 26px;
+    cursor: pointer;
+}
+
+.table tr[draggable="true"] {
+    cursor: grab;
+}
+
+.table td {
+    color: var(--color-text-secondary);
+    overflow-wrap: anywhere;
+}
+
+.table tbody tr:hover {
+    background: color-mix(in srgb, var(--color-white) 10%, var(--color-card));
+}
+
+.table tbody tr[data-selected="true"] {
+    background: color-mix(in srgb, var(--color-primary) 16%, var(--color-card));
+}
+
+.table tr[data-drop-position="before"] > td {
+    box-shadow: inset 0 2px var(--color-primary);
+}
+
+.table tr[data-drop-position="after"] > td {
+    box-shadow: inset 0 -2px var(--color-primary);
+}
+
+.workDetailPanel .subtaskCard {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) repeat(3, auto);
+    align-items: center;
+    gap: clamp(8px, 3vw, 14px);
+    width: 100%;
+    min-height: 44px;
+    margin-top: 6px;
+    padding: 7px 12px;
+    border: 1px solid var(--work-detail-border);
+    border-radius: 8px;
+    background: var(--work-detail-surface);
+    color: var(--color-text);
+    font: inherit;
+    text-align: start;
+}
+
+.subtaskCard .workItemActionMenu {
+    min-width: 128px;
+    width: max-content;
+}
+
+.subtaskCard > .branchToggle {
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+}
+
+.subtaskStatus {
+    display: grid;
+    grid-template-columns: 24px 84px;
+    align-items: center;
+    gap: 0 4px;
+}
+
+.subtaskStatus > .status {
+    justify-self: start;
+}
+
+.subtaskAlertSlot {
+    display: grid;
+    place-items: center;
+}
+
+.subtaskAlert {
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--color-error);
+    cursor: pointer;
+}
+
+.subtaskAlert:hover {
+    background: color-mix(in srgb, var(--color-error) 12%, transparent);
+}
+
+@media (max-width: 360px) {
+    .subtaskCard .subtaskCardText {
+        gap: 5px;
+    }
+
+    .subtaskCard .status[data-status] {
+        padding-inline: 5px;
+        font-size: 11px;
+    }
+
+    .subtaskStatus {
+        grid-template-columns: 24px 74px;
+    }
+}
+
+.workDetailPanel .subtaskCard:hover {
+    background: #242428;
+}
+
+.subtaskCardText {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    color: var(--color-text-secondary);
+    white-space: nowrap;
+}
+
+.subtaskCardText > svg {
+    flex: none;
+}
+
+.subtaskCardTitle {
+    min-width: 0;
+    overflow: hidden;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    font: inherit;
+    text-align: start;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.itemCell,
+.itemButton {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.branchToggle,
+.itemButton {
+    border: 0;
+    background: transparent;
+    color: var(--color-text-secondary);
+    font: inherit;
+}
+
+.branchToggle {
+    display: grid;
+    flex: 0 0 24px;
+    place-items: center;
+    height: 24px;
+    padding: 0;
+    border-radius: 6px;
+}
+
+button.branchToggle,
+.itemButton {
+    cursor: pointer;
+}
+
+.branchToggle[aria-expanded="true"] svg {
+    transform: rotate(90deg);
+}
+
+.itemButton {
+    min-width: 0;
+    min-height: 28px;
+    padding: 0;
+    text-align: start;
+}
+
+.itemButton svg,
+.itemKey {
+    flex: none;
+}
+
+.itemButton span:last-child,
+.subtaskCardTitle {
+    color: var(--color-text);
+    font-weight: 600;
+}
+
+.itemButton:hover span:last-child,
+.subtaskCardTitle:hover {
+    text-decoration: underline;
+}
+
+.status {
+    display: inline-block;
+    padding: 2px 6px;
+    border: 1px solid var(--requirement-border);
+    border-radius: 6px;
+    white-space: nowrap;
+    font-size: 12px;
+}
+
+.status[data-status] {
+    padding: 2px 7px;
+    border-color: color-mix(in srgb, var(--status-color, var(--color-text-secondary)) 42%, transparent);
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--status-color, var(--color-text-secondary)) 14%, transparent);
+    color: var(--status-color, var(--color-text-secondary));
+}
+
+.blockedDot {
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    margin-inline-start: 5px;
+    border-radius: 50%;
+    background: #fca5a5;
+    vertical-align: middle;
+}
+
+.sprintDueDate {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+}
+
+.sprintWarning {
+    display: inline-flex;
+    flex: none;
+    color: var(--color-error);
+}
+
+.storyPointsError {
+    display: block;
+    margin-top: 4px;
+    color: var(--color-error);
+    font-size: 11px;
+    line-height: 1.25;
+}
+
+.table .status {
+    --row-control-height: var(--row-compact-height);
+    padding: 1px 6px;
+    font-size: var(--row-compact-font-size);
+    line-height: 16px;
+}
+
+:is(.table, .subtaskCard) .statusEditor {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-family: inherit;
+    cursor: pointer;
+}
+
+.statusEditor > svg {
+    flex: none;
+}
+
+.statusEditor:focus-visible,
+.itemOptionMenu button:focus-visible {
+    outline-color: var(--color-text-secondary);
+}
+
+.itemOptionMenu {
+    position-area: block-end span-inline-end;
+    position-try-fallbacks: flip-block, flip-inline;
+    width: 144px;
+    margin: 5px 0;
+    padding: 4px;
+}
+
+.itemOptionMenu,
+.itemOptionSurface {
+    border: 1px solid var(--requirement-border);
+    border-radius: 7px;
+    background: var(--color-card);
+    color: var(--color-text);
+    box-shadow: 0 8px 20px rgb(0 0 0 / 35%);
+}
+
+.itemOptionMenu button {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    padding: 6px 8px;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+}
+
+.workItemActionMenu {
+    position-area: block-end span-inline-start;
+    width: 186px;
+    overflow: visible;
+}
+
+.sprintActions > .workItemActionMenu {
+    font-size: 13px;
+}
+
+.moveMenuBranch {
+    --move-submenu-width: 184px;
+    --move-submenu-offset: 9px;
+    position: relative;
+}
+
+.moveSubmenu {
+    position: absolute;
+    inset-block-start: -5px;
+    inset-inline-end: 100%;
+    margin: 0;
+    width: var(--move-submenu-width);
+    max-height: min(320px, 60dvh);
+    overflow-y: auto;
+}
+
+.moveDestinations {
+    margin-block-start: 4px;
+    padding-block-start: 4px;
+    border-block-start: 1px solid var(--requirement-border);
+}
+
+.moveSubmenu button:disabled {
+    opacity: 0.45;
+    cursor: default;
+}
+
+.moveHint {
+    margin: 4px 8px;
+    color: var(--color-text-secondary);
+    font-size: 12px;
+}
+
+.workItemActionMenu > hr {
+    margin: 4px 0;
+    border: 0;
+    border-block-start: 1px solid var(--requirement-border);
+}
+
+@media (max-width: 520px) {
+    .moveSubmenu {
+        position: static;
+        width: 100%;
+        margin-block: 4px;
+    }
+}
+
+.workItemActionMenu[data-move-side="right"] .moveSubmenu {
+    left: calc(100% + var(--move-submenu-offset));
+    right: auto;
+}
+
+.workItemActionMenu[data-move-side="left"] .moveSubmenu {
+    right: calc(100% + var(--move-submenu-offset));
+}
+
+.workItemActionMenu:is([data-move-side="left"], [data-move-side="right"]) .moveMenuBranch::after {
+    position: absolute;
+    inset-block: 0;
+    width: var(--move-submenu-offset);
+    content: "";
+}
+
+.workItemActionMenu[data-move-side="right"] .moveMenuBranch::after { left: 100%; }
+.workItemActionMenu[data-move-side="left"] .moveMenuBranch::after { right: 100%; }
+
+.workItemActionMenu[data-move-side="inline"] .moveSubmenu {
+    position: static;
+    width: 100%;
+    margin-block: 4px;
+}
+
+.workItemActionMenu[data-move-side="left"] .moveMenuBranch > button svg { transform: rotate(180deg); }
+.workItemActionMenu[data-move-side="inline"] .moveMenuBranch > button svg { transform: rotate(90deg); }
+
+.itemOptionMenu button:is(:hover, :focus-visible, [aria-pressed="true"]) {
+    background: color-mix(in srgb, var(--color-white) 10%, transparent);
+    color: var(--color-white);
+}
+
+.workItemSelectionMenu:popover-open {
+    display: grid;
+    row-gap: 3px;
+}
+
+.workItemSelectionMenu > button[aria-pressed="true"]:not(:hover, :focus-visible) {
+    background: transparent;
+}
+
+.itemOptionMenu.workDetailPickerMenu {
+    --detail-option-height: 34px;
+    --detail-option-gap: 3px;
+    width: min(204px, calc(100vw - 32px));
+}
+
+.workDetailParent .workDetailPickerMenu {
+    width: min(280px, calc(100vw - 32px));
+}
+
+.workDetailPickerMenu:popover-open,
+.workDetailPickerList {
+    display: grid;
+    gap: var(--detail-option-gap);
+}
+
+.workDetailPickerList {
+    max-height: calc(4 * var(--detail-option-height) + 3 * var(--detail-option-gap));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+}
+
+.workDetailPickerMenu button {
+    height: var(--detail-option-height);
+    gap: 8px;
+    padding: 4px 8px;
+}
+
+.workDetailPickerMenu button > svg {
+    flex: none;
+}
+
+.itemOptionMenu.workDetailPickerMenu[data-variant="assignee"] {
+    --detail-option-height: 40px;
+    width: min(280px, calc(100vw - 32px));
+}
+
+.workDetailPickerMenu[data-variant="assignee"] .workDetailPickerList {
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: max-content;
+}
+
+.workDetailPickerMenu[data-variant="assignee"] button {
+    height: auto;
+    min-height: var(--detail-option-height);
+}
+
+.workDetailPickerMenu[data-capacity-picker="true"] .workDetailPickerList {
+    max-height: min(220px, 44dvh);
+}
+
+.workDetailPickerMenu button[data-capacity-option="true"] {
+    min-height: 44px;
+}
+
+.itemOptionMenu.workDetailPickerMenu[data-variant="related-work"] {
+    width: min(360px, calc(100vw - 32px));
+}
+
+.workDetailPickerMenu[data-variant="related-work"]:popover-open,
+.workDetailPickerMenu[data-variant="related-work"] .workDetailPickerList {
+    grid-template-columns: minmax(0, 1fr);
+    overflow-x: hidden;
+}
+
+.workDetailPickerMenu[data-variant="related-work"] button {
+    min-width: 0;
+}
+
+.workDetailPickerMenu .workDetailPickerSearch {
+    min-width: 0;
+    min-height: 32px;
+    padding: 4px 8px;
+    border: 1px solid var(--work-detail-border);
+    border-radius: 5px;
+    background: var(--work-detail-surface);
+    color: var(--color-text);
+    font: inherit;
+}
+
+.workDetailPickerEmpty {
+    padding: 4px 8px;
+    color: var(--color-text-secondary);
+}
+
+.workDetailPickerMenu button[aria-pressed="true"]:not(:hover, :focus-visible) {
+    background: transparent;
+}
+
+.workItemActionMenu > button.deleteSprint {
+    color: #ff8c91;
+}
+
+.priorityOption {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+}
+
+.priorityOption .priority {
+    display: inline-grid;
+    width: 16px;
+    place-items: center;
+    color: var(--color-text-secondary);
+}
+
+.groupToggle .status {
+    border-color: color-mix(in srgb, var(--color-primary) 35%, transparent);
+    color: var(--color-primary);
+}
+
+.groupToggle .status[data-sprint-status="ACTIVE"] {
+    background: color-mix(in srgb, var(--color-primary) 14%, transparent);
+}
+
+.groupToggle .status[data-sprint-status="COMPLETED"] {
+    border-color: var(--requirement-border);
+    color: var(--color-text-secondary);
+}
+
+dialog.backlogModal {
+    inset: 0;
+    width: min(calc(100% - 32px), 480px);
+    height: max-content;
+    max-height: calc(100dvh - 32px);
+    margin: auto;
+    border-radius: 12px;
+}
+
+dialog.backlogModal[open] {
+    animation: none;
+}
+
+.backlogModalFooter {
+    padding: 12px 20px;
+}
+
+.backlogModalButtons {
+    display: flex;
+    gap: inherit;
+}
+
+.backlogModalButtons[data-equal="true"] {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+}
+
+.backlogModal.deleteDialog {
+    width: min(calc(100% - 32px), 400px);
+    border-color: #242526;
+    background: #2b2c2f;
+}
+
+.deleteDialog > header {
+    padding: 14px 18px 4px 20px;
+    border-bottom: 0;
+}
+
+.deletedWorkItems {
+    max-height: min(65dvh, 480px);
+    overflow: auto;
+}
+
+.deletedWorkItems > .linkedWorkItems {
+    gap: 8px;
+}
+
+.deletedWorkItem {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 12px;
+    border: 1px solid var(--requirement-border);
+    border-radius: 8px;
+    overflow-wrap: anywhere;
+}
+
+.deletedWorkItem > div > div {
+    color: var(--color-text-secondary);
+    font-size: 12px;
+}
+
+.deletedWorkItem > button {
+    flex-shrink: 0;
+}
+
+.deletedWorkItem > button:enabled:is(:hover, :focus-visible) {
+    background: #363637;
+    color: var(--color-white);
+}
+
+.restoreNotice {
+    display: flex;
+    align-items: center;
+    justify-self: end;
+    gap: 8px;
+    max-width: min(360px, calc(100% - clamp(28px, 6vw, 48px)));
+    margin: 0 clamp(14px, 3vw, 24px) clamp(14px, 3vw, 24px);
+    padding: 8px 12px;
+    border: 1px solid var(--requirement-border);
+    border-radius: 8px;
+    background: var(--color-card);
+    box-shadow: 0 4px 12px #0005;
+    color: var(--color-text);
+    font-size: 13px;
+    overflow-wrap: anywhere;
+}
+
+.restoreNotice > svg {
+    flex: none;
+    color: var(--color-primary);
+}
+
+.restoreError {
+    margin: 4px 0 0;
+    color: #ff8c91;
+    font-size: 12px;
+}
+
+.deleteWarningIcon {
+    flex: none;
+    color: var(--color-error);
+}
+
+.deleteConfirmationForm .deleteImpact {
+    gap: 6px;
+    margin: 0;
+    padding: 8px 20px 4px 36px;
+    color: var(--color-text-secondary);
+    font-size: 14px;
+    list-style: disc outside;
+}
+
+.deleteConfirmationForm .deleteSprintPrompt {
+    padding: 8px 20px 4px;
+    font-size: 14px;
+    overflow-wrap: anywhere;
+}
+
+.deleteSprintPrompt > p {
+    margin: 0;
+}
+
+.deleteConfirmationForm > .backlogModalFooter {
+    padding: 12px 20px 18px;
+    border-top: 0;
+}
+
+:is(.deleteConfirmationForm, .availableHoursModal) .backlogModalButtons > button {
+    min-height: 34px;
+    border-radius: 8px;
+}
+
+:is(.deleteConfirmationForm, .availableHoursModal) .backlogModalButtons > button[type="button"] {
+    border-color: #37383b;
+    background: #37383b;
+}
+
+:is(.deleteConfirmationForm, .availableHoursModal) .backlogModalButtons > button[type="button"]:hover {
+    background: #414246;
+}
+
+.deleteConfirmationForm .deleteAction {
+    border-color: var(--color-error);
+    background: var(--color-error);
+    color: #1e1f21;
+}
+
+.deleteConfirmationForm .deleteAction:enabled:hover {
+    border-color: color-mix(in srgb, var(--color-error) 90%, var(--color-white));
+    background: color-mix(in srgb, var(--color-error) 90%, var(--color-white));
+}
+
+.sprintCompletionStats {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    margin: 0;
+    padding: 10px 0;
+    border: 1px solid var(--requirement-border);
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--color-white) 3%, transparent);
+}
+
+.sprintCompletionStats > div {
+    display: flex;
+    flex-direction: column-reverse;
+    gap: 2px;
+    padding: 0 6px;
+    text-align: center;
+}
+
+.sprintCompletionStats > div + div {
+    border-inline-start: 1px solid var(--requirement-border);
+}
+
+.sprintCompletionStats dt {
+    color: var(--color-text-secondary);
+    font-size: 12px;
+}
+
+.sprintCompletionStats dd {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.2;
+}
+
+.sprintReviewFacts {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 8px 20px;
+    margin: 0;
+}
+
+.sprintReviewFacts dt {
+    color: var(--color-text-secondary);
+}
+
+.sprintCapacityWarnings {
+    padding: 10px 12px;
+    border: 1px solid color-mix(in srgb, #ffb071 35%, var(--requirement-border));
+    border-radius: 8px;
+    color: #ffb071;
+}
+
+.sprintCapacityWarnings ul {
+    margin: 4px 0 0;
+    padding-inline-start: 20px;
+}
+
+dialog.availableHoursModal { width: min(calc(100% - 24px), 400px); }
+
+.availableHoursModal .availableHoursHeader { padding: 13px 16px; border-block-end: 0; }
+.availableHoursModal .availableHoursHeader h2 { font-size: 18px; }
+.availableHoursSubtitle { margin: 3px 0 0; color: var(--color-text-secondary); font-size: 12px; }
+.availableHoursModal .availableHoursBody { padding: 10px 16px; }
+.availableHoursModal .availableHoursFooter { padding: 10px 16px; border-block-start: 0; }
+.availableHoursFooter .backlogModalButtons > button { min-inline-size: 84px; box-shadow: none; }
+
+.sprintCapacityFields { display: grid; }
+.availableHoursRows { display: grid; grid-auto-rows: 1fr; }
+
+.availableHoursRow,
+.availableHoursColumns {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 4.5rem;
+    align-items: center;
+    gap: 10px;
+}
+
+.availableHoursColumns {
+    padding-block-end: 5px;
+    color: var(--color-text-secondary);
+    font-size: 12px;
+}
+
+.availableHoursColumns > :last-child { text-align: end; }
+
+.availableHoursModal .availableHoursRow { min-block-size: 48px; padding-block: 5px; gap: 10px; }
+
+.availableHoursPerson { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.availableHoursPerson .assignee { flex: 0 0 auto; }
+.availableHoursPerson .assigneeIdentity { overflow-wrap: anywhere; }
+.availableHoursEmail {
+    color: var(--color-text-secondary);
+    font-size: 12px;
+    line-height: 1.3;
+}
+
+.availableHoursInput {
+    position: relative;
+    inline-size: min(100%, 4.5rem);
+    justify-self: end;
+}
+.availableHoursInput > span {
+    position: absolute;
+    inset-inline-end: 9px;
+    inset-block-start: 50%;
+    transform: translateY(-50%);
+    pointer-events: none;
+    color: var(--color-text-secondary);
+}
+
+.availableHoursInput input,
+.sprintEstimateChoices select {
+    min-width: 0;
+    max-width: 100%;
+    padding: 6px 8px;
+    border: 1px solid var(--requirement-border);
+    border-radius: 6px;
+    background: var(--color-card);
+    color: inherit;
+    font: inherit;
+}
+
+.availableHoursModal .availableHoursInput input {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 32px;
+    padding-block: 4px;
+    padding-inline-end: 24px;
+    appearance: textfield;
+    font-variant-numeric: tabular-nums;
+}
+
+.availableHoursInput input::-webkit-inner-spin-button,
+.availableHoursInput input::-webkit-outer-spin-button { appearance: none; margin: 0; }
+
+.sprintEstimateChoices summary { cursor: pointer; }
+
+.sprintEstimateChoices label {
+    display: grid;
+    gap: 4px;
+    margin-block-start: 8px;
+}
+
+.sprintEstimateChoices small { color: var(--color-text-secondary); }
+
+.sprintReviewFacts dd,
+.sprintReviewList ul,
+.sprintReviewList h3,
+.sprintReviewNote,
+.sprintLifecycleError {
+    margin: 0;
+}
+
+.sprintReviewList h3 {
+    font-size: 14px;
+}
+
+.sprintReviewList ul {
+    padding: 0;
+    list-style: none;
+}
+
+.sprintReviewList li {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px 12px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--requirement-border);
+    overflow-wrap: anywhere;
+}
+
+.sprintReviewList[data-carryover="true"] {
+    max-height: min(220px, 32dvh);
+    overflow-y: auto;
+    scrollbar-width: thin;
+}
+
+.sprintReviewList[data-carryover="true"] li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 96px;
+    justify-items: start;
+    gap: 8px;
+    padding: 7px 10px;
+    border-bottom-color: var(--sprint-carryover-border);
+}
+
+.sprintReviewList[data-carryover="true"] li:hover {
+    background-color: color-mix(in srgb, var(--color-white) 2%, var(--color-card));
+}
+
+.sprintReviewList[data-carryover="true"] li:last-child {
+    border-bottom: 0;
+}
+
+.sprintReviewList[data-carryover="true"] .sprintReviewItem {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    width: 100%;
+    min-width: 0;
+    font-size: 13px;
+}
+
+.sprintReviewList[data-carryover="true"] .sprintReviewTitle {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.sprintReviewList[data-carryover="true"] .itemKey {
+    flex: none;
+    color: var(--color-text-secondary);
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+.sprintNotes {
+    display: grid;
+    gap: 6px;
+}
+
+.sprintCompletionFields {
+    grid-auto-rows: max-content;
+}
+
+.sprintCarryover {
+    --sprint-carryover-border: #30302e;
+    min-width: 0;
+    overflow: hidden;
+    border: 1px solid var(--sprint-carryover-border);
+    border-radius: 12px;
+    background-color: var(--color-card);
+}
+
+.sprintCarryover > summary {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 36px;
+    padding: 6px 10px;
+    background-color: #242526;
+    color: color-mix(in srgb, var(--color-text-secondary) 80%, var(--color-white));
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    list-style: none;
+}
+
+.sprintCarryover > summary::-webkit-details-marker {
+    display: none;
+}
+
+.sprintCarryover > summary svg {
+    flex: none;
+    color: var(--color-text-secondary);
+}
+
+.sprintCarryover[open] > summary svg { transform: rotate(90deg); }
+.sprintCarryover[open] > summary { box-shadow: inset 0 -1px var(--sprint-carryover-border); }
+.sprintCarryover > summary:hover {
+    background-color: color-mix(in srgb, var(--color-white) 5%, #242526);
+    color: var(--color-text);
+}
+
+.sprintNoteEditor {
+    display: grid;
+    gap: 10px;
+}
+
+.sprintNoteActions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+}
+
+.sprintNoteActions > button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 40px;
+    padding: 6px 8px;
+    border: 1px solid var(--requirement-border);
+    border-radius: 6px;
+    background: transparent;
+    color: var(--color-text);
+    font: inherit;
+    cursor: pointer;
+}
+
+.sprintNoteActions svg { flex: none; }
+
+.sprintNoteActions > button[aria-expanded="true"],
+.sprintNoteActions > button:hover {
+    background: color-mix(in srgb, var(--color-white) 6%, transparent);
+}
+
+.sprintCarryover > summary:focus-visible,
+.sprintReviewList[data-carryover="true"]:focus-visible,
+.sprintNoteActions > button:focus-visible {
+    outline: 2px solid var(--focus-ring-color, var(--color-primary));
+    outline-offset: 2px;
+}
+
+.sprintCarryover > summary:focus-visible,
+.sprintReviewList[data-carryover="true"]:focus-visible { outline-offset: -2px; }
+
+.sprintNoteEditor textarea {
+    display: block;
+    width: 100%;
+}
+
+.backlogModal .sprintNoteEditor textarea:focus {
+    border-color: #30302e;
+    background: color-mix(in srgb, #1e1e1f 91%, var(--color-white));
+    box-shadow: none;
+}
+
+.sprintReviewNote {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.sprintSavedNote {
+    display: grid;
+    gap: 4px;
+    padding: 8px 10px;
+    border: 1px solid var(--requirement-border);
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--color-white) 3%, transparent);
+}
+
+.sprintSavedNote :is(h3, p) { margin: 0; }
+.sprintSavedNote h3 { font-size: 13px; }
+.sprintSavedNote p {
+    color: var(--color-text-secondary);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.sprintLifecycleError {
+    color: var(--color-error);
+}
+
+.priority[data-priority="High"],
+.priorityIcon svg,
+.priorityOption svg {
+    color: #f3bf8a;
+}
+
+.assignee {
+    display: inline-grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: var(--avatar-background);
+    color: var(--avatar-text);
+    font-size: 10px;
+    font-weight: 600;
+}
+
+.page h3 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 6px;
+    font-size: 14px;
+}
+
+.page h3 + p {
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+
+@media (max-width: 600px) {
+    .panel {
+        max-height: 55dvh;
+    }
+}
+.sprintFields {
+    --sprint-input-border: #30302e;
+    --sprint-input-background: #1e1e1f;
+    --sprint-input-radius: 8px;
+    --sprint-input-inset: 10px;
+
+}
+
+.sprintFields > label > :is(input, textarea),
+.dateTimeFields {
+    border: 1px solid var(--sprint-input-border);
+    border-radius: var(--sprint-input-radius);
+    background: var(--sprint-input-background);
+}
+
+.sprintFields > label > :is(input, textarea):focus,
+.dateTimeFields:not([data-calculated="true"]):focus-within {
+    border-color: var(--color-primary);
+}
+
+.sprintDuration {
+    position: relative;
+    display: block;
+}
+
+.sprintDuration select {
+    display: block;
+    appearance: none;
+    width: 100%;
+    height: var(--editor-input-height);
+    padding-inline: calc(var(--sprint-input-inset) + 1px) 36px;
+    border: 0;
+    border-radius: var(--sprint-input-radius);
+    background: var(--sprint-input-background);
+    color: var(--color-text);
+    font-family: inherit;
+}
+
+.sprintDuration select:focus-visible {
+    outline: 1px solid var(--focus-ring-color, var(--color-primary));
+    outline-offset: -1px;
+}
+
+.sprintDuration svg {
+    position: absolute;
+    inset-inline-end: calc(var(--sprint-input-inset) + 1px);
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--color-text);
+    pointer-events: none;
+}
+
+@supports (appearance: base-select) and selector(::picker(select)) {
+    .sprintDuration select,
+    .sprintDuration select::picker(select) {
+        appearance: base-select;
+    }
+
+    .sprintDuration select::picker-icon {
+        display: none;
+    }
+
+    .sprintDuration select {
+        display: flex;
+        align-items: center;
+    }
+
+    .sprintDuration select:open {
+        outline: 1px solid var(--focus-ring-color, var(--color-primary));
+        outline-offset: -1px;
+    }
+
+    .sprintDuration select::picker(select) {
+        margin-block: 4px;
+        padding: 4px;
+        border: 0;
+        border-radius: var(--sprint-input-radius);
+        background: var(--sprint-input-background);
+        color: var(--color-text);
+        box-shadow: 0 8px 20px rgb(0 0 0 / 35%);
+    }
+
+    .sprintDuration option {
+        gap: 8px;
+        padding: 8px var(--sprint-input-inset);
+        border-radius: 4px;
+        background: transparent;
+    }
+
+    .sprintDuration option::checkmark {
+        display: none;
+    }
+
+    .sprintDuration option::before {
+        content: "";
+        flex: 0 0 3px;
+        height: 14px;
+        border-radius: 2px;
+        background: transparent;
+    }
+
+    .sprintDuration option:is(:hover, :focus-visible) {
+        background: color-mix(in srgb, var(--color-text) 8%, var(--sprint-input-background));
+    }
+
+    .sprintDuration option:is(:hover, :focus-visible)::before {
+        background: var(--color-text-secondary);
+    }
+
+    .sprintDuration option:checked::before {
+        background: var(--color-primary);
+    }
+}
+
+.sprintSchedule {
+    display: grid;
+    gap: 12px;
+}
+
+.sprintScheduleRow {
+    min-width: 0;
+}
+
+.sprintScheduleRow > label {
+    margin-bottom: 6px;
+    color: color-mix(in srgb, var(--color-text-secondary) 82%, var(--color-card));
+    font-weight: 600;
+}
+
+.dateTimeFields {
+    display: grid;
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    color-scheme: dark;
+}
+
+.sprintSchedule .dateTimeFields input {
+    min-width: 0;
+    min-height: calc(var(--editor-input-height) - 2px);
+    padding: 7px var(--sprint-input-inset);
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    outline: none;
+}
+
+.sprintTimeField {
+    position: relative;
+    min-width: 0;
+    border-inline-start: 1px solid var(--sprint-input-border);
+}
+
+.sprintSchedule .sprintTimeField input {
+    padding-inline-end: 32px;
+    text-overflow: ellipsis;
+}
+
+.sprintTimeField input::placeholder {
+    color: var(--color-text-secondary);
+    opacity: 1;
+}
+
+.sprintTimeTrigger,
+.sprintTimeIcon {
+    position: absolute;
+    inset-inline-end: 6px;
+    top: 50%;
+    transform: translateY(-50%);
+}
+
+.sprintTimeTrigger {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--color-text);
+    cursor: pointer;
+}
+
+.sprintTimeIcon {
+    inset-inline-end: 13px;
+    color: var(--color-text-secondary);
+    pointer-events: none;
+}
+
+.sprintTimeMenu {
+    position-area: block-end span-inline-start;
+    position-try-fallbacks: flip-block;
+    width: 152px;
+    max-height: 208px;
+    margin: 4px 0;
+    padding: 4px;
+    overflow-y: auto;
+    border: 1px solid var(--sprint-input-border);
+    border-radius: var(--sprint-input-radius);
+    background: var(--sprint-input-background);
+    color: var(--color-text);
+    box-shadow: 0 8px 20px rgb(0 0 0 / 35%);
+}
+
+.sprintTimeMenu > button {
+    display: block;
+    width: 100%;
+    padding: 7px 10px;
+    border: 0;
+    border-inline-start: 2px solid transparent;
+    border-radius: 4px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 14px;
+    text-align: start;
+    cursor: pointer;
+}
+
+.sprintTimeTrigger:hover,
+.sprintTimeMenu > button:is(:hover, :focus-visible) {
+    background: color-mix(in srgb, var(--color-text) 8%, var(--sprint-input-background));
+}
+
+.sprintTimeMenu > button[aria-pressed="true"] {
+    border-inline-start-color: var(--color-primary);
+}
+
+.sprintSchedule .dateTimeFields input:not([readonly]):focus {
+    background-color: color-mix(in srgb, var(--color-white) 5%, transparent);
+}
+
+.dateTimeFields input[type="date"][data-empty="true"],
+.dateTimeFields[data-calculated="true"] input {
+    color: var(--color-text-secondary);
+}
+
+.dateTimeFields[data-calculated="true"] input::-webkit-calendar-picker-indicator {
+    display: block;
+    visibility: visible;
+    opacity: 0.62;
+    pointer-events: none;
+}
+
+dialog.sprintCreateDrawer {
+    width: min(100%, 480px);
+}
+
+.workDetailDrawer > .sprintCreateHeader {
+    position: relative;
+    padding: 10px var(--work-detail-inset);
+    border-bottom: 0;
+}
+
+.sprintCreateHeader::after {
+    position: absolute;
+    inset-inline: var(--work-detail-inset);
+    inset-block-end: 0;
+    border-bottom: 1px solid var(--work-detail-border);
+    content: "";
+    pointer-events: none;
+}
+
+.sprintCreateHeader h2 {
+    font-size: 18px;
+    font-weight: 600;
+}
+
+.sprintCreateHeader h2 > svg {
+    stroke-width: 1.6;
+}
+
+.sprintCreateForm .sprintFields {
+    --editor-input-height: 42px;
+    --sprint-input-border: var(--work-detail-border);
+    --sprint-input-background: var(--work-detail-surface);
+    gap: clamp(14px, 3.2dvh, 24px);
+    min-height: 0;
+    padding: clamp(16px, 3.4dvh, 26px) var(--work-detail-inset);
+    overscroll-behavior: contain;
+}
+
+.sprintCreateForm .sprintFields > label,
+.sprintCreateDuration,
+.sprintCreateForm .sprintScheduleRow {
+    color: var(--color-text-secondary);
+    font-size: 12px;
+    font-weight: 500;
+}
+
+.sprintCreateDuration {
+    display: grid;
+    min-width: 0;
+    gap: 6px;
+}
+
+.sprintCreateForm .sprintFields > label > input,
+.sprintCreateForm .sprintCreateDuration > button {
+    min-width: 0;
+    min-height: var(--editor-input-height);
+    padding: 6px 10px;
+    border: 1px solid var(--work-detail-border);
+    border-radius: 8px;
+    background: var(--work-detail-surface);
+    color: var(--color-text);
+    font-size: 14px;
+    font-weight: 400;
+}
+
+.sprintCreateForm .sprintFields > label > :is(input, textarea):focus,
+.sprintCreateForm .dateTimeFields:not([data-calculated="true"]):focus-within {
+    border-color: var(--work-detail-border);
+    background: #242428;
+    box-shadow: none;
+}
+
+.sprintCreateForm .sprintSchedule {
+    display: contents;
+}
+
+.sprintCreateForm .sprintScheduleRow {
+    display: grid;
+    gap: 6px;
+}
+
+.sprintCreateForm .sprintScheduleRow > label {
+    margin: 0;
+    color: inherit;
+    font-weight: inherit;
+}
+
+.sprintCreateForm .sprintCreateDuration > button::before {
+    inset: 0;
+}
+
+.sprintCreateDuration > [popover] {
+    position-area: block-end span-inline-start;
+}
+
+.sprintCreateForm .sprintFields > label > textarea {
+    min-height: clamp(84px, 15dvh, 104px);
+    background: var(--work-detail-surface);
+    font-size: 14px;
+}
+
+.sprintCreateForm .sprintFields > label > textarea:focus {
+    background: #242428;
+}
+
+.sprintCreateForm .dateTimeFields input {
+    font-size: 14px;
+}
+
+.sprintCreateForm > .sprintFields + div {
+    padding: 12px var(--work-detail-inset);
+    border-color: var(--work-detail-border);
+}
+
+.sprintCreateForm > .sprintFields + div > button {
+    min-height: 36px;
+    min-inline-size: 76px;
+    padding-inline: 10px;
+    border-radius: 8px;
+    box-shadow: none;
+}
+
+.sprintCreateForm > .sprintFields + div > button[type="button"] {
+    border: 1px solid var(--work-detail-border);
+}
+
+

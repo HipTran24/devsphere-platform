@@ -1,0 +1,30 @@
+.dimensions {
+    --workspace-section-max-width: 1546px;
+    --workspace-section-padding: 32px;
+    --workspace-section-inline-padding: 64px;
+    --workspace-section-gap: 20px;
+    --workspace-sidebar-width: 138px;
+    --workspace-search-height: 40px;
+    --workspace-pagination-height: 30px;
+    --workspace-content-spacing: 20px;
+    --workspace-table-header-height: 40px;
+    --workspace-table-min-width: 520px;
+    --workspace-table-row-height: calc(
+        (100svh - var(--workspace-navbar-height, 64px) - 2 * var(--workspace-section-padding) -
+        var(--workspace-search-height) - var(--workspace-pagination-height) - 2 * var(--workspace-content-spacing) -
+        var(--workspace-table-header-height) - 2px) / var(--table-rows-per-page)
+    );
+}
+
+@media (min-width: 641px) and (max-height: 700px) {
+    .dimensions {
+        --workspace-content-spacing: 14px;
+    }
+}
+
+@media (max-width: 640px) {
+    .dimensions {
+        --workspace-section-inline-padding: 24px;
+        --workspace-table-row-height: 47px;
+    }
+}
