@@ -3,9 +3,12 @@ package com.project.devsphere.workitem.application;
 import com.project.devsphere.identity.application.AccessPolicy;
 import com.project.devsphere.identity.application.SessionService;
 import com.project.devsphere.identity.domain.ProjectRole;
+import com.project.devsphere.operations.infrastructure.cache.PostCommitCacheEvictor;
 import com.project.devsphere.workitem.api.dto.CreateDependencyRequest;
 import com.project.devsphere.workitem.api.dto.WorkItemDependencyResponse;
 import com.project.devsphere.workspace.application.WorkspaceProjectException;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
@@ -23,10 +26,20 @@ public class DependencyService {
 
     private final JdbcTemplate jdbcTemplate;
     private final AccessPolicy accessPolicy;
+    private final PostCommitCacheEvictor cacheEvictor;
 
     public DependencyService(JdbcTemplate jdbcTemplate, AccessPolicy accessPolicy) {
+        this(jdbcTemplate, accessPolicy, null);
+    }
+
+    @Autowired
+    public DependencyService(
+            JdbcTemplate jdbcTemplate,
+            AccessPolicy accessPolicy,
+            ObjectProvider<PostCommitCacheEvictor> cacheEvictorProvider) {
         this.jdbcTemplate = Objects.requireNonNull(jdbcTemplate, "jdbcTemplate must not be null");
         this.accessPolicy = Objects.requireNonNull(accessPolicy, "accessPolicy must not be null");
+        this.cacheEvictor = cacheEvictorProvider != null ? cacheEvictorProvider.getIfAvailable() : null;
     }
 
     private static final RowMapper<WorkItemDependencyResponse> DEPENDENCY_MAPPER = (rs, rowNum) -> new WorkItemDependencyResponse(
@@ -97,6 +110,7 @@ public class DependencyService {
             handleDependencyException(e);
         }
 
+        evictProjectCaches(projectId);
         return getDependency(projectId, id);
     }
 
@@ -145,6 +159,13 @@ public class DependencyService {
 
         if (rows == 0) {
             throw WorkspaceProjectException.notFound("Dependency not found");
+        }
+        evictProjectCaches(projectId);
+    }
+
+    private void evictProjectCaches(UUID projectId) {
+        if (cacheEvictor != null) {
+            cacheEvictor.evictProjectCaches(projectId);
         }
     }
 

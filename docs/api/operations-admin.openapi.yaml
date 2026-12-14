@@ -1,8 +1,12 @@
 openapi: 3.1.0
 info:
-  title: DevSphere Operations & Background Jobs Admin API
-  version: 1.0.0
-  description: Operations administration endpoints for audit logs, background jobs, and Quartz scheduler control in DevSphere.
+  title: DevSphere Operations, Cache, Realtime & Background Jobs Admin API
+  version: 1.2.0
+  description: >-
+    System-administrator operations console endpoints for queue health, live WebSocket telemetry,
+    tiered Redis/fallback cache stats and eviction, external integration circuit-breaker status and reset,
+    background job inspection/retry/requeue/dispatch, Quartz trigger management, and non-prod demo seeding.
+    Every response carries Cache-Control: no-store.
 servers:
   - url: /api/v1/admin/operations
     description: Operations Admin base path
@@ -11,94 +15,372 @@ security:
   - BearerAuth: []
 
 paths:
-  /audit/summary:
+  /health:
     get:
-      summary: Get audit log summary statistics
-      operationId: getAuditSummary
+      summary: Get aggregated operations health
+      operationId: getOperationsHealth
       responses:
         '200':
-          description: Summary of audit log activity
+          description: Operations health snapshot
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AuditSummaryResponse'
+                $ref: '#/components/schemas/OperationsHealthResponse'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
 
-  /audit/export:
+  /realtime:
     get:
-      summary: Export audit logs to sanitized CSV
-      operationId: exportAuditCsv
+      summary: Get live WebSocket and authenticated STOMP session telemetry
+      operationId: getOperationsRealtime
+      responses:
+        '200':
+          description: Realtime WebSocket session counters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationsRealtimeResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /cache/stats:
+    get:
+      summary: Get tiered cache metrics and Redis circuit-breaker state
+      operationId: getOperationsCacheStats
+      responses:
+        '200':
+          description: Snapshot of tiered Redis and fallback cache metrics
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CacheStatsResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /cache/evict:
+    post:
+      summary: Evict tiered cache entries administratively
+      description: >-
+        Evicts a single key, a full named cache region, or all DevSphere caches. Records an
+        OPERATIONS_CACHE_EVICTED audit log entry. Parameters may be passed via query params or JSON body.
+      operationId: evictOperationsCaches
       parameters:
-        - name: limit
+        - name: cacheName
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [control-tower-cpm, project-summary, workspace-ai-config]
+        - name: key
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 256
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CacheEvictRequest'
+      responses:
+        '200':
+          description: Cache eviction completed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CacheEvictResponse'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /resilience:
+    get:
+      summary: Get external integration circuit-breaker and bulkhead status
+      description: >-
+        Returns live state, failure counters, short-circuit/bulkhead rejection counts, and concurrency limits
+        for all registered outbound integration circuit breakers (ai, github).
+      operationId: getOperationsResilience
+      responses:
+        '200':
+          description: Circuit-breaker status snapshot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResilienceStatusResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /resilience/{name}/reset:
+    post:
+      summary: Manually reset an external integration circuit breaker to CLOSED
+      description: >-
+        Resets the named integration circuit breaker (ai or github) back to CLOSED, zeroes
+        consecutiveFailures, clears openedAt, and records a CIRCUIT_BREAKER_RESET audit log entry.
+      operationId: resetOperationsCircuitBreaker
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [ai, github]
+      responses:
+        '200':
+          description: Circuit breaker reset to CLOSED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BreakerStatus'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /jobs:
+    get:
+      summary: Search dispatchable background jobs
+      operationId: listOperationsJobs
+      parameters:
+        - name: page
           in: query
           required: false
           schema:
             type: integer
-            default: 1000
+            minimum: 0
+            maximum: 10000
+            default: 0
+        - name: size
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: jobKind
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [QUEUED, RUNNING, SUCCESS, FAILED]
+        - name: workspaceId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: projectId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
       responses:
         '200':
-          description: Sanitized CSV file stream
-          content:
-            text/csv:
-              schema:
-                type: string
-                format: binary
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-
-  /jobs/stats:
-    get:
-      summary: Get background job queue statistics
-      operationId: getJobStats
-      responses:
-        '200':
-          description: Current job counts by status and kind
+          description: Paginated list of background jobs
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/JobStatsResponse'
+                $ref: '#/components/schemas/BackgroundJobPageResponse'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
-  /jobs/dead-letters:
+  /resilience:
     get:
-      summary: List dead-letter background jobs
-      operationId: listDeadLetters
+      summary: Get external integration circuit-breaker and bulkhead status
+      description: >-
+        Returns live state, failure counters, short-circuit/bulkhead rejection counts, and concurrency limits
+        for all registered outbound integration circuit breakers (ai, github).
+      operationId: getOperationsResilience
+      responses:
+        '200':
+          description: Circuit-breaker status snapshot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResilienceStatusResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /resilience/{name}/reset:
+    post:
+      summary: Manually reset an external integration circuit breaker to CLOSED
+      description: >-
+        Resets the named integration circuit breaker (ai or github) back to CLOSED, zeroes
+        consecutiveFailures, clears openedAt, and records a CIRCUIT_BREAKER_RESET audit log entry.
+      operationId: resetOperationsCircuitBreaker
       parameters:
-        - name: limit
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [ai, github]
+      responses:
+        '200':
+          description: Circuit breaker reset to CLOSED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BreakerStatus'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /jobs/{jobId}/retry:
+    post:
+      summary: Retry a FAILED background job within its remaining attempt budget
+      operationId: retryOperationsJob
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Job transitioned back to QUEUED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BackgroundJobResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/StateTransitionInvalid'
+
+  /jobs/{jobId}/requeue:
+    post:
+      summary: Requeue a FAILED or dead-lettered background job
+      description: >-
+        Resets a FAILED dispatchable job back to QUEUED with attempts=0. For WEBHOOK_RETRY jobs,
+        also resets exhausted github_events retry budgets when applicable and records BACKGROUND_JOB_REQUEUED.
+      operationId: requeueOperationsJob
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Job requeued with reset attempt counter
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BackgroundJobResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/StateTransitionInvalid'
+
+  /jobs/dispatch:
+    post:
+      summary: Manually dispatch pending outbox jobs
+      operationId: dispatchOperationsJobs
+      parameters:
+        - name: maxJobs
           in: query
+          required: false
           schema:
             type: integer
             default: 50
+        - name: jobKind
+          in: query
+          required: false
+          schema:
+            type: string
       responses:
         '200':
-          description: List of permanently failed jobs
+          description: Dispatch summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DispatchResultResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /outbox/stats:
+    get:
+      summary: Get background job queue statistics
+      operationId: getOutboxStats
+      responses:
+        '200':
+          description: Current job counts by kind and status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobQueueStatsResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /quartz/triggers:
+    get:
+      summary: List all registered Quartz triggers
+      operationId: listQuartzTriggers
+      responses:
+        '200':
+          description: Array of Quartz trigger details
           content:
             application/json:
               schema:
                 type: array
                 items:
-                  $ref: '#/components/schemas/JobRecord'
+                  $ref: '#/components/schemas/QuartzTriggerResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
-  /jobs/retry-failed:
+  /quartz/triggers/{jobName}/trigger:
     post:
-      summary: Re-queue failed background jobs for execution
-      operationId: retryFailedJobs
-      responses:
-        '200':
-          description: Count of re-queued jobs
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  retriedCount:
-                    type: integer
-
-  /jobs/{jobName}/trigger:
-    post:
-      summary: Trigger immediate execution of a registered Quartz job
+      summary: Trigger immediate execution of a whitelisted Quartz job
       operationId: triggerQuartzJob
       parameters:
         - name: jobName
@@ -107,54 +389,86 @@ paths:
           schema:
             type: string
       responses:
-        '200':
-          description: Trigger status
+        '202':
+          description: Quartz job trigger accepted
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/JobActionResponse'
+                $ref: '#/components/schemas/QuartzTriggerResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
 
-  /jobs/{jobName}/pause:
+  /seed-demo:
     post:
-      summary: Pause a Quartz job trigger
-      operationId: pauseQuartzJob
-      parameters:
-        - name: jobName
-          in: path
-          required: true
-          schema:
-            type: string
+      summary: Idempotently seed non-production demo data
+      description: Restricted to non-prod profiles with devsphere.seed.demo.enabled=true. Always returns 403 DEMO_SEED_DISABLED in production.
+      operationId: seedDemoData
       responses:
         '200':
-          $ref: '#/components/responses/JobActionSuccess'
+          description: Demo data seeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoSeedResultResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
-  /jobs/{jobName}/resume:
-    post:
-      summary: Resume a paused Quartz job trigger
-      operationId: resumeQuartzJob
-      parameters:
-        - name: jobName
-          in: path
-          required: true
-          schema:
-            type: string
-      responses:
-        '200':
-          $ref: '#/components/responses/JobActionSuccess'
-
-  /quartz/jobs:
+  /backups:
     get:
-      summary: List all registered Quartz jobs and triggers
-      operationId: listQuartzJobs
+      summary: Inspect encrypted backup readiness and artifact metadata
+      description: Returns database table/size metrics and redacted backup artifact status (UNCONFIGURED, MISSING, HEALTHY, or STALE). Never exposes filesystem paths or secret material.
+      operationId: getBackupStatus
       responses:
         '200':
-          description: Array of Quartz job details
+          description: Backup readiness summary
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/QuartzJobDetail'
+                $ref: '#/components/schemas/BackupStatusResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /backups/verify:
+    post:
+      summary: Enqueue and immediately run a BACKUP_CHECK verification job
+      description: Enqueues BACKUP_CHECK, dispatches it synchronously, audits BACKUP_CHECK_TRIGGERED, and returns the updated backup status summary.
+      operationId: verifyBackupNow
+      responses:
+        '200':
+          description: Backup verification executed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BackupStatusResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /maintenance/purge-expired:
+    post:
+      summary: Purge bounded expired operational records while preserving audit_logs
+      description: Deletes expired/old auth_sessions, expired auth_tokens, old terminal background_jobs, and old DONE github_events in bounded batches. Never deletes or modifies audit_logs; appends an OPERATIONS_RETENTION_PURGED audit record.
+      operationId: purgeExpiredOperationsData
+      responses:
+        '200':
+          description: Retention purge counts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RetentionPurgeResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
 components:
   securitySchemes:
@@ -166,79 +480,433 @@ components:
   responses:
     Unauthorized:
       description: Authentication required
-    Forbidden:
-      description: Insufficient privileges (requires ROLE_ADMIN)
-    JobActionSuccess:
-      description: Action completed successfully
       content:
-        application/json:
+        application/problem+json:
           schema:
-            $ref: '#/components/schemas/JobActionResponse'
+            $ref: '#/components/schemas/ProblemDetail'
+    Forbidden:
+      description: Insufficient privileges (requires ROLE_ADMIN) or feature disabled in current profile
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+    NotFound:
+      description: Target resource was not found
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+    ValidationFailed:
+      description: Input validation failed
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+    StateTransitionInvalid:
+      description: Job state transition invalid or concurrent modification detected
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
 
   schemas:
-    AuditSummaryResponse:
+    ProblemDetail:
+      type: object
+      required:
+        - status
+        - title
+      properties:
+        status:
+          type: integer
+        title:
+          type: string
+        detail:
+          type: string
+        code:
+          type: string
+
+    OperationsHealthResponse:
       type: object
       properties:
-        totalCount:
+        status:
+          type: string
+          enum: [UP, DEGRADED, DOWN]
+        databaseUp:
+          type: boolean
+        schedulerStarted:
+          type: boolean
+        schedulerInStandby:
+          type: boolean
+        scheduledJobs:
           type: integer
-        last24HoursCount:
+        queuedJobs:
           type: integer
-        actionCounts:
-          type: object
-          additionalProperties:
-            type: integer
+          format: int64
+        runningJobs:
+          type: integer
+          format: int64
+        failedJobs:
+          type: integer
+          format: int64
+        deadLetteredJobs:
+          type: integer
+          format: int64
+        expiredLeases:
+          type: integer
+          format: int64
+        checkedAt:
+          type: string
+          format: date-time
 
-    JobStatsResponse:
+    OperationsRealtimeResponse:
+      type: object
+      required:
+        - activeWebSocketSessions
+        - activeAuthenticatedSessions
+        - activeUsers
+        - maxSessionsPerUser
+        - generatedAt
+      properties:
+        activeWebSocketSessions:
+          type: integer
+        activeAuthenticatedSessions:
+          type: integer
+        activeUsers:
+          type: integer
+        maxSessionsPerUser:
+          type: integer
+        generatedAt:
+          type: string
+          format: date-time
+
+    CacheStatsResponse:
+      type: object
+      required:
+        - redisEnabled
+        - redisCircuitState
+        - totalHits
+        - totalMisses
+        - totalFallbackHits
+        - totalErrors
+        - totalEvictions
+        - caches
+        - capturedAt
+      properties:
+        redisEnabled:
+          type: boolean
+        redisCircuitState:
+          type: string
+          enum: [DISABLED, CLOSED, OPEN]
+        totalHits:
+          type: integer
+          format: int64
+        totalMisses:
+          type: integer
+          format: int64
+        totalFallbackHits:
+          type: integer
+          format: int64
+        totalErrors:
+          type: integer
+          format: int64
+        totalEvictions:
+          type: integer
+          format: int64
+        caches:
+          type: array
+          items:
+            $ref: '#/components/schemas/CacheRegionStats'
+        capturedAt:
+          type: string
+          format: date-time
+
+    CacheRegionStats:
+      type: object
+      required:
+        - name
+        - ttlSeconds
+        - hits
+        - misses
+        - fallbackHits
+        - errors
+        - evictions
+        - localEntries
+        - maxEntries
+      properties:
+        name:
+          type: string
+        ttlSeconds:
+          type: integer
+          format: int64
+        hits:
+          type: integer
+          format: int64
+        misses:
+          type: integer
+          format: int64
+        fallbackHits:
+          type: integer
+          format: int64
+        errors:
+          type: integer
+          format: int64
+        evictions:
+          type: integer
+          format: int64
+        localEntries:
+          type: integer
+        maxEntries:
+          type: integer
+
+    CacheEvictRequest:
       type: object
       properties:
-        queued:
-          type: integer
-        running:
-          type: integer
-        completed:
-          type: integer
-        failed:
-          type: integer
-        deadLetter:
-          type: integer
+        cacheName:
+          type: string
+          nullable: true
+        key:
+          type: string
+          nullable: true
 
-    JobRecord:
+    CacheEvictResponse:
+      type: object
+      required:
+        - scope
+        - evictedCaches
+        - evictedAt
+      properties:
+        scope:
+          type: string
+          enum: [ENTRY, CACHE, ALL]
+        evictedCaches:
+          type: array
+          items:
+            type: string
+        key:
+          type: string
+          nullable: true
+        evictedAt:
+          type: string
+          format: date-time
+
+    ResilienceStatusResponse:
+      type: object
+      required:
+        - breakers
+        - capturedAt
+      properties:
+        breakers:
+          type: array
+          items:
+            $ref: '#/components/schemas/BreakerStatus'
+        capturedAt:
+          type: string
+          format: date-time
+
+    BreakerStatus:
+      type: object
+      required:
+        - name
+        - state
+        - stateCode
+        - consecutiveFailures
+        - failureThreshold
+        - openCooldownMs
+        - maxConcurrentCalls
+        - activeCalls
+        - totalSuccesses
+        - totalFailures
+        - totalShortCircuited
+        - totalBulkheadRejected
+      properties:
+        name:
+          type: string
+          enum: [ai, github]
+        state:
+          type: string
+          enum: [CLOSED, HALF_OPEN, OPEN]
+        stateCode:
+          type: integer
+          description: Numeric state code (0=CLOSED, 1=HALF_OPEN, 2=OPEN)
+        consecutiveFailures:
+          type: integer
+        failureThreshold:
+          type: integer
+        openCooldownMs:
+          type: integer
+          format: int64
+        maxConcurrentCalls:
+          type: integer
+        activeCalls:
+          type: integer
+        totalSuccesses:
+          type: integer
+          format: int64
+        totalFailures:
+          type: integer
+          format: int64
+        totalShortCircuited:
+          type: integer
+          format: int64
+        totalBulkheadRejected:
+          type: integer
+          format: int64
+        openedAt:
+          type: string
+          format: date-time
+          nullable: true
+
+    BackgroundJobResponse:
       type: object
       properties:
         id:
           type: string
           format: uuid
-        kind:
+        jobKind:
           type: string
         status:
           type: string
-        attemptCount:
+        workspaceId:
+          type: string
+          format: uuid
+          nullable: true
+        projectId:
+          type: string
+          format: uuid
+          nullable: true
+        requestedBy:
+          type: string
+          format: uuid
+          nullable: true
+        idempotencyKey:
+          type: string
+          nullable: true
+        attempts:
           type: integer
-        errorMessage:
+        maxAttempts:
+          type: integer
+        scheduledAt:
+          type: string
+          format: date-time
+          nullable: true
+        startedAt:
+          type: string
+          format: date-time
+          nullable: true
+        finishedAt:
+          type: string
+          format: date-time
+          nullable: true
+        lockedBy:
+          type: string
+          nullable: true
+        lockedUntil:
+          type: string
+          format: date-time
+          nullable: true
+        lastError:
           type: string
           nullable: true
         createdAt:
           type: string
           format: date-time
+        updatedAt:
+          type: string
+          format: date-time
 
-    JobActionResponse:
+    BackgroundJobPageResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/BackgroundJobResponse'
+        content:
+          type: array
+          items:
+            $ref: '#/components/schemas/BackgroundJobResponse'
+        page:
+          type: integer
+        size:
+          type: integer
+        totalElements:
+          type: integer
+          format: int64
+        totalPages:
+          type: integer
+        effectiveFrom:
+          type: string
+          format: date-time
+          nullable: true
+        effectiveTo:
+          type: string
+          format: date-time
+          nullable: true
+
+    DispatchResultResponse:
+      type: object
+      properties:
+        claimed:
+          type: integer
+        succeeded:
+          type: integer
+        failed:
+          type: integer
+        deadLettered:
+          type: integer
+        processedByKind:
+          type: object
+          additionalProperties:
+            type: integer
+        durationMillis:
+          type: integer
+          format: int64
+
+    JobQueueStatsResponse:
+      type: object
+      properties:
+        countsByKindAndStatus:
+          type: object
+          additionalProperties:
+            type: object
+            additionalProperties:
+              type: integer
+              format: int64
+        totalsByStatus:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+        expiredLeases:
+          type: integer
+          format: int64
+        deadLettered:
+          type: integer
+          format: int64
+        oldestQueuedAt:
+          type: string
+          format: date-time
+          nullable: true
+        generatedAt:
+          type: string
+          format: date-time
+
+    QuartzTriggerResponse:
       type: object
       properties:
         jobName:
           type: string
-        status:
+        triggerName:
           type: string
-        message:
+        group:
           type: string
-
-    QuartzJobDetail:
-      type: object
-      properties:
-        jobName:
+        description:
           type: string
-        groupName:
+        cronExpression:
           type: string
-        triggerState:
+        timeZone:
+          type: string
+        state:
           type: string
         nextFireTime:
           type: string
@@ -248,3 +916,171 @@ components:
           type: string
           format: date-time
           nullable: true
+
+    DemoSeedResultResponse:
+      type: object
+      properties:
+        seeded:
+          type: boolean
+        workspaceSlug:
+          type: string
+        workspaceId:
+          type: string
+          format: uuid
+        projectKey:
+          type: string
+        projectId:
+          type: string
+          format: uuid
+        users:
+          type: object
+          additionalProperties:
+            type: string
+            format: uuid
+        channels:
+          type: object
+          additionalProperties:
+            type: string
+            format: uuid
+        githubRepositoryId:
+          type: string
+          format: uuid
+        sprintId:
+          type: string
+          format: uuid
+        milestoneId:
+          type: string
+          format: uuid
+        planProposalId:
+          type: string
+          format: uuid
+        counts:
+          type: object
+          additionalProperties:
+            type: integer
+        seededAt:
+          type: string
+          format: date-time
+
+    BackupArtifact:
+      type: object
+      required:
+        - filename
+        - sizeBytes
+        - lastModifiedAt
+        - sha256Present
+        - metadataPresent
+      properties:
+        filename:
+          type: string
+        sizeBytes:
+          type: integer
+          format: int64
+        lastModifiedAt:
+          type: string
+          format: date-time
+        sha256:
+          type: string
+          nullable: true
+        sha256Present:
+          type: boolean
+        metadataPresent:
+          type: boolean
+        encryption:
+          type: string
+          nullable: true
+        database:
+          type: string
+          nullable: true
+        timestamp:
+          type: string
+          nullable: true
+
+    BackupStatusResponse:
+      type: object
+      required:
+        - status
+        - backupDirectoryConfigured
+        - maxAgeHours
+        - artifacts
+        - recentBackupJobs
+        - checkedAt
+      properties:
+        status:
+          type: string
+          enum: [UNCONFIGURED, MISSING, HEALTHY, STALE]
+        backupDirectoryConfigured:
+          type: boolean
+        maxAgeHours:
+          type: integer
+          format: int64
+        databaseSizeBytes:
+          type: integer
+          format: int64
+          nullable: true
+        tableCount:
+          type: integer
+          nullable: true
+        latestBackupAt:
+          type: string
+          format: date-time
+          nullable: true
+        latestBackupAgeSeconds:
+          type: integer
+          format: int64
+          nullable: true
+        artifacts:
+          type: array
+          items:
+            $ref: '#/components/schemas/BackupArtifact'
+        recentBackupJobs:
+          type: array
+          items:
+            $ref: '#/components/schemas/BackgroundJobResponse'
+        checkedAt:
+          type: string
+          format: date-time
+
+    RetentionPurgeResponse:
+      type: object
+      required:
+        - deletedAuthSessions
+        - deletedAuthTokens
+        - deletedBackgroundJobs
+        - deletedGithubEvents
+        - totalDeleted
+        - sessionsDays
+        - tokensDays
+        - jobsDays
+        - githubEventsDays
+        - batchLimit
+        - purgedAt
+      properties:
+        deletedAuthSessions:
+          type: integer
+          format: int64
+        deletedAuthTokens:
+          type: integer
+          format: int64
+        deletedBackgroundJobs:
+          type: integer
+          format: int64
+        deletedGithubEvents:
+          type: integer
+          format: int64
+        totalDeleted:
+          type: integer
+          format: int64
+        sessionsDays:
+          type: integer
+        tokensDays:
+          type: integer
+        jobsDays:
+          type: integer
+        githubEventsDays:
+          type: integer
+        batchLimit:
+          type: integer
+        purgedAt:
+          type: string
+          format: date-time

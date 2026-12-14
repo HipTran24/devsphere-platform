@@ -150,20 +150,27 @@ public class OutboxDispatcherService {
 
     private void process(UUID jobId, BackgroundJob.JobKind kind, Counters counters) {
         try {
-            transactionTemplate.executeWithoutResult(status -> {
-                JobQueue.LeasedJob leased = jobQueue.findLeased(jobId, workerId)
-                        .orElseThrow(() -> new IllegalStateException("Lease lost before processing"));
-                JobHandler handler = handlers.get(leased.kind());
-                ClaimedJob job = new ClaimedJob(leased.id(), leased.kind(), leased.workspaceId(), leased.projectId(),
-                        leased.requestedBy(), leased.idempotencyKey(), parsePayload(leased.payloadJson()), leased.attempts());
-                JobResult result = invoke(handler, job);
-                jobQueue.complete(jobId, workerId, toJson(result.details()));
-            });
+            JobHandler dispatchHandler = handlers.get(kind);
+            if (dispatchHandler != null && !dispatchHandler.requiresOuterTransaction()) {
+                executeJobAttempt(jobId, dispatchHandler);
+            } else {
+                transactionTemplate.executeWithoutResult(status -> executeJobAttempt(jobId, null));
+            }
             counters.succeeded++;
             record(kind, "success");
         } catch (RuntimeException failure) {
             recordFailure(jobId, kind, currentAttempts(jobId), failure, counters);
         }
+    }
+
+    private void executeJobAttempt(UUID jobId, JobHandler preselectedHandler) {
+        JobQueue.LeasedJob leased = jobQueue.findLeased(jobId, workerId)
+                .orElseThrow(() -> new IllegalStateException("Lease lost before processing"));
+        JobHandler handler = preselectedHandler != null ? preselectedHandler : handlers.get(leased.kind());
+        ClaimedJob job = new ClaimedJob(leased.id(), leased.kind(), leased.workspaceId(), leased.projectId(),
+                leased.requestedBy(), leased.idempotencyKey(), parsePayload(leased.payloadJson()), leased.attempts());
+        JobResult result = invoke(handler, job);
+        jobQueue.complete(jobId, workerId, toJson(result.details()));
     }
 
     private JobResult invoke(JobHandler handler, ClaimedJob job) {

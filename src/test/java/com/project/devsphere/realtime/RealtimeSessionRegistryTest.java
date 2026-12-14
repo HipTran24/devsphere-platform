@@ -138,6 +138,53 @@ class RealtimeSessionRegistryTest {
         verify(ws, never()).close(org.mockito.ArgumentMatchers.any());
     }
 
+    @Test
+    @DisplayName("disconnectUser closes all WebSocket sessions for user with POLICY_VIOLATION and updates telemetry counters")
+    void disconnectUserClosesAllSessionsAndUpdatesTelemetryCounters() throws IOException {
+        RealtimeSessionRegistry registry = new RealtimeSessionRegistry(10);
+        UUID targetUser = UUID.randomUUID();
+        UUID otherUser = UUID.randomUUID();
+        UUID auth1 = UUID.randomUUID();
+        UUID auth2 = UUID.randomUUID();
+
+        WebSocketSession targetWs1 = mockOpenSession("ws-u1-1");
+        WebSocketSession targetWs2 = mockOpenSession("ws-u1-2");
+        WebSocketSession otherWs = mockOpenSession("ws-u2-1");
+        WebSocketSession unauthWs = mockOpenSession("ws-unauth");
+
+        registry.registerWebSocketSession(targetWs1);
+        registry.registerWebSocketSession(targetWs2);
+        registry.registerWebSocketSession(otherWs);
+        registry.registerWebSocketSession(unauthWs);
+
+        registry.registerAuthenticatedSession("ws-u1-1", targetUser, auth1);
+        registry.registerAuthenticatedSession("ws-u1-2", targetUser, auth2);
+        registry.registerAuthenticatedSession("ws-u2-1", otherUser, UUID.randomUUID());
+
+        assertThat(registry.activeWebSocketSessionCount()).isEqualTo(4);
+        assertThat(registry.activeAuthenticatedSessionCount()).isEqualTo(3);
+        assertThat(registry.activeUserCount()).isEqualTo(2);
+
+        int closed = registry.disconnectUser(targetUser);
+
+        assertThat(closed).isEqualTo(2);
+        verify(targetWs1).close(CloseStatus.POLICY_VIOLATION);
+        verify(targetWs2).close(CloseStatus.POLICY_VIOLATION);
+        verify(otherWs, never()).close(org.mockito.ArgumentMatchers.any());
+        verify(unauthWs, never()).close(org.mockito.ArgumentMatchers.any());
+
+        assertThat(registry.isSessionRegistered("ws-u1-1")).isFalse();
+        assertThat(registry.isSessionRegistered("ws-u1-2")).isFalse();
+        assertThat(registry.getActiveSessionCount(targetUser)).isZero();
+        assertThat(registry.activeWebSocketSessionCount()).isEqualTo(2);
+        assertThat(registry.activeAuthenticatedSessionCount()).isEqualTo(1);
+        assertThat(registry.activeUserCount()).isEqualTo(1);
+
+        // Idempotent when called again or with null
+        assertThat(registry.disconnectUser(targetUser)).isZero();
+        assertThat(registry.disconnectUser(null)).isZero();
+    }
+
     private static WebSocketSession mockOpenSession(String sessionId) {
         WebSocketSession session = mock(WebSocketSession.class);
         when(session.getId()).thenReturn(sessionId);

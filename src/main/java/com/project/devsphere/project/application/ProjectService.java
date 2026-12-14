@@ -1,10 +1,15 @@
 package com.project.devsphere.project.application;
 
+import com.project.devsphere.administration.application.AuditLogService;
 import com.project.devsphere.identity.application.AccessPolicy;
 import com.project.devsphere.identity.application.SessionService;
 import com.project.devsphere.identity.domain.ProjectRole;
+import com.project.devsphere.operations.infrastructure.cache.PostCommitCacheEvictor;
 import com.project.devsphere.project.api.dto.ActivateProjectRequest;
+import com.project.devsphere.project.api.dto.ArchiveProjectRequest;
+import com.project.devsphere.project.api.dto.CompleteProjectRequest;
 import com.project.devsphere.project.api.dto.CreateProjectRequest;
+import com.project.devsphere.project.api.dto.HoldProjectRequest;
 import com.project.devsphere.project.api.dto.ProjectResponse;
 import com.project.devsphere.project.api.dto.UpdateProjectRequest;
 import com.project.devsphere.project.domain.Project;
@@ -17,15 +22,20 @@ import com.project.devsphere.workitem.infrastructure.persistence.WorkItemReposit
 import com.project.devsphere.workspace.application.WorkspaceProjectException;
 import com.project.devsphere.workspace.domain.Workspace;
 import com.project.devsphere.workspace.infrastructure.persistence.WorkspaceRepository;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -44,6 +54,8 @@ public class ProjectService {
     private final WorkItemRepository workItemRepository;
     private final AccessPolicy accessPolicy;
     private final JdbcTemplate jdbcTemplate;
+    private final PostCommitCacheEvictor cacheEvictor;
+    private final AuditLogService auditLogService;
 
     public ProjectService(
             ProjectRepository projectRepository,
@@ -53,6 +65,34 @@ public class ProjectService {
             WorkItemRepository workItemRepository,
             AccessPolicy accessPolicy,
             JdbcTemplate jdbcTemplate) {
+        this(projectRepository, projectMemberRepository, projectMemberRoleRepository,
+                workspaceRepository, workItemRepository, accessPolicy, jdbcTemplate, null, null);
+    }
+
+    public ProjectService(
+            ProjectRepository projectRepository,
+            ProjectMemberRepository projectMemberRepository,
+            ProjectMemberRoleRepository projectMemberRoleRepository,
+            WorkspaceRepository workspaceRepository,
+            WorkItemRepository workItemRepository,
+            AccessPolicy accessPolicy,
+            JdbcTemplate jdbcTemplate,
+            ObjectProvider<PostCommitCacheEvictor> cacheEvictorProvider) {
+        this(projectRepository, projectMemberRepository, projectMemberRoleRepository,
+                workspaceRepository, workItemRepository, accessPolicy, jdbcTemplate, cacheEvictorProvider, null);
+    }
+
+    @Autowired
+    public ProjectService(
+            ProjectRepository projectRepository,
+            ProjectMemberRepository projectMemberRepository,
+            ProjectMemberRoleRepository projectMemberRoleRepository,
+            WorkspaceRepository workspaceRepository,
+            WorkItemRepository workItemRepository,
+            AccessPolicy accessPolicy,
+            JdbcTemplate jdbcTemplate,
+            ObjectProvider<PostCommitCacheEvictor> cacheEvictorProvider,
+            ObjectProvider<AuditLogService> auditLogServiceProvider) {
         this.projectRepository = Objects.requireNonNull(projectRepository, "projectRepository must not be null");
         this.projectMemberRepository = Objects.requireNonNull(projectMemberRepository, "projectMemberRepository must not be null");
         this.projectMemberRoleRepository = Objects.requireNonNull(projectMemberRoleRepository, "projectMemberRoleRepository must not be null");
@@ -60,6 +100,8 @@ public class ProjectService {
         this.workItemRepository = Objects.requireNonNull(workItemRepository, "workItemRepository must not be null");
         this.accessPolicy = Objects.requireNonNull(accessPolicy, "accessPolicy must not be null");
         this.jdbcTemplate = Objects.requireNonNull(jdbcTemplate, "jdbcTemplate must not be null");
+        this.cacheEvictor = cacheEvictorProvider != null ? cacheEvictorProvider.getIfAvailable() : null;
+        this.auditLogService = auditLogServiceProvider != null ? auditLogServiceProvider.getIfAvailable() : null;
     }
 
     /**
@@ -177,6 +219,18 @@ public class ProjectService {
                 .orElseGet(List::of);
     }
 
+    @Transactional(readOnly = true)
+    public List<ProjectResponse> listProjectResponses(SessionService.Principal principal, UUID workspaceId) {
+        return listProjects(principal, workspaceId).stream()
+                .map(this::toResponse)
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public ProjectResponse getProjectResponse(SessionService.Principal principal, UUID workspaceId, UUID projectId) {
+        return toResponse(getProject(principal, workspaceId, projectId));
+    }
+
     public ProjectResponse createProject(SessionService.Principal principal, UUID workspaceId, CreateProjectRequest request) {
         if (request == null) {
             throw WorkspaceProjectException.validationFailed("Create project request must not be null");
@@ -223,14 +277,16 @@ public class ProjectService {
 
     public ProjectResponse toResponse(Project project) {
         Long version = project.getVersion();
-        try {
-            Long currentVersion = jdbcTemplate.queryForObject(
-                    "SELECT version FROM projects WHERE id = ?", Long.class, project.getId()
-            );
-            if (currentVersion != null) {
-                version = currentVersion;
-            }
-        } catch (Exception ignored) {}
+        if (!(TransactionSynchronizationManager.isCurrentTransactionReadOnly() && version != null)) {
+            try {
+                Long currentVersion = jdbcTemplate.queryForObject(
+                        "SELECT version FROM projects WHERE id = ?", Long.class, project.getId()
+                );
+                if (currentVersion != null) {
+                    version = currentVersion;
+                }
+            } catch (Exception ignored) {}
+        }
 
         return new ProjectResponse(
                 project.getId(),
@@ -362,7 +418,9 @@ public class ProjectService {
         setAuditActor(principal.userId());
 
         try {
-            return projectRepository.save(project);
+            Project saved = projectRepository.save(project);
+            evictProjectCaches(projectId);
+            return saved;
         } catch (ObjectOptimisticLockingFailureException ex) {
             throw WorkspaceProjectException.planStale("Project was concurrently modified");
         }
@@ -456,9 +514,217 @@ public class ProjectService {
 
         try {
             project.setStatus(Project.Status.ACTIVE);
-            return projectRepository.save(project);
+            Project saved = projectRepository.save(project);
+            evictProjectCaches(projectId);
+            return saved;
         } catch (ObjectOptimisticLockingFailureException ex) {
             throw WorkspaceProjectException.planStale("Project was concurrently modified");
+        }
+    }
+
+    /**
+     * Places an active project on hold. Enforces active PM authority, non-blank reason,
+     * optimistic locking, and ACTIVE -> ON_HOLD transition (idempotent if already ON_HOLD).
+     */
+    public ProjectResponse holdProject(
+            SessionService.Principal principal,
+            UUID workspaceId,
+            UUID projectId,
+            HoldProjectRequest request) {
+        if (workspaceId == null || projectId == null) {
+            throw WorkspaceProjectException.validationFailed("Workspace ID and Project ID must not be null");
+        }
+
+        accessPolicy.requireProjectRole(principal, workspaceId, projectId, ProjectRole.PM);
+
+        if (request == null || request.reason() == null || request.reason().trim().isEmpty()) {
+            throw WorkspaceProjectException.validationFailed("Hold reason is required");
+        }
+        String reason = request.reason().trim();
+        if (reason.length() > 500) {
+            throw WorkspaceProjectException.validationFailed("Hold reason must not exceed 500 characters");
+        }
+
+        Project project = loadScopedProject(workspaceId, projectId);
+        verifyExpectedVersion(request.expectedVersion(), project);
+
+        Project.Status previousStatus = project.getStatus();
+        if (previousStatus == Project.Status.ON_HOLD) {
+            return toResponse(project);
+        }
+        if (previousStatus != Project.Status.ACTIVE) {
+            throw WorkspaceProjectException.stateTransitionInvalid(
+                    "Project in status " + previousStatus + " cannot be placed on hold"
+            );
+        }
+
+        Map<String, Object> metadata = new LinkedHashMap<>();
+        metadata.put("reason", reason);
+        metadata.put("previousStatus", previousStatus.name());
+
+        return transitionProjectStatus(
+                principal, workspaceId, project, previousStatus, Project.Status.ON_HOLD, "PROJECT_ON_HOLD", metadata
+        );
+    }
+
+    /**
+     * Completes an active project. Enforces active PM authority, explicit confirmation,
+     * optimistic locking, and zero active sprints.
+     */
+    public ProjectResponse completeProject(
+            SessionService.Principal principal,
+            UUID workspaceId,
+            UUID projectId,
+            CompleteProjectRequest request) {
+        if (workspaceId == null || projectId == null) {
+            throw WorkspaceProjectException.validationFailed("Workspace ID and Project ID must not be null");
+        }
+
+        accessPolicy.requireProjectRole(principal, workspaceId, projectId, ProjectRole.PM);
+
+        if (request == null || !Boolean.TRUE.equals(request.confirmation())) {
+            throw WorkspaceProjectException.validationFailed("Project completion requires explicit confirmation");
+        }
+
+        Project project = loadScopedProject(workspaceId, projectId);
+        verifyExpectedVersion(request.expectedVersion(), project);
+
+        Project.Status previousStatus = project.getStatus();
+        if (previousStatus == Project.Status.COMPLETED) {
+            return toResponse(project);
+        }
+        if (previousStatus != Project.Status.ACTIVE) {
+            throw WorkspaceProjectException.stateTransitionInvalid(
+                    "Project in status " + previousStatus + " cannot be completed"
+            );
+        }
+
+        Integer activeSprints = jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM sprints WHERE project_id = ? AND status = 'ACTIVE'",
+                Integer.class,
+                projectId
+        );
+        if (activeSprints != null && activeSprints > 0) {
+            throw WorkspaceProjectException.stateTransitionInvalid(
+                    "Cannot complete project while an active sprint is still open"
+            );
+        }
+
+        Map<String, Object> metadata = new LinkedHashMap<>();
+        metadata.put("previousStatus", previousStatus.name());
+
+        return transitionProjectStatus(
+                principal, workspaceId, project, previousStatus, Project.Status.COMPLETED, "PROJECT_COMPLETED", metadata
+        );
+    }
+
+    /**
+     * Archives a project. Enforces Workspace OWNER authority, explicit confirmation,
+     * optimistic locking, and rejects ACTIVE -> ARCHIVED unless the project has 0 active PMs.
+     */
+    public ProjectResponse archiveProject(
+            SessionService.Principal principal,
+            UUID workspaceId,
+            UUID projectId,
+            ArchiveProjectRequest request) {
+        if (workspaceId == null || projectId == null) {
+            throw WorkspaceProjectException.validationFailed("Workspace ID and Project ID must not be null");
+        }
+
+        accessPolicy.requireWorkspaceOwner(principal, workspaceId);
+
+        if (request == null || !Boolean.TRUE.equals(request.confirmation())) {
+            throw WorkspaceProjectException.validationFailed("Project archival requires explicit confirmation");
+        }
+
+        Project project = loadScopedProject(workspaceId, projectId);
+        verifyExpectedVersion(request.expectedVersion(), project);
+
+        Project.Status previousStatus = project.getStatus();
+        if (previousStatus == Project.Status.ARCHIVED) {
+            return toResponse(project);
+        }
+
+        boolean emergencyOrphanCleanup = false;
+        if (previousStatus == Project.Status.ACTIVE) {
+            Integer activePmCount = jdbcTemplate.queryForObject(
+                    "SELECT count(*) FROM project_members m WHERE m.project_id = ? AND ds_has_project_role(?, m.user_id, 'PM')",
+                    Integer.class,
+                    projectId,
+                    projectId
+            );
+            if (activePmCount == null || activePmCount == 0) {
+                emergencyOrphanCleanup = true;
+            } else {
+                throw WorkspaceProjectException.stateTransitionInvalid(
+                        "Active project must be placed on hold or completed before archiving"
+                );
+            }
+        }
+
+        Map<String, Object> metadata = new LinkedHashMap<>();
+        metadata.put("previousStatus", previousStatus.name());
+        metadata.put("emergencyOrphanCleanup", emergencyOrphanCleanup);
+
+        return transitionProjectStatus(
+                principal, workspaceId, project, previousStatus, Project.Status.ARCHIVED, "PROJECT_ARCHIVED", metadata
+        );
+    }
+
+    private Project loadScopedProject(UUID workspaceId, UUID projectId) {
+        Project project = projectRepository.findById(projectId)
+                .orElseThrow(() -> WorkspaceProjectException.resourceNotFound("Project not found: " + projectId));
+        if (!workspaceId.equals(project.getWorkspaceId())) {
+            throw new AccessDeniedException("Access denied");
+        }
+        return project;
+    }
+
+    private static void verifyExpectedVersion(Long expectedVersion, Project project) {
+        if (expectedVersion != null && !expectedVersion.equals(project.getVersion())) {
+            throw WorkspaceProjectException.planStale(
+                    "Project version mismatch. Expected " + expectedVersion + " but was " + project.getVersion()
+            );
+        }
+    }
+
+    private ProjectResponse transitionProjectStatus(
+            SessionService.Principal principal,
+            UUID workspaceId,
+            Project project,
+            Project.Status previousStatus,
+            Project.Status targetStatus,
+            String auditAction,
+            Map<String, Object> metadata) {
+        setAuditActor(principal.userId());
+
+        try {
+            project.setStatus(targetStatus);
+            Project saved = projectRepository.save(project);
+            projectRepository.flush();
+            if (auditLogService != null) {
+                auditLogService.record(new AuditLogService.AuditEvent(
+                        workspaceId,
+                        project.getId(),
+                        principal.userId(),
+                        auditAction,
+                        "project",
+                        project.getId(),
+                        Map.of("status", previousStatus.name()),
+                        Map.of("status", targetStatus.name()),
+                        metadata
+                ));
+            }
+            evictProjectCaches(project.getId());
+            return toResponse(saved);
+        } catch (ObjectOptimisticLockingFailureException ex) {
+            throw WorkspaceProjectException.planStale("Project was concurrently modified");
+        }
+    }
+
+    private void evictProjectCaches(UUID projectId) {
+        if (cacheEvictor != null) {
+            cacheEvictor.evictProjectCaches(projectId);
         }
     }
 

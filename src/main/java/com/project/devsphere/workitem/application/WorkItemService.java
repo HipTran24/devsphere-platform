@@ -6,6 +6,7 @@ import com.project.devsphere.identity.application.AccessPolicy;
 import com.project.devsphere.identity.application.ProjectScope;
 import com.project.devsphere.identity.application.SessionService;
 import com.project.devsphere.identity.domain.ProjectRole;
+import com.project.devsphere.operations.infrastructure.cache.PostCommitCacheEvictor;
 import com.project.devsphere.workitem.api.dto.AssignWorkItemRequest;
 import com.project.devsphere.workitem.api.dto.BlockWorkItemRequest;
 import com.project.devsphere.workitem.api.dto.CreateWorkItemRequest;
@@ -15,6 +16,8 @@ import com.project.devsphere.workitem.api.dto.UpdateWorkItemRequest;
 import com.project.devsphere.workitem.api.dto.WorkItemResponse;
 import com.project.devsphere.workitem.domain.WorkItem;
 import com.project.devsphere.workspace.application.WorkspaceProjectException;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
@@ -38,14 +41,25 @@ public class WorkItemService {
     private final JdbcTemplate jdbcTemplate;
     private final AccessPolicy accessPolicy;
     private final QualityGateService qualityGateService;
+    private final PostCommitCacheEvictor cacheEvictor;
 
     public WorkItemService(
             JdbcTemplate jdbcTemplate,
             AccessPolicy accessPolicy,
             QualityGateService qualityGateService) {
+        this(jdbcTemplate, accessPolicy, qualityGateService, null);
+    }
+
+    @Autowired
+    public WorkItemService(
+            JdbcTemplate jdbcTemplate,
+            AccessPolicy accessPolicy,
+            QualityGateService qualityGateService,
+            ObjectProvider<PostCommitCacheEvictor> cacheEvictorProvider) {
         this.jdbcTemplate = Objects.requireNonNull(jdbcTemplate, "jdbcTemplate must not be null");
         this.accessPolicy = Objects.requireNonNull(accessPolicy, "accessPolicy must not be null");
         this.qualityGateService = Objects.requireNonNull(qualityGateService, "qualityGateService must not be null");
+        this.cacheEvictor = cacheEvictorProvider != null ? cacheEvictorProvider.getIfAvailable() : null;
     }
 
     private static final RowMapper<WorkItemResponse> WORK_ITEM_MAPPER = (rs, rowNum) -> {
@@ -110,6 +124,7 @@ public class WorkItemService {
         if (request.sprintId() != null) {
             validateSprintNotClosed(projectId, request.sprintId());
         }
+        validateScopedReferences(projectId, request.parentId(), request.requirementId(), request.milestoneId());
 
         // Calculate next backlog rank
         BigDecimal rank = jdbcTemplate.queryForObject(
@@ -166,7 +181,8 @@ public class WorkItemService {
             handleWorkItemException(e);
         }
 
-        return getWorkItem(principal, workspaceId, projectId, id);
+        evictProjectCaches(projectId);
+        return fetchWorkItem(projectId, id);
     }
 
     /**
@@ -235,7 +251,10 @@ public class WorkItemService {
             UUID workItemId) {
 
         accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+        return fetchWorkItem(projectId, workItemId);
+    }
 
+    private WorkItemResponse fetchWorkItem(UUID projectId, UUID workItemId) {
         String sql = """
                 SELECT id, project_id, item_key, parent_id, requirement_id, sprint_id, milestone_id,
                        type, work_kind, title, description, status, is_blocked, blocked_reason,
@@ -310,6 +329,7 @@ public class WorkItemService {
             params.add(request.labels());
         }
         if (request.parentId() != null) {
+            validateScopedReferences(projectId, request.parentId(), null, null);
             sql.append(", parent_id = ?");
             params.add(request.parentId());
         }
@@ -319,10 +339,12 @@ public class WorkItemService {
             params.add(request.sprintId());
         }
         if (request.milestoneId() != null) {
+            validateScopedReferences(projectId, null, null, request.milestoneId());
             sql.append(", milestone_id = ?");
             params.add(request.milestoneId());
         }
         if (request.requirementId() != null) {
+            validateScopedReferences(projectId, null, request.requirementId(), null);
             sql.append(", requirement_id = ?");
             params.add(request.requirementId());
         }
@@ -342,7 +364,8 @@ public class WorkItemService {
             handleWorkItemException(e);
         }
 
-        return getWorkItem(principal, workspaceId, projectId, workItemId);
+        evictProjectCaches(projectId);
+        return fetchWorkItem(projectId, workItemId);
     }
 
     /**
@@ -384,6 +407,7 @@ public class WorkItemService {
         } catch (DataAccessException e) {
             handleWorkItemException(e);
         }
+        evictProjectCaches(projectId);
     }
 
     /**
@@ -435,7 +459,8 @@ public class WorkItemService {
             handleWorkItemException(e);
         }
 
-        return getWorkItem(principal, workspaceId, projectId, workItemId);
+        evictProjectCaches(projectId);
+        return fetchWorkItem(projectId, workItemId);
     }
 
     /**
@@ -501,7 +526,8 @@ public class WorkItemService {
             handleWorkItemException(e);
         }
 
-        return getWorkItem(principal, workspaceId, projectId, workItemId);
+        evictProjectCaches(projectId);
+        return fetchWorkItem(projectId, workItemId);
     }
 
     /**
@@ -547,7 +573,8 @@ public class WorkItemService {
             handleWorkItemException(e);
         }
 
-        return getWorkItem(principal, workspaceId, projectId, workItemId);
+        evictProjectCaches(projectId);
+        return fetchWorkItem(projectId, workItemId);
     }
 
     /**
@@ -584,7 +611,8 @@ public class WorkItemService {
             handleWorkItemException(e);
         }
 
-        return getWorkItem(principal, workspaceId, projectId, workItemId);
+        evictProjectCaches(projectId);
+        return fetchWorkItem(projectId, workItemId);
     }
 
     /**
@@ -643,7 +671,8 @@ public class WorkItemService {
             handleWorkItemException(e);
         }
 
-        return getWorkItem(principal, workspaceId, projectId, workItemId);
+        evictProjectCaches(projectId);
+        return fetchWorkItem(projectId, workItemId);
     }
 
     /**
@@ -698,8 +727,47 @@ public class WorkItemService {
                 (rs, rowNum) -> rs.getString("status"),
                 sprintId, projectId
         );
-        if (!statuses.isEmpty() && "CLOSED".equalsIgnoreCase(statuses.get(0))) {
+        if (statuses.isEmpty()) {
+            throw WorkspaceProjectException.notFound("Sprint not found in this project");
+        }
+        if ("CLOSED".equalsIgnoreCase(statuses.get(0))) {
             throw WorkspaceProjectException.validationFailed("Cannot assign work item to a CLOSED sprint");
+        }
+    }
+
+    private void validateScopedReferences(UUID projectId, UUID parentId, UUID requirementId, UUID milestoneId) {
+        if (parentId != null) {
+            Integer count = jdbcTemplate.queryForObject(
+                    "SELECT count(*) FROM work_items WHERE id = ? AND project_id = ? AND deleted_at IS NULL",
+                    Integer.class, parentId, projectId
+            );
+            if (count == null || count == 0) {
+                throw WorkspaceProjectException.notFound("Parent work item not found in this project");
+            }
+        }
+        if (requirementId != null) {
+            Integer count = jdbcTemplate.queryForObject(
+                    "SELECT count(*) FROM requirements WHERE id = ? AND project_id = ?",
+                    Integer.class, requirementId, projectId
+            );
+            if (count == null || count == 0) {
+                throw WorkspaceProjectException.notFound("Requirement not found in this project");
+            }
+        }
+        if (milestoneId != null) {
+            Integer count = jdbcTemplate.queryForObject(
+                    "SELECT count(*) FROM milestones WHERE id = ? AND project_id = ?",
+                    Integer.class, milestoneId, projectId
+            );
+            if (count == null || count == 0) {
+                throw WorkspaceProjectException.notFound("Milestone not found in this project");
+            }
+        }
+    }
+
+    private void evictProjectCaches(UUID projectId) {
+        if (cacheEvictor != null) {
+            cacheEvictor.evictProjectCaches(projectId);
         }
     }
 

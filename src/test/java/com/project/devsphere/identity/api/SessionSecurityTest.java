@@ -169,7 +169,12 @@ class SessionSecurityTest {
     }
 
     private Csrf csrf() throws Exception {
-        var response = mvc.perform(get("/api/v1/auth/csrf")).andExpect(status().isOk())
+        var response = mvc.perform(get("/api/v1/auth/csrf"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("X-Content-Type-Options", "nosniff"))
+                .andExpect(header().string("X-Frame-Options", "DENY"))
+                .andExpect(header().string("Referrer-Policy", "no-referrer"))
+                .andExpect(header().string("Permissions-Policy", "geolocation=(), microphone=(), camera=()"))
                 .andReturn().getResponse();
         var json = new JsonMapper().readTree(response.getContentAsString());
         Cookie cookie = response.getCookie("__Host-devsphere-csrf");

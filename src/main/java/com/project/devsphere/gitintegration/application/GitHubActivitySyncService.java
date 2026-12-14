@@ -9,6 +9,7 @@ import com.project.devsphere.gitintegration.domain.GitHubActivity;
 import com.project.devsphere.gitintegration.domain.GitHubEvent;
 import com.project.devsphere.identity.application.AccessPolicy;
 import com.project.devsphere.identity.application.SessionService;
+import com.project.devsphere.identity.domain.ProjectRole;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -28,6 +29,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -1308,7 +1310,8 @@ public class GitHubActivitySyncService {
             String kind
     ) {
         setActorId(principal);
-        accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+        accessPolicy.requireAnyProjectRole(
+                principal, workspaceId, projectId, Set.of(ProjectRole.PM, ProjectRole.DEVELOPER, ProjectRole.VIEWER));
 
         StringBuilder sql = new StringBuilder("""
                 SELECT id, project_id, repository_id, work_item_id, kind, github_object_id,

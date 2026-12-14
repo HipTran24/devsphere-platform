@@ -4,6 +4,7 @@ import com.project.devsphere.codequality.api.dto.QualityGateResponse;
 import com.project.devsphere.codequality.api.dto.QualityGateStatus;
 import com.project.devsphere.identity.application.AccessPolicy;
 import com.project.devsphere.identity.application.SessionService;
+import com.project.devsphere.identity.domain.ProjectRole;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -12,6 +13,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -43,7 +45,8 @@ public class QualityGateService {
             UUID projectId,
             UUID workItemId) {
 
-        accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+        accessPolicy.requireAnyProjectRole(
+                principal, workspaceId, projectId, Set.of(ProjectRole.PM, ProjectRole.DEVELOPER, ProjectRole.VIEWER));
 
         List<Map<String, Object>> items = jdbcTemplate.queryForList(
                 "SELECT id, project_id, type, status, work_kind FROM work_items WHERE id = ? AND project_id = ?",

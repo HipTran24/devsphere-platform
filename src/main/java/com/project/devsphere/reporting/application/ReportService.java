@@ -7,6 +7,7 @@ import com.project.devsphere.identity.application.AccessPolicy;
 import com.project.devsphere.identity.application.ProjectScope;
 import com.project.devsphere.identity.application.SessionService;
 import com.project.devsphere.identity.domain.ProjectRole;
+import com.project.devsphere.operations.infrastructure.cache.PostCommitCacheEvictor;
 import com.project.devsphere.reporting.api.dto.CreateReportRequest;
 import com.project.devsphere.reporting.api.dto.ReportExportAttachmentResponse;
 import com.project.devsphere.reporting.api.dto.ReportResponse;
@@ -51,12 +52,13 @@ public class ReportService {
     private final StorageObjectClient storageObjectClient;
     private final TransactionTemplate readTxTemplate;
     private final TransactionTemplate writeTxTemplate;
+    private final PostCommitCacheEvictor cacheEvictor;
 
     public ReportService(
             ReportRepository reportRepository,
             AccessPolicy accessPolicy,
             JdbcTemplate jdbcTemplate) {
-        this(reportRepository, accessPolicy, jdbcTemplate, null, (AttachmentService) null, null, null, null);
+        this(reportRepository, accessPolicy, jdbcTemplate, null, (AttachmentService) null, null, null, null, null);
     }
 
     public ReportService(
@@ -68,6 +70,20 @@ public class ReportService {
             StorageProvider storageProvider,
             StorageObjectClient storageObjectClient,
             TransactionTemplate transactionTemplate) {
+        this(reportRepository, accessPolicy, jdbcTemplate, objectMapper, attachmentService, storageProvider,
+                storageObjectClient, transactionTemplate, null);
+    }
+
+    public ReportService(
+            ReportRepository reportRepository,
+            AccessPolicy accessPolicy,
+            JdbcTemplate jdbcTemplate,
+            ObjectMapper objectMapper,
+            AttachmentService attachmentService,
+            StorageProvider storageProvider,
+            StorageObjectClient storageObjectClient,
+            TransactionTemplate transactionTemplate,
+            PostCommitCacheEvictor cacheEvictor) {
         this.reportRepository = Objects.requireNonNull(reportRepository, "reportRepository must not be null");
         this.accessPolicy = Objects.requireNonNull(accessPolicy, "accessPolicy must not be null");
         this.jdbcTemplate = Objects.requireNonNull(jdbcTemplate, "jdbcTemplate must not be null");
@@ -84,6 +100,29 @@ public class ReportService {
             this.readTxTemplate = transactionTemplate;
             this.writeTxTemplate = transactionTemplate;
         }
+        this.cacheEvictor = cacheEvictor;
+    }
+
+    public ReportService(
+            ReportRepository reportRepository,
+            AccessPolicy accessPolicy,
+            JdbcTemplate jdbcTemplate,
+            ObjectMapper objectMapper,
+            ObjectProvider<AttachmentService> attachmentServiceProvider,
+            ObjectProvider<StorageProvider> storageProviderProvider,
+            ObjectProvider<StorageObjectClient> storageObjectClientProvider,
+            ObjectProvider<TransactionTemplate> transactionTemplateProvider) {
+        this(
+                reportRepository,
+                accessPolicy,
+                jdbcTemplate,
+                objectMapper,
+                attachmentServiceProvider,
+                storageProviderProvider,
+                storageObjectClientProvider,
+                transactionTemplateProvider,
+                null
+        );
     }
 
     @Autowired
@@ -95,7 +134,8 @@ public class ReportService {
             ObjectProvider<AttachmentService> attachmentServiceProvider,
             ObjectProvider<StorageProvider> storageProviderProvider,
             ObjectProvider<StorageObjectClient> storageObjectClientProvider,
-            ObjectProvider<TransactionTemplate> transactionTemplateProvider) {
+            ObjectProvider<TransactionTemplate> transactionTemplateProvider,
+            ObjectProvider<PostCommitCacheEvictor> cacheEvictorProvider) {
         this(
                 reportRepository,
                 accessPolicy,
@@ -104,7 +144,8 @@ public class ReportService {
                 attachmentServiceProvider != null ? attachmentServiceProvider.getIfAvailable() : null,
                 storageProviderProvider != null ? storageProviderProvider.getIfAvailable() : null,
                 storageObjectClientProvider != null ? storageObjectClientProvider.getIfAvailable() : null,
-                transactionTemplateProvider != null ? transactionTemplateProvider.getIfAvailable() : null
+                transactionTemplateProvider != null ? transactionTemplateProvider.getIfAvailable() : null,
+                cacheEvictorProvider != null ? cacheEvictorProvider.getIfAvailable() : null
         );
     }
 
@@ -134,6 +175,16 @@ public class ReportService {
 
         if (request.periodEnd().isBefore(request.periodStart())) {
             throw ReportException.invalidPeriod("periodEnd cannot be before periodStart");
+        }
+
+        if (request.milestoneId() != null) {
+            Integer milestoneCount = jdbcTemplate.queryForObject(
+                    "SELECT count(*) FROM milestones WHERE id = ? AND project_id = ?",
+                    Integer.class, request.milestoneId(), projectId
+            );
+            if (milestoneCount == null || milestoneCount == 0) {
+                throw ReportException.notFound("Milestone not found in this project: " + request.milestoneId());
+            }
         }
 
         if (request.aiJobId() != null) {
@@ -188,6 +239,7 @@ public class ReportService {
         report.setApprovedBy(principal.userId());
 
         Report saved = reportRepository.save(report);
+        evictProjectCaches(projectId);
         return ReportResponse.from(saved);
     }
 
@@ -219,7 +271,14 @@ public class ReportService {
         report.setVisibleToClient(true);
 
         Report saved = reportRepository.save(report);
+        evictProjectCaches(projectId);
         return ReportResponse.from(saved);
+    }
+
+    private void evictProjectCaches(UUID projectId) {
+        if (cacheEvictor != null) {
+            cacheEvictor.evictProjectCaches(projectId);
+        }
     }
 
     @Transactional(readOnly = true)
@@ -232,7 +291,8 @@ public class ReportService {
         ProjectScope scope = accessPolicy.requireProjectMember(principal, workspaceId, projectId);
         boolean isClientOnly = scope.hasRole(ProjectRole.CLIENT)
                 && !scope.hasRole(ProjectRole.PM)
-                && !scope.hasRole(ProjectRole.DEVELOPER);
+                && !scope.hasRole(ProjectRole.DEVELOPER)
+                && !scope.hasRole(ProjectRole.VIEWER);
 
         if (isClientOnly) {
             List<ReportResponse> published = jdbcTemplate.query("""
@@ -288,7 +348,8 @@ public class ReportService {
 
         boolean isClientOnly = scope.hasRole(ProjectRole.CLIENT)
                 && !scope.hasRole(ProjectRole.PM)
-                && !scope.hasRole(ProjectRole.DEVELOPER);
+                && !scope.hasRole(ProjectRole.DEVELOPER)
+                && !scope.hasRole(ProjectRole.VIEWER);
 
         if (isClientOnly && (!Boolean.TRUE.equals(report.getVisibleToClient()) || report.getStatus() != Report.Status.PUBLISHED)) {
             throw ReportException.accessDenied("Report is not published or visible to client: " + reportId);
@@ -311,7 +372,8 @@ public class ReportService {
 
         boolean isClientOnly = scope.hasRole(ProjectRole.CLIENT)
                 && !scope.hasRole(ProjectRole.PM)
-                && !scope.hasRole(ProjectRole.DEVELOPER);
+                && !scope.hasRole(ProjectRole.DEVELOPER)
+                && !scope.hasRole(ProjectRole.VIEWER);
 
         if (isClientOnly && (!Boolean.TRUE.equals(report.getVisibleToClient()) || report.getStatus() != Report.Status.PUBLISHED)) {
             throw ReportException.accessDenied("Report is not published or visible to client: " + reportId);

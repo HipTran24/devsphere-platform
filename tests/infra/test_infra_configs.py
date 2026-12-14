@@ -116,8 +116,13 @@ class InfraConfigTests(unittest.TestCase):
             "DevSphereQuartzJobFailures",
             "DevSphereOutboxBacklog",
             "DevSphereWebhookFailureSpike",
+            "DevSphereSolverQueueSaturated",
+            "DevSphereDeadLetterJobsPresent",
+            "DevSphereExpiredJobLeases",
             "DevSphereBackupOverdue",
             "DevSphereJvmHeapPressure",
+            "DevSphereExternalCircuitBreakerOpen",
+            "DevSphereRedisCacheErrorSpike",
         ]
         for alert_name in expected_alerts:
             with self.subTest(alert=alert_name):
@@ -126,6 +131,33 @@ class InfraConfigTests(unittest.TestCase):
                     re.search(pattern, content),
                     f"Alert rule '{alert_name}' missing from alerts.yml",
                 )
+
+    def test_grafana_dashboards_expose_m10_metrics(self):
+        """Grafana dashboards must include Week 10 resilience, queue health, cache, and external provider panels."""
+        dashboards_dir = REPO_ROOT / "infra" / "monitoring" / "grafana" / "dashboards"
+
+        jobs_solver = (dashboards_dir / "devsphere-jobs-solver.json").read_text(encoding="utf-8")
+        for metric in (
+            "devsphere_jobs_dead_lettered",
+            "devsphere_jobs_expired_leases",
+            "devsphere_solver_active_runs",
+            "devsphere_solver_rejected_total",
+            "devsphere_circuit_breaker_state",
+        ):
+            with self.subTest(dashboard="devsphere-jobs-solver.json", metric=metric):
+                self.assertIn(metric, jobs_solver)
+
+        api_jvm = (dashboards_dir / "devsphere-api-jvm.json").read_text(encoding="utf-8")
+        for metric in (
+            "devsphere_cache_requests_total",
+            "devsphere_external_requests_total",
+            "devsphere_external_duration_seconds_bucket",
+        ):
+            with self.subTest(dashboard="devsphere-api-jvm.json", metric=metric):
+                self.assertIn(metric, api_jvm)
+
+        db_backup = (dashboards_dir / "devsphere-database-backup.json").read_text(encoding="utf-8")
+        self.assertIn('quartz_job=\\"nightlyBackupCheck\\"', db_backup)
 
     def test_nginx_security_headers_and_restrictions(self):
         """Nginx configuration must enforce security headers and protect internal endpoints."""
@@ -260,6 +292,308 @@ class InfraConfigTests(unittest.TestCase):
         self.assertIn("secret:", gg_content)
         self.assertIn("ignored_paths:", gg_content)
         self.assertIn('"src/test/**"', gg_content)
+
+    def test_env_example_documents_m9_variables_without_secrets(self):
+        """Verify .env.example documents Week 9 Redis/solver/security vars with zero secret literals."""
+        env_example = REPO_ROOT / ".env.example"
+        self.assertTrue(env_example.exists(), ".env.example not found")
+        content = env_example.read_text(encoding="utf-8")
+
+        for expected_var in (
+            "REDIS_ENABLED",
+            "REDIS_HOST",
+            "REDIS_PORT",
+            "REDIS_USERNAME",
+            "REDIS_TLS_ENABLED",
+            "SOLVER_MAX_CONCURRENT_GLOBAL",
+            "SOLVER_MAX_CONCURRENT_PER_PROJECT",
+            "SOLVER_ACQUIRE_TIMEOUT_MS",
+            "SECURITY_RATE_LIMIT_ENABLED",
+            "AUTH_RATE_LIMIT_PER_IP_5M",
+            "WEBHOOK_RATE_LIMIT_PER_IP_5M",
+        ):
+            with self.subTest(var=expected_var):
+                self.assertIn(expected_var, content)
+
+        forbidden_secret_patterns = [
+            re.compile(r"sk-[A-Za-z0-9_-]{12,}"),
+            re.compile(r"-----BEGIN (RSA|OPENSSH|EC|DSA|PRIVATE) KEY-----"),
+            re.compile(r"AKIA[0-9A-Z]{16}"),
+            re.compile(r"Password123!"),
+            re.compile(r"DevSphere\S*2026!"),
+        ]
+        for pat in forbidden_secret_patterns:
+            self.assertIsNone(
+                pat.search(content),
+                f".env.example contains forbidden secret-like pattern: {pat.pattern}",
+            )
+
+    def test_ci_workflow_m10_upgrades_and_docker_verify(self):
+        """M10 CI pipeline must use postgres:18.7, zero-skip XML gate, failure artifacts, and docker UID 10001 verify."""
+        ci_path = REPO_ROOT / ".github" / "workflows" / "ci.yml"
+        self.assertTrue(ci_path.exists(), "ci.yml not found")
+        ci_content = ci_path.read_text(encoding="utf-8")
+
+        self.assertIn("postgres:18.7", ci_content)
+        self.assertNotIn("postgres:16-alpine", ci_content)
+
+        # Zero-skipped-tests XML gate
+        self.assertIn("xml.etree.ElementTree", ci_content)
+        self.assertIn("target/surefire-reports/*.xml", ci_content)
+        self.assertIn("target/failsafe-reports/*.xml", ci_content)
+        self.assertIn("total > 0", ci_content)
+        self.assertIn("failures == 0", ci_content)
+        self.assertIn("errors == 0", ci_content)
+        self.assertIn("skipped == 0", ci_content)
+
+        # Failure diagnostic artifact uploads
+        self.assertIn("actions/upload-artifact@v4", ci_content)
+        self.assertIn("if: failure()", ci_content)
+        self.assertIn("target/surefire-reports", ci_content)
+        self.assertIn("target/failsafe-reports", ci_content)
+        self.assertIn("frontend/playwright-report", ci_content)
+
+        # 5th job: docker-package-verify
+        self.assertIn("docker-package-verify:", ci_content)
+        self.assertIn("docker/setup-buildx-action@v3", ci_content)
+        self.assertIn("devsphere-backend:ci", ci_content)
+        self.assertIn("devsphere-frontend:ci", ci_content)
+        self.assertIn(
+            "NEXT_PUBLIC_API_BASE_URL=https://api.devsphere.example/api/v1",
+            ci_content,
+        )
+        self.assertIn("--entrypoint id", ci_content)
+        self.assertIn("10001", ci_content)
+
+    def test_cd_aws_deploy_workflow_security_and_rollback(self):
+        """M10 CD workflow must enforce immutable SHA publishing, Secrets Manager deploy, rollback, and zero hardcoded secrets."""
+        cd_path = REPO_ROOT / ".github" / "workflows" / "cd-aws-deploy.yml"
+        self.assertTrue(cd_path.exists(), "cd-aws-deploy.yml not found")
+        cd_content = cd_path.read_text(encoding="utf-8")
+
+        for expected in (
+            "workflow_dispatch:",
+            "staging",
+            "production",
+            "run_rollback_on_failure:",
+            "'v*.*.*'",
+            "cd-deploy-${{ github.ref_name }}",
+            "cancel-in-progress: false",
+            "permissions:",
+            "contents: read",
+            "packages: write",
+            "verify-gates:",
+            "tests/infra",
+            "tests/ai",
+            "build-and-publish-images:",
+            "ghcr.io",
+            "${{ secrets.GITHUB_TOKEN }}",
+            "${{ github.sha }}",
+            "docker buildx imagetools",
+            "deploy-aws-ec2:",
+            "timeout-minutes: 20",
+            "${{ secrets.AWS_EC2_HOST }}",
+            "${{ secrets.AWS_EC2_USER }}",
+            "${{ secrets.AWS_EC2_SSH_KEY }}",
+            "${{ secrets.AWS_SECRETS_MANAGER_ID }}",
+            "IMAGE_TAG=${{ github.sha }} ./infra/aws/deploy.sh --from-secrets-manager",
+            "/healthz",
+            "/login",
+            "if: failure() && (inputs.run_rollback_on_failure != false)",
+            "./infra/aws/deploy.sh --rollback",
+        ):
+            with self.subTest(expected=expected):
+                self.assertIn(expected, cd_content)
+
+        forbidden_patterns = [
+            re.compile(r"-----BEGIN (RSA|OPENSSH|EC|DSA|PRIVATE) KEY-----"),
+            re.compile(r"AKIA[0-9A-Z]{16}"),
+            re.compile(r"sk-[A-Za-z0-9_-]{12,}"),
+            re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b"),
+        ]
+        for pat in forbidden_patterns:
+            self.assertIsNone(
+                pat.search(cd_content),
+                f"cd-aws-deploy.yml contains forbidden literal matching {pat.pattern}",
+            )
+
+    def test_nginx_websocket_exact_location_and_body_size(self):
+        """Nginx must route exact /ws STOMP endpoint to backend, enforce 20m body size, and restrict /actuator."""
+        nginx_conf = (REPO_ROOT / "infra" / "nginx" / "nginx.conf").read_text(encoding="utf-8")
+        self.assertIn("client_max_body_size 20m;", nginx_conf)
+
+        devsphere_conf = (REPO_ROOT / "infra" / "nginx" / "conf.d" / "devsphere.conf").read_text(encoding="utf-8")
+        self.assertIn("location = /ws", devsphere_conf)
+        self.assertIn("location /ws/", devsphere_conf)
+        self.assertLess(
+            devsphere_conf.index("location = /ws"),
+            devsphere_conf.index("location /ws/"),
+            "location = /ws must appear above location /ws/",
+        )
+        self.assertIn("client_max_body_size 20m;", devsphere_conf)
+        self.assertIn("limit_conn conn_per_ip 10;", devsphere_conf)
+        self.assertIn("include /etc/nginx/snippets/proxy-backend.conf;", devsphere_conf)
+        self.assertIn("proxy_set_header Upgrade $http_upgrade;", devsphere_conf)
+        self.assertIn("proxy_set_header Connection $connection_upgrade;", devsphere_conf)
+        self.assertIn("proxy_read_timeout 3600s;", devsphere_conf)
+        self.assertIn("proxy_send_timeout 3600s;", devsphere_conf)
+        self.assertIn("location ^~ /actuator/", devsphere_conf)
+        self.assertIn("deny all;", devsphere_conf)
+
+    def test_deploy_sh_hardening_rollback_and_ws_smoke_check(self):
+        """deploy.sh must harden Secrets Manager parsing, snapshot state, support --rollback, and smoke-check /ws."""
+        deploy_path = REPO_ROOT / "infra" / "aws" / "deploy.sh"
+        self.assertTrue(deploy_path.exists(), "infra/aws/deploy.sh not found")
+        self.assertTrue(os.access(deploy_path, os.X_OK), "infra/aws/deploy.sh must be executable")
+        content = deploy_path.read_text(encoding="utf-8")
+
+        for expected in (
+            "--from-secrets-manager",
+            "--skip-backup",
+            "--rollback",
+            "^[A-Z_][A-Z0-9_]*$",
+            "os.replace",
+            "0o600",
+            ".deploy-previous-state",
+            "IMAGE_TAG",
+            "/healthz",
+            "/actuator/health",
+            "/ws",
+            "Upgrade: websocket",
+            "text/html",
+        ):
+            with self.subTest(expected=expected):
+                self.assertIn(expected, content)
+
+    def test_rotate_secrets_script_and_governance_files(self):
+        """rotate-secrets.sh must be valid/executable and all root governance files must exist."""
+        rotate_path = REPO_ROOT / "infra" / "aws" / "rotate-secrets.sh"
+        self.assertTrue(rotate_path.exists(), "infra/aws/rotate-secrets.sh not found")
+        self.assertTrue(os.access(rotate_path, os.X_OK), "infra/aws/rotate-secrets.sh must be executable")
+
+        res = subprocess.run(["bash", "-n", str(rotate_path)], capture_output=True, text=True)
+        self.assertEqual(res.returncode, 0, f"bash -n failed for rotate-secrets.sh:\n{res.stderr}")
+
+        content = rotate_path.read_text(encoding="utf-8")
+        for expected in (
+            "--secret-id",
+            "--rotate",
+            "--dry-run",
+            "--redeploy",
+            "AUTH_SESSION_SIGNING_KEY",
+            "AUTH_OTP_HMAC_KEY",
+            "BACKUP_ENCRYPTION_KEY",
+            "STORAGE_SIGNING_SECRET",
+            "openssl rand -base64 48",
+            "file:///dev/stdin",
+            "--from-secrets-manager",
+            "--skip-build",
+            "--skip-backup",
+        ):
+            with self.subTest(expected=expected):
+                self.assertIn(expected, content)
+
+        for gov_file in ("LICENSE", "CODE_OF_CONDUCT.md", "SECURITY.md", "CONTRIBUTING.md", "README.md"):
+            with self.subTest(file=gov_file):
+                path = REPO_ROOT / gov_file
+                self.assertTrue(path.exists(), f"{gov_file} missing from repository root")
+                self.assertGreater(len(path.read_text(encoding="utf-8").strip()), 0)
+
+        license_text = (REPO_ROOT / "LICENSE").read_text(encoding="utf-8")
+        self.assertIn("MIT License", license_text)
+        self.assertIn("DevSphere Platform", license_text)
+
+        coc_text = (REPO_ROOT / "CODE_OF_CONDUCT.md").read_text(encoding="utf-8")
+        self.assertIn("Contributor Covenant", coc_text)
+        self.assertIn("2.1", coc_text)
+        self.assertIn("DevSphere Platform", coc_text)
+
+    def test_env_example_documents_m10_resilience_variables(self):
+        """Verify .env.example documents Week 10 resilience variables with zero secrets."""
+        content = (REPO_ROOT / ".env.example").read_text(encoding="utf-8")
+        for expected in (
+            "RESILIENCE_AI_FAILURE_THRESHOLD=5",
+            "RESILIENCE_AI_OPEN_COOLDOWN_MS=30000",
+            "RESILIENCE_AI_MAX_CONCURRENT=16",
+            "RESILIENCE_GITHUB_FAILURE_THRESHOLD=5",
+            "RESILIENCE_GITHUB_OPEN_COOLDOWN_MS=30000",
+            "RESILIENCE_GITHUB_MAX_CONCURRENT=16",
+        ):
+            with self.subTest(var=expected):
+                self.assertIn(expected, content)
+
+    def test_release_verify_script_and_ci_cd_wiring(self):
+        """verify-release-v1.sh must exist, be executable/valid, and be wired into CI and CD gates."""
+        script_path = REPO_ROOT / "infra" / "release" / "verify-release-v1.sh"
+        self.assertTrue(script_path.exists(), "infra/release/verify-release-v1.sh not found")
+        self.assertTrue(os.access(script_path, os.X_OK), "verify-release-v1.sh must be executable")
+
+        res = subprocess.run(["bash", "-n", str(script_path)], capture_output=True, text=True)
+        self.assertEqual(res.returncode, 0, f"bash -n failed for verify-release-v1.sh:\n{res.stderr}")
+
+        ci_content = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        self.assertIn("infra/release/verify-release-v1.sh", ci_content)
+
+        cd_content = (REPO_ROOT / ".github" / "workflows" / "cd-aws-deploy.yml").read_text(encoding="utf-8")
+        self.assertIn("infra/release/verify-release-v1.sh", cd_content)
+
+    def test_spring_environment_profiles_and_backup_retention_properties(self):
+        """local, staging, and prod profiles must enforce environment-appropriate defaults with zero secrets."""
+        resources_dir = REPO_ROOT / "src" / "main" / "resources"
+        local_props = (resources_dir / "application-local.properties").read_text(encoding="utf-8")
+        staging_props = (resources_dir / "application-staging.properties").read_text(encoding="utf-8")
+        prod_props = (resources_dir / "application-prod.properties").read_text(encoding="utf-8")
+        base_props = (resources_dir / "application.properties").read_text(encoding="utf-8")
+
+        self.assertIn("devsphere.storage.s3.mode=${STORAGE_MODE:local}", local_props)
+        self.assertIn("devsphere.ai.allow-loopback-self-host=true", local_props)
+        self.assertIn("devsphere.github.app.allow-loopback-api=true", local_props)
+        self.assertIn("devsphere.auth.oauth.allow-loopback=true", local_props)
+
+        for env_name, content in (("staging", staging_props), ("prod", prod_props)):
+            with self.subTest(profile=env_name):
+                self.assertIn("management.server.port=8081", content)
+                self.assertIn("server.forward-headers-strategy=framework", content)
+                self.assertIn("devsphere.ai.allow-loopback-self-host=false", content)
+                self.assertIn("devsphere.github.app.allow-loopback-api=false", content)
+                self.assertIn("devsphere.auth.oauth.allow-loopback=false", content)
+
+        self.assertIn("devsphere.storage.s3.mode=${STORAGE_MODE:aws}", staging_props)
+        self.assertIn("devsphere.seed.demo.enabled=${DEVSPHERE_SEED_DEMO_ENABLED:false}", staging_props)
+        self.assertIn("devsphere.seed.demo.enabled=false", prod_props)
+
+        for expected in (
+            "devsphere.backup.directory=${BACKUP_DIRECTORY:}",
+            "devsphere.operations.retention.sessions-days=${RETENTION_SESSIONS_DAYS:30}",
+            "devsphere.operations.retention.tokens-days=${RETENTION_TOKENS_DAYS:7}",
+            "devsphere.operations.retention.jobs-days=${RETENTION_JOBS_DAYS:30}",
+            "devsphere.operations.retention.github-events-days=${RETENTION_GITHUB_EVENTS_DAYS:90}",
+        ):
+            with self.subTest(prop=expected):
+                self.assertIn(expected, base_props)
+
+        forbidden = [
+            re.compile(r"-----BEGIN (RSA|OPENSSH|EC|DSA|PRIVATE) KEY-----"),
+            re.compile(r"AKIA[0-9A-Z]{16}"),
+            re.compile(r"sk-[A-Za-z0-9_-]{12,}"),
+        ]
+        for name, content in (("local", local_props), ("staging", staging_props), ("prod", prod_props)):
+            for pat in forbidden:
+                self.assertIsNone(pat.search(content), f"application-{name}.properties contains secret pattern")
+
+    def test_ai_golden_evals_wired_in_ci_and_cd(self):
+        """AI golden eval suite must exist and be wired into both CI and CD verification gates."""
+        dataset_path = REPO_ROOT / "tests" / "ai-evals" / "golden_dataset.json"
+        eval_test_path = REPO_ROOT / "tests" / "ai-evals" / "test_ai_golden_evals.py"
+        self.assertTrue(dataset_path.exists(), "tests/ai-evals/golden_dataset.json not found")
+        self.assertTrue(eval_test_path.exists(), "tests/ai-evals/test_ai_golden_evals.py not found")
+
+        expected_cmd = "python3 -m unittest discover -s tests/ai-evals -v"
+        ci_content = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        self.assertIn(expected_cmd, ci_content)
+
+        cd_content = (REPO_ROOT / ".github" / "workflows" / "cd-aws-deploy.yml").read_text(encoding="utf-8")
+        self.assertIn(expected_cmd, cd_content)
 
 
 if __name__ == "__main__":

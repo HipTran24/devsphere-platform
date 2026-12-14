@@ -23,7 +23,7 @@ jobs:
     timeout-minutes: 25
     services:
       postgres:
-        image: postgres:16-alpine
+        image: postgres:18.7
         env:
           POSTGRES_DB: devsphere
           POSTGRES_USER: devsphere
@@ -56,6 +56,60 @@ jobs:
         run: |
           export AUTH_SESSION_SIGNING_KEY="$(openssl rand -base64 32 | tr -d '\n')"
           ./mvnw -B verify
+
+      - name: Enforce Zero-Skipped-Tests XML Gate
+        run: |
+          python3 - <<'EOF'
+          import glob
+          import sys
+          import xml.etree.ElementTree as ET
+
+          xml_files = sorted(
+              glob.glob("target/surefire-reports/*.xml")
+              + glob.glob("target/failsafe-reports/*.xml")
+          )
+          if not xml_files:
+              print("ERROR: No Surefire or Failsafe XML reports found", file=sys.stderr)
+              sys.exit(1)
+
+          total = 0
+          failures = 0
+          errors = 0
+          skipped = 0
+          skipped_elements = 0
+
+          for path in xml_files:
+              tree = ET.parse(path)
+              root = tree.getroot()
+              suites = [root] if root.tag == "testsuite" else root.findall(".//testsuite")
+              for suite in suites:
+                  total += int(suite.attrib.get("tests", 0))
+                  failures += int(suite.attrib.get("failures", 0))
+                  errors += int(suite.attrib.get("errors", 0))
+                  skipped += int(suite.attrib.get("skipped", 0))
+              skipped_elements += len(root.findall(".//skipped"))
+
+          print(
+              f"XML gate summary: files={len(xml_files)} total={total} "
+              f"failures={failures} errors={errors} skipped={skipped} "
+              f"skipped_elements={skipped_elements}"
+          )
+          assert total > 0, f"Expected total > 0 tests, got {total}"
+          assert failures == 0, f"Expected failures == 0, got {failures}"
+          assert errors == 0, f"Expected errors == 0, got {errors}"
+          assert skipped == 0, f"Expected skipped == 0, got {skipped}"
+          assert skipped_elements == 0, f"Expected skipped_elements == 0, got {skipped_elements}"
+          EOF
+
+      - name: Upload Backend Test Reports on Failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-test-reports
+          if-no-files-found: ignore
+          path: |
+            target/surefire-reports
+            target/failsafe-reports
 
   frontend-check:
     name: Frontend Lint, Test & Build
@@ -115,6 +169,16 @@ jobs:
         working-directory: frontend
         run: npm run test:e2e -- --forbid-only
 
+      - name: Upload Playwright Report on Failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-playwright-report
+          if-no-files-found: ignore
+          path: |
+            frontend/playwright-report
+            frontend/test-results
+
   infra-and-ai-verify:
     name: Infra & AI Subagent Workflow Tests
     runs-on: ubuntu-latest
@@ -132,6 +196,49 @@ jobs:
         run: |
           python3 -m unittest discover -s tests/ai -v
 
+      - name: Run AI Golden Eval Dataset Tests
+        run: |
+          python3 -m unittest discover -s tests/ai-evals -v
+
       - name: Run Infrastructure & Security Configuration Tests
         run: |
           python3 -m unittest discover -s tests/infra -v
+
+      - name: Run Release Readiness Verification Gate
+        run: |
+          bash infra/release/verify-release-v1.sh
+
+  docker-package-verify:
+    name: Docker Image Build & Non-Root Verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build Backend Docker Image
+        run: |
+          docker buildx build --load -t devsphere-backend:ci -f Dockerfile .
+
+      - name: Build Frontend Docker Image
+        run: |
+          docker buildx build --load \
+            --build-arg NEXT_PUBLIC_API_BASE_URL=https://api.devsphere.example/api/v1 \
+            -t devsphere-frontend:ci \
+            -f frontend/Dockerfile \
+            frontend
+
+      - name: Verify Non-Root UID 10001 and Packaged Artifacts
+        run: |
+          backend_uid="$(docker run --rm --entrypoint id devsphere-backend:ci -u)"
+          echo "Backend container UID: ${backend_uid}"
+          test "${backend_uid}" = "10001"
+
+          docker run --rm --entrypoint test devsphere-backend:ci -f /app/app.jar
+
+          frontend_uid="$(docker run --rm --entrypoint id devsphere-frontend:ci -u)"
+          echo "Frontend container UID: ${frontend_uid}"
+          test "${frontend_uid}" = "10001"

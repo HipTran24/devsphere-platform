@@ -273,7 +273,7 @@ public class ChangeRequestService {
                 UPDATE requirements
                 SET change_request_status = ?, status = ?, approved_by = ?,
                     impact_json = ?::jsonb, version = version + 1, updated_at = ?
-                WHERE id = ?
+                WHERE id = ? AND project_id = ?
                 """;
         jdbcTemplate.update(
                 updateSql,
@@ -282,7 +282,8 @@ public class ChangeRequestService {
                 approvedBy,
                 impactJsonStr,
                 Timestamp.from(now),
-                crId
+                crId,
+                projectId
         );
 
         UUID proposalId = null;

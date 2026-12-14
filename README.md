@@ -33,7 +33,9 @@
 * **Bộ giải Kế hoạch Tối ưu (Google OR-Tools CP-SAT)**: Tự động phân bổ lịch làm việc, kỹ năng lập trình viên và ca làm việc nhằm tối ưu hóa thời gian hoàn thành (Makespan), loại bỏ xung đột trùng lịch qua các ràng buộc GiST.
 * **Tháp điều khiển Control Tower & CPM Slack**: Phân tích đường găng Critical Path Method $O(V+E)$, phát hiện chu trình phụ thuộc và tự động kích hoạt lập lại kế hoạch (Auto-Replan) bảo toàn các mốc cam kết với khách hàng.
 * **Cổng khách hàng Cách ly Dữ liệu (Zero Data Leak Client Portal)**: Khách hàng chỉ tiếp cận các mốc milestone và báo cáo điều hành đã được PM phê duyệt, tuyệt đối cách ly các dữ liệu kỹ thuật nội bộ.
-* **Cổng thẩm định Đa mô hình AI (Multi-model Validation Gate)**: Tự động thẩm định tính khả thi, định dạng JSON và kiểm tra đối chiếu thực thể CSDL (Grounding Check) trước khi áp dụng đề xuất từ AI vào hệ thống.
+* **OAuth2 PKCE & Tài khoản Doanh nghiệp**: Đăng nhập Google OAuth2 PKCE (`S256`) và liên kết danh tính GitHub cho Code Review độc lập, hỗ trợ quản lý hồ sơ `/api/v1/users/me` và phiên đăng nhập.
+* **Vòng đời Dự án Toàn diện & Khôi phục PM khẩn cấp (`Part H5`)**: Hỗ trợ `PLANNING -> ACTIVE -> ON_HOLD -> COMPLETED -> ARCHIVED` kèm quy trình đề cử/chuyển giao PM khi PM hiện tại bị khóa (`LOCKED`).
+* **Cổng thẩm định Đa mô hình AI (Multi-model Validation Gate)**: Tự động thẩm định tính khả thi, định dạng JSON và kiểm tra đối chiếu thực thể CSDL (Grounding Check) trước khi áp dụng đề xuất từ AI vào hệ thống, được bảo chứng qua bộ kiểm thử vàng [`tests/ai-evals/`](tests/ai-evals/golden_dataset.json).
 
 ---
 
@@ -94,6 +96,7 @@ Hệ thống backend đã hoàn thành **100% toàn bộ 29 tính năng** theo �
 | **M3** | **Quản lý Năng lực & Bộ giải Kế hoạch** | **4 tính năng**:<br>• **Mục 12**: Quản lý kỹ năng dev, ca làm việc, lịch nghỉ và tính năng lực thực tế qua GiST exclusion.<br>• **Mục 13, 14**: Bộ giải Google OR-Tools CP-SAT tối ưu lịch trình, đề xuất 2 pha.<br>• **Mục 15 & Apply**: Phê duyệt kế hoạch, cam kết deadline với Client, kích hoạt baseline có phiên bản. | `origin/feature/plan-approval` | **100% PASS** |
 | **M4** | **Giám sát & Tự động Replan** | **2 tính năng**:<br>• **Mục 22**: Phân tích đường găng CPM $O(V+E)$, tính Total/Free Slack, cảnh báo chống trùng SHA-256 fingerprint.<br>• **Mục 23**: Tự động lập kế hoạch lại (Auto-replan) đóng băng task đã xong, bảo toàn baseline cam kết. | `origin/feature/monitoring-replan` | **100% PASS** |
 | **M5** | **Tương tác, AI Gate, Portal & Báo cáo** | **6 tính năng**:<br>• **Mục 24**: Chat thời gian thực theo kênh phân quyền (`PROJECT`, `TEAM`, `TASK`, `CLIENT_PM`).<br>• **Mục 25**: Quản lý file đính kèm S3 private, URL ký trước, chống path traversal.<br>• **Mục 26**: Hệ thống thông báo in-app, deduplication theo `event_key`.<br>• **Mục 27**: Cổng xác thực AI đa mô hình kiểm tra schema và grounding ID CSDL.<br>• **Mục 28**: Client Portal Zero Data Leak và quy trình nghiệm thu Milestone từ Client.<br>• **Mục 29**: Báo cáo định kỳ PM phê duyệt và bộ sinh xuất file nhị phân PDF/XLSX thuần Java. | `origin/feature/collaboration-reports` | **100% PASS** |
+| **M6–M11** | **Vận hành v1.0, OAuth2 PKCE, Lifecycle, Backup/Retention & AI Evals** | • **OAuth2 PKCE & Profile**: Google login, GitHub account linking (`oauth_accounts`), `/api/v1/users/me*`.<br>• **Project Lifecycle & Part H5**: `hold`, `complete`, `archive`, khôi phục PM bị khóa.<br>• **Ops Backup & Retention**: `/api/v1/admin/operations/backups{,/verify}`, `/maintenance/purge-expired`.<br>• **AI Golden Evals & Profiles**: Bộ `tests/ai-evals/`, profiles `local`/`staging`/`prod`, cổng kiểm tra `./infra/release/verify-release-v1.sh`. | `feature/m11-uat-docs-v1` | **100% PASS** |
 
 ---
 
@@ -145,8 +148,8 @@ cp -n .env.example .env
 docker compose up -d --wait database
 docker compose run --rm database-setup
 
-# Chạy backend Spring Boot 4.1.2 bằng JDK 27
-JAVA_HOME="$PWD/.tools/jdk-27/Contents/Home" ./mvnw spring-boot:run
+# Chạy backend Spring Boot 4.1.2 bằng JDK 27 (profile local/staging/prod)
+JAVA_HOME="$PWD/.tools/jdk-27/Contents/Home" ./mvnw spring-boot:run -Dspring-boot.run.profiles=local
 ```
 
 ### 3. Khởi chạy Giao diện Frontend
@@ -178,12 +181,14 @@ npm --prefix frontend run build
 # Gate 5: Frontend Playwright E2E Tests
 npm --prefix frontend run test:e2e
 
-# Gate 6: Python AI & Infrastructure Tests
+# Gate 6: Python AI, AI Golden Evals & Infrastructure Tests
 python3 -m unittest discover -s tests/ai -v
+python3 -m unittest discover -s tests/ai-evals -v
 python3 -m unittest discover -s tests/infra -v
 
-# Gate 7: Automated Backup & Restore Disaster Recovery Drill
+# Gate 7: Automated Backup & Restore Drill + v1.0 Release Readiness Gate
 ./infra/backup/restore-verify.sh
+./infra/release/verify-release-v1.sh
 ```
 
 ### Kết quả Kiểm thử Thực tế
@@ -202,17 +207,28 @@ python3 -m unittest discover -s tests/infra -v
 
 ## 📖 Chỉ mục Hợp đồng API OpenAPI 3.1.0
 
-Toàn bộ API được chuẩn hóa theo định dạng OpenAPI 3.1.0 và mô hình lỗi chuẩn RFC 7807 `ProblemDetail`:
+Toàn bộ API (35 REST controllers + STOMP `/ws`) được chuẩn hóa theo OpenAPI 3.1.0 và RFC 7807 `ProblemDetail`. Xem tài liệu hợp nhất:
+* 📘 [**Unified REST & WebSocket API Catalog (`docs/api.md`)**](docs/api.md)
+* 🗄️ [**PostgreSQL 18.7 Database & Trigger Reference (`docs/database.md`)**](docs/database.md)
+* 🚀 [**Milestone 11 & Backend/DevOps v1.0 Release Notes**](docs/backend/m11-v1-release-notes.md)
 
+Danh mục 15 tệp đặc tả OpenAPI 3.1.0 trong `docs/api/` (cùng `sessions-openapi.yaml`):
 * 🔑 [Auth & Email Registration API](docs/api/email-registration.openapi.yaml)
 * 🎫 [Auth Sessions & Token Rotation API](docs/backend/sessions-openapi.yaml)
 * 🔒 [Password Recovery API](docs/api/password-recovery.openapi.yaml)
-* 🏢 [Workspaces, Projects & RBAC API](docs/api/workspace-project.openapi.yaml)
-* 🐙 [GitHub Integration & Code Quality API](docs/api/code-quality.openapi.yaml)
-* 📈 [Planning Proposals & Capacity API](docs/api/planning-solver.openapi.yaml)
+* 🛡️ [OAuth2 PKCE, User Profile & System Admin API](docs/api/access-administration.openapi.yaml)
+* 🏢 [Workspaces, Projects & Lifecycle (Hold/Complete/Archive) API](docs/api/workspace-project.openapi.yaml)
+* 👥 [Memberships, Ownership & PM Transfers API](docs/api/membership-transfers.openapi.yaml)
+* 📋 [Requirements & Backlog DAG API](docs/api/requirement-backlog.openapi.yaml)
+* 🏃 [Sprints & Velocity Progress API](docs/api/sprint-progress.openapi.yaml)
+* 📅 [Developer Capacity & Calendars API](docs/api/developer-capacity.openapi.yaml)
+* 🧮 [CP-SAT Solver Proposals API](docs/api/solver-proposals.openapi.yaml)
+* ✅ [Plan Approval & Deadline Consent API](docs/api/plan-approval.openapi.yaml)
+* 🔗 [GitHub App Connection & Webhooks API](docs/api/github-connection.openapi.yaml)
+* 🐙 [CI Runs, Code Reviews & Quality Gate API](docs/api/code-quality.openapi.yaml)
 * 🗼 [Control Tower, CPM & Monitoring API](docs/api/monitoring-openapi.yaml)
 * 💬 [Collaboration, S3 Storage, AI Gate & Reports API](docs/api/collaboration-reports.openapi.yaml)
-* ⚙️ [Operations Admin, Audit & Quartz Jobs API](docs/api/operations-admin.openapi.yaml)
+* ⚙️ [Operations Admin, Resilience, Backups & Retention API](docs/api/operations-admin.openapi.yaml)
 
 ---
 

@@ -51,8 +51,9 @@ fi
 
 [[ -f "${BACKUP_FILE}" ]] || die "Backup file does not exist: ${BACKUP_FILE}"
 
-# Verify SHA-256 checksum
+# Verify SHA-256 checksum (prefer .sha256 sidecar, fallback to .meta.json)
 SHA_FILE="${BACKUP_FILE}.sha256"
+META_FILE="${BACKUP_FILE%.dump.enc}.meta.json"
 if [[ -f "${SHA_FILE}" ]]; then
   log "Verifying SHA-256 checksum against ${SHA_FILE}..."
   EXPECTED_HASH="$(awk '{print $1}' "${SHA_FILE}")"
@@ -61,6 +62,18 @@ if [[ -f "${SHA_FILE}" ]]; then
     die "SHA-256 checksum mismatch! Expected ${EXPECTED_HASH}, got ${ACTUAL_HASH}"
   fi
   log "Checksum OK: ${ACTUAL_HASH}"
+elif [[ -f "${META_FILE}" ]]; then
+  EXPECTED_HASH="$(sed -nE 's/.*"sha256"[[:space:]]*:[[:space:]]*"([0-9a-fA-F]{64})".*/\1/p' "${META_FILE}" | head -n 1 || true)"
+  if [[ -n "${EXPECTED_HASH}" ]]; then
+    log "Verifying SHA-256 checksum against ${META_FILE}..."
+    ACTUAL_HASH="$(sha256_of "${BACKUP_FILE}")"
+    if [[ "${EXPECTED_HASH}" != "${ACTUAL_HASH}" ]]; then
+      die "SHA-256 checksum mismatch! Expected ${EXPECTED_HASH}, got ${ACTUAL_HASH}"
+    fi
+    log "Checksum OK: ${ACTUAL_HASH}"
+  else
+    log "WARNING: No sha256 field in ${META_FILE}; proceeding with decryption."
+  fi
 else
   log "WARNING: Checksum file ${SHA_FILE} not found; proceeding with decryption."
 fi
@@ -107,12 +120,17 @@ else
   docker exec -i -e PGPASSWORD "${PG_CONTAINER}" psql -U "${DB_USER}" -d postgres -c "CREATE DATABASE \"${VERIFY_DB}\" OWNER \"${DB_USER}\";"
 fi
 
-# Restore into temporary database
+# Restore into temporary database (pre-data -> function search_path hardening -> data + post-data)
 log "Restoring database dump into ${VERIFY_DB}..."
+FUNCTION_SEARCH_PATH_SQL="DO \$\$ DECLARE fn record; BEGIN FOR fn IN SELECT p.oid::regprocedure AS sig FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND p.prokind = 'f' LOOP EXECUTE format('ALTER FUNCTION %s SET search_path = public, pg_catalog', fn.sig); END LOOP; END \$\$;"
 if [[ "${PG_MODE}" == "local" ]]; then
-  PGPASSWORD="${PGPASSWORD}" pg_restore -h "${PGHOST}" -p "${PGPORT}" -U "${DB_USER}" -d "${VERIFY_DB}" --no-owner --no-privileges "${DECRYPTED_DUMP}" || true
+  PGPASSWORD="${PGPASSWORD}" pg_restore -h "${PGHOST}" -p "${PGPORT}" -U "${DB_USER}" -d "${VERIFY_DB}" --section=pre-data --no-owner --no-privileges --exit-on-error "${DECRYPTED_DUMP}"
+  PGPASSWORD="${PGPASSWORD}" psql -h "${PGHOST}" -p "${PGPORT}" -U "${DB_USER}" -d "${VERIFY_DB}" -v ON_ERROR_STOP=1 -c "${FUNCTION_SEARCH_PATH_SQL}" >/dev/null
+  PGPASSWORD="${PGPASSWORD}" pg_restore -h "${PGHOST}" -p "${PGPORT}" -U "${DB_USER}" -d "${VERIFY_DB}" --section=data --section=post-data --no-owner --no-privileges --exit-on-error "${DECRYPTED_DUMP}"
 else
-  docker exec -i -e PGPASSWORD "${PG_CONTAINER}" pg_restore -U "${DB_USER}" -d "${VERIFY_DB}" --no-owner --no-privileges < "${DECRYPTED_DUMP}" || true
+  docker exec -i -e PGPASSWORD "${PG_CONTAINER}" pg_restore -U "${DB_USER}" -d "${VERIFY_DB}" --section=pre-data --no-owner --no-privileges --exit-on-error < "${DECRYPTED_DUMP}"
+  docker exec -i -e PGPASSWORD "${PG_CONTAINER}" psql -U "${DB_USER}" -d "${VERIFY_DB}" -v ON_ERROR_STOP=1 -c "${FUNCTION_SEARCH_PATH_SQL}" >/dev/null
+  docker exec -i -e PGPASSWORD "${PG_CONTAINER}" pg_restore -U "${DB_USER}" -d "${VERIFY_DB}" --section=data --section=post-data --no-owner --no-privileges --exit-on-error < "${DECRYPTED_DUMP}"
 fi
 
 # Integrity Checks
@@ -133,6 +151,15 @@ else
   FLYWAY_STATUS="$(docker exec -i -e PGPASSWORD "${PG_CONTAINER}" psql -U "${DB_USER}" -d "${VERIFY_DB}" -t -A -c "${FLYWAY_QUERY}")"
 fi
 log "Latest Flyway migration status: ${FLYWAY_STATUS}"
+
+ENTITY_COUNTS_QUERY="SELECT (SELECT count(*) FROM users) || ',' || (SELECT count(*) FROM projects) || ',' || (SELECT count(*) FROM work_items);"
+if [[ "${PG_MODE}" == "local" ]]; then
+  ENTITY_COUNTS="$(PGPASSWORD="${PGPASSWORD}" psql -h "${PGHOST}" -p "${PGPORT}" -U "${DB_USER}" -d "${VERIFY_DB}" -t -A -c "${ENTITY_COUNTS_QUERY}")"
+else
+  ENTITY_COUNTS="$(docker exec -i -e PGPASSWORD "${PG_CONTAINER}" psql -U "${DB_USER}" -d "${VERIFY_DB}" -t -A -c "${ENTITY_COUNTS_QUERY}")"
+fi
+IFS=',' read -r USERS_COUNT PROJECTS_COUNT WORK_ITEMS_COUNT <<< "${ENTITY_COUNTS}"
+log "Restored entity rows: users=${USERS_COUNT} projects=${PROJECTS_COUNT} work_items=${WORK_ITEMS_COUNT}"
 
 END_SECONDS="$(date +%s)"
 RTO_SECONDS="$((END_SECONDS - START_SECONDS))"

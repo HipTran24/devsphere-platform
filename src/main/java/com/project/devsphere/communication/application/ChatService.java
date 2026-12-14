@@ -129,6 +129,15 @@ public class ChatService {
         if (type == ChatChannel.Type.TASK && workItemId == null) {
             throw ChatException.validationFailed("TASK channel requires workItemId");
         }
+        if (type == ChatChannel.Type.TASK) {
+            Integer wiCount = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(1) FROM work_items WHERE id = ? AND project_id = ? AND deleted_at IS NULL",
+                    Integer.class, workItemId, projectId
+            );
+            if (wiCount == null || wiCount == 0) {
+                throw ChatException.validationFailed("Work item not found in project: " + workItemId);
+            }
+        }
         if (type != ChatChannel.Type.TASK && workItemId != null) {
             throw ChatException.validationFailed("Non-TASK channel must not specify workItemId");
         }
@@ -332,8 +341,14 @@ public class ChatService {
             throw ChatException.validationFailed("Message body must not be blank");
         }
 
+        ProjectScope scope = verifyChannelTenantAccess(principal, workspaceId, projectId);
+
         ChatChannel channel = chatChannelRepository.findByIdAndWorkspaceIdAndProjectId(channelId, workspaceId, projectId)
                 .orElseThrow(() -> ChatException.channelNotFound("Chat channel not found: " + channelId));
+
+        if (scope != null && isClientOnly(scope) && isInternalChannel(channel)) {
+            throw ChatException.clientRestricted("CLIENT-only member cannot enter internal channel");
+        }
 
         // Sender must be an active channel member
         if (!chatChannelMemberRepository.existsByChannelIdAndUserId(channelId, principal.userId())) {
@@ -355,7 +370,9 @@ public class ChatService {
         if (replyToId != null) {
             ChatMessage reply = chatMessageRepository.findById(replyToId)
                     .orElseThrow(() -> ChatException.replyMismatch("Reply message not found: " + replyToId));
-            if (!channelId.equals(reply.getChannelId())) {
+            if (!channelId.equals(reply.getChannelId())
+                    || !Objects.equals(workspaceId, reply.getWorkspaceId())
+                    || !Objects.equals(projectId, reply.getProjectId())) {
                 throw ChatException.replyMismatch("Reply message must belong to the same channel");
             }
         }
@@ -469,13 +486,42 @@ public class ChatService {
             UUID channelId,
             Pageable pageable) {
 
+        ProjectScope scope = verifyChannelTenantAccess(principal, workspaceId, projectId);
+
         ChatChannel channel = chatChannelRepository.findByIdAndWorkspaceIdAndProjectId(channelId, workspaceId, projectId)
                 .orElseThrow(() -> ChatException.channelNotFound("Chat channel not found: " + channelId));
+
+        if (scope != null && isClientOnly(scope) && isInternalChannel(channel)) {
+            throw ChatException.clientRestricted("CLIENT-only member cannot enter internal channel");
+        }
 
         if (!chatChannelMemberRepository.existsByChannelIdAndUserId(channelId, principal.userId())) {
             throw ChatException.notChannelMember("Caller is not an active channel member");
         }
 
         return chatMessageRepository.findByChannelIdOrderBySentAtAsc(channelId, pageable);
+    }
+
+    private ProjectScope verifyChannelTenantAccess(
+            SessionService.Principal principal,
+            UUID workspaceId,
+            UUID projectId) {
+        if (projectId != null) {
+            return accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+        }
+        accessPolicy.requireWorkspaceMember(principal, workspaceId);
+        return null;
+    }
+
+    private static boolean isClientOnly(ProjectScope scope) {
+        return scope.hasRole(ProjectRole.CLIENT)
+                && !scope.hasRole(ProjectRole.PM)
+                && !scope.hasRole(ProjectRole.DEVELOPER)
+                && !scope.hasRole(ProjectRole.VIEWER);
+    }
+
+    private static boolean isInternalChannel(ChatChannel channel) {
+        ChatChannel.Type type = channel.getType();
+        return type == ChatChannel.Type.TEAM || type == ChatChannel.Type.TASK || type == ChatChannel.Type.PROJECT;
     }
 }

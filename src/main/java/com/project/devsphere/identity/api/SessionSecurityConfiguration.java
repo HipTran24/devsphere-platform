@@ -1,6 +1,8 @@
 package com.project.devsphere.identity.api;
 
+import com.project.devsphere.identity.application.DistributedRateLimiter;
 import com.project.devsphere.identity.application.SessionService;
+import com.project.devsphere.operations.infrastructure.redis.RedisRespClient;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -10,6 +12,8 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -17,6 +21,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -28,7 +33,10 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.security.web.csrf.CsrfFilter;
 import org.springframework.security.web.csrf.XorCsrfTokenRequestAttributeHandler;
+import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
+import org.springframework.security.web.header.writers.StaticHeadersWriter;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
@@ -59,6 +67,15 @@ public class SessionSecurityConfiguration {
     private static final RequestMatcher CLIENT_PORTAL_POST_ENDPOINTS = ROUTES.matcher(HttpMethod.POST, "/api/v1/client-portal/**");
     private static final RequestMatcher CLIENT_PORTAL_PUT_ENDPOINTS = ROUTES.matcher(HttpMethod.PUT, "/api/v1/client-portal/**");
     private static final RequestMatcher CLIENT_PORTAL_PATCH_ENDPOINTS = ROUTES.matcher(HttpMethod.PATCH, "/api/v1/client-portal/**");
+    private static final RequestMatcher NOTIFICATION_ROOT_ENDPOINT = ROUTES.matcher("/api/v1/notifications");
+    private static final RequestMatcher NOTIFICATION_ENDPOINTS = ROUTES.matcher("/api/v1/notifications/**");
+    private static final RequestMatcher NOTIFICATION_PATCH_ENDPOINTS = ROUTES.matcher(HttpMethod.PATCH, "/api/v1/notifications/**");
+    private static final RequestMatcher NOTIFICATION_POST_ENDPOINTS = ROUTES.matcher(HttpMethod.POST, "/api/v1/notifications/**");
+    private static final RequestMatcher USER_ME_ROOT_ENDPOINT = ROUTES.matcher("/api/v1/users/me");
+    private static final RequestMatcher USER_ME_ENDPOINTS = ROUTES.matcher("/api/v1/users/me/**");
+    private static final RequestMatcher USER_ME_PATCH_ENDPOINT = ROUTES.matcher(HttpMethod.PATCH, "/api/v1/users/me");
+    private static final RequestMatcher USER_ME_DELETE_ENDPOINTS = ROUTES.matcher(HttpMethod.DELETE, "/api/v1/users/me/**");
+    private static final RequestMatcher GITHUB_OAUTH_START = ROUTES.matcher(HttpMethod.GET, "/api/v1/auth/github/start");
     private static final RequestMatcher ACTUATOR_PUBLIC_HEALTH = new OrRequestMatcher(
             ROUTES.matcher(HttpMethod.GET, "/actuator/health"),
             ROUTES.matcher(HttpMethod.GET, "/actuator/health/liveness"),
@@ -68,13 +85,24 @@ public class SessionSecurityConfiguration {
             ROUTES.matcher("/ws"),
             ROUTES.matcher("/ws/**"));
     private static final RequestMatcher BEARER_ENDPOINTS =
-            new OrRequestMatcher(CURRENT_USER, LIST_SESSIONS, REVOKE_SESSION, ADMIN_ENDPOINTS, WORKSPACE_ENDPOINTS, CLIENT_PORTAL_ENDPOINTS,
-                    ACTUATOR_ENDPOINTS);
+            new OrRequestMatcher(CURRENT_USER, LIST_SESSIONS, REVOKE_SESSION, ADMIN_ENDPOINTS, WORKSPACE_ENDPOINTS,
+                    CLIENT_PORTAL_ENDPOINTS, NOTIFICATION_ROOT_ENDPOINT, NOTIFICATION_ENDPOINTS,
+                    USER_ME_ROOT_ENDPOINT, USER_ME_ENDPOINTS, GITHUB_OAUTH_START, ACTUATOR_ENDPOINTS);
 
     @Bean
     public SecurityFilterChain securityFilterChain(
             HttpSecurity http,
-            SessionService sessionService) throws Exception {
+            SessionService sessionService,
+            ObjectProvider<DistributedRateLimiter> rateLimiterProvider,
+            @Value("${devsphere.security.rate-limit.enabled:true}") boolean rateLimitEnabled,
+            @Value("${devsphere.security.rate-limit.auth-per-ip-5m:120}") int authRateLimitPerIp5m,
+            @Value("${devsphere.security.rate-limit.webhook-per-ip-5m:120}") int webhookRateLimitPerIp5m,
+            @Value("${devsphere.security.rate-limit.trust-forwarded-for:false}") boolean trustForwardedFor) throws Exception {
+
+        DistributedRateLimiter rateLimiter = rateLimiterProvider.getIfAvailable(
+                () -> new DistributedRateLimiter((RedisRespClient) null));
+        PublicEndpointRateLimitFilter rateLimitFilter = new PublicEndpointRateLimitFilter(
+                rateLimiter, rateLimitEnabled, authRateLimitPerIp5m, webhookRateLimitPerIp5m, trustForwardedFor);
 
         CookieCsrfTokenRepository csrfTokenRepository = new CookieCsrfTokenRepository();
         csrfTokenRepository.setCookieName("__Host-devsphere-csrf");
@@ -102,6 +130,10 @@ public class SessionSecurityConfiguration {
                     CLIENT_PORTAL_POST_ENDPOINTS,
                     CLIENT_PORTAL_PUT_ENDPOINTS,
                     CLIENT_PORTAL_PATCH_ENDPOINTS,
+                    NOTIFICATION_PATCH_ENDPOINTS,
+                    NOTIFICATION_POST_ENDPOINTS,
+                    USER_ME_PATCH_ENDPOINT,
+                    USER_ME_DELETE_ENDPOINTS,
                     ROUTES.matcher(HttpMethod.POST, "/api/v1/auth/register"),
                     ROUTES.matcher(HttpMethod.POST, "/api/v1/auth/verify-email"),
                     ROUTES.matcher(HttpMethod.POST, "/api/v1/auth/verification/resend"),
@@ -114,6 +146,12 @@ public class SessionSecurityConfiguration {
             )
             .sessionManagement(session -> session
                 .sessionCreationPolicy(SessionCreationPolicy.STATELESS)
+            )
+            .headers(headers -> headers
+                .contentTypeOptions(Customizer.withDefaults())
+                .frameOptions(frame -> frame.deny())
+                .referrerPolicy(referrer -> referrer.policy(ReferrerPolicyHeaderWriter.ReferrerPolicy.NO_REFERRER))
+                .addHeaderWriter(new StaticHeadersWriter("Permissions-Policy", "geolocation=(), microphone=(), camera=()"))
             )
             .formLogin(AbstractHttpConfigurer::disable)
             .httpBasic(AbstractHttpConfigurer::disable)
@@ -137,6 +175,9 @@ public class SessionSecurityConfiguration {
                 .requestMatchers(HttpMethod.POST, "/api/v1/auth/refresh").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/v1/auth/logout").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/auth/csrf").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/v1/auth/google/start").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/v1/auth/google/callback").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/v1/auth/github/callback").permitAll()
                 .requestMatchers(WS_ENDPOINTS).permitAll()
                 .requestMatchers(ACTUATOR_PUBLIC_HEALTH).permitAll()
                 .requestMatchers(ACTUATOR_ENDPOINTS).hasRole("ADMIN")
@@ -145,6 +186,10 @@ public class SessionSecurityConfiguration {
                 .requestMatchers(BEARER_ENDPOINTS).authenticated()
                 .requestMatchers("/api/**").denyAll()
                 .anyRequest().permitAll()
+            )
+            .addFilterBefore(
+                rateLimitFilter,
+                CsrfFilter.class
             )
             .addFilterBefore(
                 new SessionBearerAuthenticationFilter(sessionService),

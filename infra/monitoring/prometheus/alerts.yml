@@ -75,6 +75,33 @@ groups:
           summary: "GitHub webhook failure spike"
           description: "{{ $value }} webhook deliveries were rejected or failed in 10 minutes."
 
+      - alert: DevSphereSolverQueueSaturated
+        expr: increase(devsphere_solver_rejected_total[5m]) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Scheduling solver concurrency guardrail rejected requests"
+          description: "{{ $value }} solver run(s) rejected for reason {{ $labels.reason }} in the last 5 minutes."
+
+      - alert: DevSphereDeadLetterJobsPresent
+        expr: max(devsphere_jobs_dead_lettered) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Dead-lettered background jobs present"
+          description: "{{ $value }} background job(s) have exhausted retries and require operator inspection or requeue."
+
+      - alert: DevSphereExpiredJobLeases
+        expr: max(devsphere_jobs_expired_leases) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Background jobs have expired worker leases"
+          description: "{{ $value }} running background job(s) have an expired lease for more than 5 minutes."
+
   - name: devsphere-platform
     rules:
       - alert: DevSphereBackupOverdue
@@ -98,3 +125,21 @@ groups:
         annotations:
           summary: "JVM heap above 90%"
           description: "Heap usage has been {{ $value | humanizePercentage }} for 10 minutes."
+
+      - alert: DevSphereExternalCircuitBreakerOpen
+        expr: max by (integration) (devsphere_circuit_breaker_state) == 2
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "External integration circuit breaker {{ $labels.integration }} is OPEN"
+          description: "Circuit breaker for {{ $labels.integration }} has been OPEN (state=2) for 1 minute."
+
+      - alert: DevSphereRedisCacheErrorSpike
+        expr: sum(rate(devsphere_cache_requests_total{outcome="error"}[5m])) > 0.5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Redis tiered cache error rate spike"
+          description: "Cache error rate has been {{ $value | humanize }} errors/sec over 5 minutes."

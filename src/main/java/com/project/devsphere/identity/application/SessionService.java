@@ -149,30 +149,69 @@ public class SessionService {
                 return new Attempt(Outcome.INVALID_CREDENTIALS, null, null, null);
             }
 
-            Instant now = databaseNow();
-            OffsetDateTime nowOdt = now.atOffset(ZoneOffset.UTC);
-            UUID sessionId = UUID.randomUUID();
-            UUID familyId = UUID.randomUUID();
-            String rawRefresh = tokens.generateRefresh();
-            String refreshDigest = tokens.digestRefresh(rawRefresh);
-            Instant refreshExpiresAt = now.plus(REFRESH_FAMILY_DURATION);
-            OffsetDateTime refreshExpiresOdt = refreshExpiresAt.atOffset(ZoneOffset.UTC);
-
-            jdbcTemplate.update(
-                    "INSERT INTO auth_sessions (id, user_id, refresh_hash, issued_at, expires_at, revoked_at, created_at, session_family_id, user_agent, ip, rotated_at) " +
-                            "VALUES (?, ?, ?, ?, ?, NULL, ?, ?, NULL, NULL, NULL)",
-                    sessionId,
-                    targetUserId,
-                    refreshDigest,
-                    nowOdt,
-                    refreshExpiresOdt,
-                    nowOdt,
-                    familyId
-            );
-
-            SessionTokens.IssuedAccess issuedAccess = tokens.issueAccess(targetUserId, sessionId);
-            return new Attempt(Outcome.SUCCESS, issuedAccess, rawRefresh, refreshExpiresAt);
+            return issueActiveUserSession(targetUserId);
         });
+    }
+
+    /**
+     * Issues a real {@code auth_sessions} row, JWT access token, and refresh token for an externally
+     * authenticated user (e.g. OAuth2 login), enforcing live {@code ACTIVE} account status.
+     */
+    public Attempt issueExternalSession(UUID userId) {
+        if (userId == null) {
+            return new Attempt(Outcome.INVALID_CREDENTIALS, null, null, null);
+        }
+
+        return transactionTemplate.execute(status -> {
+            String userStatus;
+            try {
+                userStatus = jdbcTemplate.queryForObject(
+                        "SELECT status FROM users WHERE id = ? FOR UPDATE",
+                        String.class,
+                        userId
+                );
+            } catch (EmptyResultDataAccessException e) {
+                return new Attempt(Outcome.INVALID_CREDENTIALS, null, null, null);
+            }
+
+            if ("LOCKED".equalsIgnoreCase(userStatus)) {
+                return new Attempt(Outcome.ACCOUNT_LOCKED, null, null, null);
+            }
+            if ("PENDING".equalsIgnoreCase(userStatus)) {
+                return new Attempt(Outcome.EMAIL_UNVERIFIED, null, null, null);
+            }
+            if (!"ACTIVE".equalsIgnoreCase(userStatus)) {
+                return new Attempt(Outcome.INVALID_CREDENTIALS, null, null, null);
+            }
+
+            return issueActiveUserSession(userId);
+        });
+    }
+
+    private Attempt issueActiveUserSession(UUID userId) {
+        Instant now = databaseNow();
+        OffsetDateTime nowOdt = now.atOffset(ZoneOffset.UTC);
+        UUID sessionId = UUID.randomUUID();
+        UUID familyId = UUID.randomUUID();
+        String rawRefresh = tokens.generateRefresh();
+        String refreshDigest = tokens.digestRefresh(rawRefresh);
+        Instant refreshExpiresAt = now.plus(REFRESH_FAMILY_DURATION);
+        OffsetDateTime refreshExpiresOdt = refreshExpiresAt.atOffset(ZoneOffset.UTC);
+
+        jdbcTemplate.update(
+                "INSERT INTO auth_sessions (id, user_id, refresh_hash, issued_at, expires_at, revoked_at, created_at, session_family_id, user_agent, ip, rotated_at) " +
+                        "VALUES (?, ?, ?, ?, ?, NULL, ?, ?, NULL, NULL, NULL)",
+                sessionId,
+                userId,
+                refreshDigest,
+                nowOdt,
+                refreshExpiresOdt,
+                nowOdt,
+                familyId
+        );
+
+        SessionTokens.IssuedAccess issuedAccess = tokens.issueAccess(userId, sessionId);
+        return new Attempt(Outcome.SUCCESS, issuedAccess, rawRefresh, refreshExpiresAt);
     }
 
     public Attempt refresh(String rawRefresh) {

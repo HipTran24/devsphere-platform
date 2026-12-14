@@ -4,10 +4,17 @@ import com.project.devsphere.administration.api.dto.AdminPageResponse;
 import com.project.devsphere.identity.application.AccessPolicy;
 import com.project.devsphere.identity.application.SessionService;
 import com.project.devsphere.operations.api.dto.BackgroundJobResponse;
+import com.project.devsphere.operations.api.dto.BackupStatusResponse;
+import com.project.devsphere.operations.api.dto.CacheEvictRequest;
+import com.project.devsphere.operations.api.dto.CacheEvictResponse;
+import com.project.devsphere.operations.api.dto.CacheStatsResponse;
 import com.project.devsphere.operations.api.dto.DispatchResultResponse;
 import com.project.devsphere.operations.api.dto.JobQueueStatsResponse;
 import com.project.devsphere.operations.api.dto.OperationsHealthResponse;
+import com.project.devsphere.operations.api.dto.OperationsRealtimeResponse;
 import com.project.devsphere.operations.api.dto.QuartzTriggerResponse;
+import com.project.devsphere.operations.api.dto.ResilienceStatusResponse;
+import com.project.devsphere.operations.api.dto.RetentionPurgeResponse;
 import com.project.devsphere.operations.application.DemoSeedDataService;
 import com.project.devsphere.operations.application.DemoSeedResultResponse;
 import com.project.devsphere.operations.application.OperationsAdminService;
@@ -29,6 +36,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -78,6 +86,48 @@ public class OperationsAdminController {
         return noStore(HttpStatus.OK, operationsAdminService.health());
     }
 
+    @GetMapping("/realtime")
+    public ResponseEntity<OperationsRealtimeResponse> realtime(@AuthenticationPrincipal SessionService.Principal principal) {
+        accessPolicy.requireSystemAdmin(principal);
+        return noStore(HttpStatus.OK, operationsAdminService.realtime());
+    }
+
+    @GetMapping("/cache/stats")
+    public ResponseEntity<CacheStatsResponse> cacheStats(@AuthenticationPrincipal SessionService.Principal principal) {
+        accessPolicy.requireSystemAdmin(principal);
+        return noStore(HttpStatus.OK, operationsAdminService.cacheStats());
+    }
+
+    @GetMapping("/resilience")
+    public ResponseEntity<ResilienceStatusResponse> resilience(@AuthenticationPrincipal SessionService.Principal principal) {
+        accessPolicy.requireSystemAdmin(principal);
+        return noStore(HttpStatus.OK, operationsAdminService.resilienceStatus());
+    }
+
+    @PostMapping("/resilience/{name}/reset")
+    public ResponseEntity<ResilienceStatusResponse.BreakerStatus> resetCircuitBreaker(
+            @AuthenticationPrincipal SessionService.Principal principal,
+            @PathVariable String name) {
+        accessPolicy.requireSystemAdmin(principal);
+        return noStore(HttpStatus.OK, operationsAdminService.resetCircuitBreaker(name, principal));
+    }
+
+    @PostMapping("/cache/evict")
+    public ResponseEntity<CacheEvictResponse> evictCaches(
+            @AuthenticationPrincipal SessionService.Principal principal,
+            @RequestParam(required = false) String cacheName,
+            @RequestParam(required = false) String key,
+            @RequestBody(required = false) CacheEvictRequest body) {
+        accessPolicy.requireSystemAdmin(principal);
+        String effectiveCache = (cacheName != null && !cacheName.isBlank())
+                ? cacheName
+                : (body != null ? body.cacheName() : null);
+        String effectiveKey = (key != null && !key.isBlank())
+                ? key
+                : (body != null ? body.key() : null);
+        return noStore(HttpStatus.OK, operationsAdminService.evictCaches(effectiveCache, effectiveKey, principal));
+    }
+
     @GetMapping("/jobs")
     public ResponseEntity<AdminPageResponse<BackgroundJobResponse>> jobs(
             @AuthenticationPrincipal SessionService.Principal principal,
@@ -97,6 +147,14 @@ public class OperationsAdminController {
             @PathVariable UUID jobId) {
         accessPolicy.requireSystemAdmin(principal);
         return noStore(HttpStatus.OK, operationsAdminService.retryJob(jobId, principal));
+    }
+
+    @PostMapping("/jobs/{jobId}/requeue")
+    public ResponseEntity<BackgroundJobResponse> requeue(
+            @AuthenticationPrincipal SessionService.Principal principal,
+            @PathVariable UUID jobId) {
+        accessPolicy.requireSystemAdmin(principal);
+        return noStore(HttpStatus.OK, operationsAdminService.requeueJob(jobId, principal));
     }
 
     @PostMapping("/jobs/dispatch")
@@ -126,6 +184,24 @@ public class OperationsAdminController {
             @PathVariable String jobName) {
         accessPolicy.requireSystemAdmin(principal);
         return noStore(HttpStatus.ACCEPTED, operationsAdminService.triggerJob(jobName, principal));
+    }
+
+    @GetMapping("/backups")
+    public ResponseEntity<BackupStatusResponse> backups(@AuthenticationPrincipal SessionService.Principal principal) {
+        accessPolicy.requireSystemAdmin(principal);
+        return noStore(HttpStatus.OK, operationsAdminService.backupStatus());
+    }
+
+    @PostMapping("/backups/verify")
+    public ResponseEntity<BackupStatusResponse> verifyBackup(@AuthenticationPrincipal SessionService.Principal principal) {
+        accessPolicy.requireSystemAdmin(principal);
+        return noStore(HttpStatus.OK, operationsAdminService.verifyBackupNow(principal));
+    }
+
+    @PostMapping("/maintenance/purge-expired")
+    public ResponseEntity<RetentionPurgeResponse> purgeExpired(@AuthenticationPrincipal SessionService.Principal principal) {
+        accessPolicy.requireSystemAdmin(principal);
+        return noStore(HttpStatus.OK, operationsAdminService.purgeExpiredOperationsData(principal));
     }
 
     @PostMapping("/seed-demo")
