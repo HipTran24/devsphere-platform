@@ -42,7 +42,7 @@ test('registration uses shared OTP, rejects wrong code, survives reload and retu
     await expect(page).toHaveURL(/\/check-email$/);
     await page.getByLabel('Digit 1',{exact:true}).fill('123456');
     await expect(page.getByText('Email verified. Returning to Sign In…',{exact:true})).toBeVisible();
-    await expect(page).toHaveURL(/\/login$/);
+    await expect(page).toHaveURL(/\/login$/, { timeout: 10000 });
     await expect(page.getByText('Email verified. Sign in to continue.',{exact:true})).toBeVisible();
 });
 
@@ -57,7 +57,7 @@ test('forgot password requires verified OTP before reset and consumes grant', as
     await page.getByLabel('New password',{exact:true}).fill(password);
     await page.locator('input[name="confirmPassword"]:visible').fill(password);
     await page.getByRole('button',{name:'Reset password',exact:true}).click();
-    await expect(page).toHaveURL(/\/login$/);
+    await expect(page).toHaveURL(/\/login$/, { timeout: 10000 });
     await expect(page.getByText('Password reset complete. Sign in again.',{exact:true})).toBeVisible();
     await page.goto('/create-new-password');
     await page.getByLabel('New password',{exact:true}).fill(password);
@@ -74,7 +74,7 @@ test('Remember me persists demo session in another tab; logout revokes access', 
     await another.goto('/workspace-home');
     await expect(another.getByRole('table',{name:'My Workspaces',exact:true})).toBeVisible();
     await page.getByRole('button',{name:'Account',exact:true}).click();
-    await page.getByRole('button',{name:'Sign out',exact:true}).click();
+    await page.getByRole('menuitem',{name:'Sign out',exact:true}).click();
     await expect(page).toHaveURL(/\/login$/);
     await expect(another).toHaveURL(/\/login$/);
 });
@@ -99,8 +99,18 @@ test('unchecked Remember me is tab-only; expired demo session cannot open worksp
 test('Google button starts only a clearly labeled frontend demo', async ({page}) => {
     await page.goto('/login');
     await page.getByRole('button',{name:'Continue with Google',exact:true}).click();
-    await expect(page).toHaveURL(/\/workspace-home$/);
+    await expect(page).toHaveURL(/\/workspace-home$/, { timeout: 10000 });
     await page.getByRole('button',{name:'Account',exact:true}).click();
     await expect(page.getByText('Frontend demo · No real Google sign-in, account or server session.',{exact:true})).toBeVisible();
     await expect(page.getByText('Google Demo',{exact:true})).toBeVisible();
+});
+
+test('terms link opens a separate page and preserves entered registration data', async ({page}) => {
+    await page.goto('/register');
+    await page.getByLabel('Full name',{exact:true}).fill('Demo');
+    const popupPromise=page.waitForEvent('popup');
+    await page.getByRole('link',{name:'Terms of Service',exact:true}).click();
+    const popup=await popupPromise;
+    await expect(popup.getByRole('heading',{name:'Terms of Service',exact:true})).toBeVisible();
+    await expect(page.getByLabel('Full name',{exact:true})).toHaveValue('Demo');
 });

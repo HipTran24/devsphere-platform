@@ -314,7 +314,7 @@ function AlertDetail({ row, record, assignees, keyFor, path, byId, slug, connect
                                 }))} onChange={setOwner} disabled={pending} />
                         </div>
                     </div>
-                    <label>Note<textarea rows={3} maxLength={500} required={nextStatus === "Resolved"}
+                    <label>Note<textarea rows={3} maxLength={500} required={nextStatus === "Resolved"} disabled={pending}
                         placeholder={nextStatus === "Resolved" ? "Describe how the alert was resolved" : "Add a note"} value={note}
                         onChange={(event) => setNote(event.target.value)} /></label>
                     {error && <p role="alert">{error}</p>}

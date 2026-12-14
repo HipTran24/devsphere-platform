@@ -10,7 +10,7 @@
   --color-background: var(--color-black);
   --color-text: var(--color-white);
 
-  --font-family-base: var(--font-inter), Arial, sans-serif;
+  --font-family-base: var(--font-plus-jakarta-sans), Arial, sans-serif;
 
   color-scheme: dark;
 }
@@ -63,33 +63,21 @@ a {
   outline-offset: 3px;
 }
 
-/* Logo DevSphere dùng chung giữa các trang. */
-.devsphere-brand {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-
-  color: var(--color-text);
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 2.8px;
-  white-space: nowrap;
+a:focus-visible,
+button:focus-visible,
+[role="button"]:focus-visible,
+summary:focus-visible,
+[tabindex]:not([tabindex="-1"]):focus-visible,
+input[type="checkbox"]:focus-visible,
+input[type="radio"]:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
 }
 
-.devsphere-logo-frame {
-  flex: 0 0 30px;
-  width: 30px;
-  height: 30px;
-
-  border-radius: 8px;
-
-  border: 1px solid color-mix(in srgb, var(--color-primary) 35%, transparent);
-
-  background: color-mix(in srgb,
-      var(--color-primary) 8%,
-      var(--color-card));
-
-  box-shadow: 0 0 16px color-mix(in srgb, var(--color-primary) 15%, transparent);
+main[tabindex="-1"]:focus {
+  outline: none;
 }
 
 /* Nền tảng cho nút hành động dùng chung. */

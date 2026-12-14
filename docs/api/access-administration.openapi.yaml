@@ -1,0 +1,1561 @@
+openapi: 3.1.0
+info:
+  title: DevSphere Account Administration and Audit API
+  version: 1.0.0
+  description: Administrative endpoints for user lifecycle management, status state-machine transitions, and security audit log inspection.
+servers:
+  - url: /api/v1
+paths:
+  /admin/users:
+    get:
+      summary: Query users with pagination, filtering, and sorting
+      description: Returns a paginated list of users. Whitelisted sorting fields are createdAt, email, displayName, and status. Password hashes, tokens, and internal JPA references are never exposed.
+      operationId: getAdminUsers
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          description: Zero-based page index (0..10000)
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 10000
+            default: 0
+        - name: size
+          in: query
+          description: Page size (1..100)
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: q
+          in: query
+          description: Escaped wildcard LIKE search query on email and displayName (max 200 code points)
+          required: false
+          schema:
+            type: string
+            maxLength: 200
+        - name: keyword
+          in: query
+          description: Alias for q
+          required: false
+          schema:
+            type: string
+            maxLength: 200
+        - name: status
+          in: query
+          description: Filter users by account status
+          required: false
+          schema:
+            $ref: '#/components/schemas/UserStatus'
+        - name: role
+          in: query
+          description: Filter users by system role
+          required: false
+          schema:
+            $ref: '#/components/schemas/SystemRole'
+        - name: systemRole
+          in: query
+          description: Alias for role
+          required: false
+          schema:
+            $ref: '#/components/schemas/SystemRole'
+        - name: sort
+          in: query
+          description: Sort specification formatted as field,direction (e.g. createdAt,desc; email,asc)
+          required: false
+          schema:
+            type: string
+            default: createdAt,desc
+      responses:
+        '200':
+          description: Paginated user list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminUserPageResponse'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /admin/users/{userId}/status:
+    patch:
+      summary: Update user status
+      description: Atomically updates user status using advisory and row-level locks, verifying allowed state transitions and protecting against locking the last active administrator.
+      operationId: updateUserStatus
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          description: Unique identifier of the target user
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserStatusUpdateRequest'
+      responses:
+        '200':
+          description: User status successfully updated or unchanged (idempotent no-op)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminUserResponse'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ResourceNotFound'
+        '409':
+          description: Conflict (concurrent version change, invalid state transition, or last active admin)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+
+  /admin/audit-logs:
+    get:
+      summary: Query system audit logs
+      description: Returns paginated audit trail events with safe details (whitelisted fields only; before/after json fully stripped of secrets).
+      operationId: getAdminAuditLogs
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          description: Zero-based page index (0..10000)
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 10000
+            default: 0
+        - name: size
+          in: query
+          description: Page size (1..100)
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: actorId
+          in: query
+          description: Filter by actor UUID
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: action
+          in: query
+          description: Filter by action name (e.g. USER_STATUS_CHANGE, UPDATE)
+          required: false
+          schema:
+            type: string
+        - name: entityType
+          in: query
+          description: Filter by entity type (e.g. users, workspaces)
+          required: false
+          schema:
+            type: string
+        - name: from
+          in: query
+          description: Start of audit window in ISO-8601 format (max 31 days span with to; defaults to 30 days ago)
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          description: End of audit window in ISO-8601 format (defaults to current DB time)
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - name: sort
+          in: query
+          description: Sort field and direction (occurredAt, createdAt; default occurredAt,desc)
+          required: false
+          schema:
+            type: string
+            default: occurredAt,desc
+      responses:
+        '200':
+          description: Paginated audit log records
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminAuditLogPageResponse'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /admin/overview:
+    get:
+      summary: Get system-wide administrative overview
+      description: Returns consolidated platform counters covering users, workspaces, projects, active auth sessions, live STOMP WebSocket sessions/users, and background job queue states.
+      operationId: getAdminOverview
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Consolidated system overview
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminOverviewResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /admin/users/{userId}:
+    get:
+      summary: Get detailed administrator view of a user
+      description: Returns user account metadata alongside active auth session, workspace, owned workspace, and project membership counts.
+      operationId: getAdminUserDetail
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Detailed user record
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminUserDetailResponse'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ResourceNotFound'
+
+  /admin/users/{userId}/sessions:
+    get:
+      summary: List redacted active sessions for a user
+      description: Returns active non-expired auth_sessions metadata for the target user. Refresh token hashes and raw tokens are never exposed.
+      operationId: getAdminUserSessions
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Active sessions metadata
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AdminUserSessionResponse'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ResourceNotFound'
+
+  /admin/users/{userId}/sessions/revoke:
+    post:
+      summary: Revoke all active sessions and disconnect live WebSockets for a user
+      description: Atomically revokes all active auth_sessions for the user, emits an ADMIN_USER_SESSIONS_REVOKED audit log, and disconnects live STOMP WebSocket sessions post-commit with CloseStatus.POLICY_VIOLATION (1008).
+      operationId: revokeAdminUserSessions
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Sessions revoked
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminSessionRevokeResponse'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ResourceNotFound'
+
+  /admin/webhooks:
+    get:
+      summary: List redacted GitHub webhook deliveries
+      description: Returns paginated GitHub webhook event summaries without exposing raw webhook payloads or signature headers.
+      operationId: listAdminWebhooks
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 10000
+            default: 0
+        - name: size
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/GitHubEventProcessStatus'
+        - name: eventType
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: repositoryId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: workspaceId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: projectId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: deliveryId
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: from
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: Paginated redacted webhook events
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminWebhookEventPageResponse'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /admin/webhooks/stats:
+    get:
+      summary: Get GitHub webhook delivery and repository sync statistics
+      operationId: getAdminWebhookStats
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Webhook statistics
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminWebhookStatsResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /admin/webhooks/{eventId}/retry:
+    post:
+      summary: Retry a FAILED GitHub webhook delivery
+      description: Resets a FAILED event to RECEIVED with attempts=0, idempotently enqueues a WEBHOOK_RETRY outbox job, and records WEBHOOK_EVENT_RETRIED.
+      operationId: retryAdminWebhookEvent
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: eventId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Event reset and retry job enqueued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminWebhookEventResponse'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ResourceNotFound'
+        '409':
+          description: Conflict (event is not in FAILED status or changed concurrently)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+
+  /admin/ai/usage:
+    get:
+      summary: Get aggregated AI usage telemetry and workspace privacy governance
+      description: Aggregates ai_jobs and workspace AI privacy policies/connection counts inside PostgreSQL without exposing encryptedCredential or secret material.
+      operationId: getAdminAiUsage
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: workspaceId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: projectId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: from
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: AI usage and governance summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminAiUsageResponse'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /auth/google/start:
+    get:
+      summary: Start Google OAuth2 PKCE login handshake
+      description: Issues a single-use OAuth state and S256 PKCE code challenge stored in Redis/memory with a 600-second TTL and returns the Google authorization URL. Rate-limited per client IP.
+      operationId: startGoogleOAuth
+      responses:
+        '200':
+          description: PKCE authorization challenge issued
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                example: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OAuthStartResult'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          description: Google OAuth2 provider not configured (OAUTH_NOT_CONFIGURED)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+
+  /auth/google/callback:
+    get:
+      summary: Complete Google OAuth2 PKCE login callback
+      description: Exchanges the authorization code with PKCE code_verifier, enforces verified email and active account status, creates or links the user without automatic workspace/project privileges, sets the __Secure-devsphere-refresh HttpOnly cookie, and returns a short-lived Bearer access token.
+      operationId: completeGoogleOAuthCallback
+      parameters:
+        - name: code
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: state
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Google OAuth2 login succeeded
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                example: no-store
+            Set-Cookie:
+              description: __Secure-devsphere-refresh HttpOnly, Secure, SameSite=Lax, Path=/api/v1/auth
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GoogleCallbackResponse'
+        '401':
+          description: Invalid or replayed OAuth state (OAUTH_STATE_INVALID)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '403':
+          description: Provider email is not verified (EMAIL_UNVERIFIED)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '409':
+          description: Conflicting Google subject already linked to email (OAUTH_ACCOUNT_CONFLICT)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '423':
+          description: Account is locked (ACCOUNT_LOCKED)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '502':
+          description: Upstream provider exchange failed (OAUTH_PROVIDER_ERROR)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+
+  /auth/github/start:
+    get:
+      summary: Start GitHub OAuth2 PKCE identity linking handshake
+      description: Requires an authenticated Bearer session. Issues a single-use OAuth state bound to the authenticated userId and S256 PKCE challenge.
+      operationId: startGitHubOAuthLink
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: PKCE authorization challenge issued for GitHub linking
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                example: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OAuthStartResult'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          description: GitHub OAuth2 provider not configured (OAUTH_NOT_CONFIGURED)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+
+  /auth/github/callback:
+    get:
+      summary: Complete GitHub OAuth2 PKCE identity linking callback
+      description: Exchanges the authorization code with PKCE code_verifier, links the GitHub identity into oauth_accounts for the state-bound user, and records GITHUB_ACCOUNT_LINKED in audit_logs. Used by PostgreSQL V006 ds_review_evidence trigger for human PR review independence.
+      operationId: completeGitHubOAuthCallback
+      parameters:
+        - name: code
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: state
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: GitHub account linked
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                example: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GitHubLinkResult'
+        '401':
+          description: Invalid or replayed OAuth state (OAUTH_STATE_INVALID)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '409':
+          description: GitHub account already linked to another user (OAUTH_ACCOUNT_CONFLICT)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '502':
+          description: Upstream provider exchange failed (OAUTH_PROVIDER_ERROR)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+
+  /users/me:
+    get:
+      summary: Get authenticated user profile and linked OAuth accounts
+      operationId: getMyProfile
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Current user profile
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                example: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfileResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    patch:
+      summary: Update authenticated user display name or avatar key
+      description: Enforces optimistic locking via expectedVersion and path-traversal validation on avatarKey.
+      operationId: updateMyProfile
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateUserProfileRequest'
+      responses:
+        '200':
+          description: Updated user profile
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                example: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfileResponse'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          description: Optimistic version conflict (VERSION_CONFLICT)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+
+  /users/me/sessions:
+    get:
+      summary: List active session families for the authenticated user
+      operationId: listMySessions
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Active session families
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                example: no-store
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SessionSummary'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /users/me/sessions/{familyId}:
+    delete:
+      summary: Revoke a specific session family owned by the authenticated user
+      operationId: revokeMySession
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: familyId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Session family revoked
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: Active session family not found (SESSION_NOT_FOUND)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+
+  /users/me/github:
+    delete:
+      summary: Unlink GitHub OAuth account from authenticated user
+      description: Rejects unlinking with 409 LAST_AUTH_METHOD if GitHub is the user's sole authentication method.
+      operationId: unlinkMyGitHub
+      security:
+        - BearerAuth: []
+      responses:
+        '204':
+          description: GitHub identity unlinked
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: No linked GitHub account found (OAUTH_LINK_NOT_FOUND)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '409':
+          description: Cannot remove sole authentication method (LAST_AUTH_METHOD)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    UserStatus:
+      type: string
+      enum:
+        - ACTIVE
+        - PENDING
+        - LOCKED
+
+    SystemRole:
+      type: string
+      enum:
+        - ADMIN
+        - USER
+
+    UserStatusUpdateRequest:
+      type: object
+      required:
+        - status
+        - expectedVersion
+      properties:
+        status:
+          $ref: '#/components/schemas/UserStatus'
+        expectedVersion:
+          type: integer
+          format: int64
+          minimum: 0
+
+    AdminUserResponse:
+      type: object
+      required:
+        - id
+        - email
+        - displayName
+        - status
+        - systemRole
+        - createdAt
+        - updatedAt
+        - version
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        displayName:
+          type: string
+        status:
+          $ref: '#/components/schemas/UserStatus'
+        systemRole:
+          $ref: '#/components/schemas/SystemRole'
+        emailVerifiedAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        version:
+          type: integer
+          format: int64
+
+    AdminUserPageResponse:
+      type: object
+      required:
+        - items
+        - content
+        - page
+        - size
+        - totalElements
+        - totalPages
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminUserResponse'
+        content:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminUserResponse'
+        page:
+          type: integer
+        size:
+          type: integer
+        totalElements:
+          type: integer
+          format: int64
+        totalPages:
+          type: integer
+        effectiveFrom:
+          type: string
+          format: date-time
+          nullable: true
+        effectiveTo:
+          type: string
+          format: date-time
+          nullable: true
+
+    AdminAuditLogResponse:
+      type: object
+      required:
+        - id
+        - action
+        - entityType
+        - safeDetails
+        - occurredAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        workspaceId:
+          type: string
+          format: uuid
+          nullable: true
+        projectId:
+          type: string
+          format: uuid
+          nullable: true
+        actorId:
+          type: string
+          format: uuid
+          nullable: true
+        action:
+          type: string
+        entityType:
+          type: string
+        entityId:
+          type: string
+          format: uuid
+          nullable: true
+        safeDetails:
+          type: object
+          description: Whitelisted field changes (status, role, version only)
+          additionalProperties: true
+        occurredAt:
+          type: string
+          format: date-time
+        traceId:
+          type: string
+          nullable: true
+
+    AdminAuditLogPageResponse:
+      type: object
+      required:
+        - items
+        - content
+        - page
+        - size
+        - totalElements
+        - totalPages
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminAuditLogResponse'
+        content:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminAuditLogResponse'
+        page:
+          type: integer
+        size:
+          type: integer
+        totalElements:
+          type: integer
+          format: int64
+        totalPages:
+          type: integer
+        effectiveFrom:
+          type: string
+          format: date-time
+          nullable: true
+        effectiveTo:
+          type: string
+          format: date-time
+          nullable: true
+
+    ProblemDetail:
+      type: object
+      required:
+        - status
+        - title
+      properties:
+        status:
+          type: integer
+        title:
+          type: string
+        detail:
+          type: string
+        code:
+          type: string
+
+    GitHubEventProcessStatus:
+      type: string
+      enum:
+        - RECEIVED
+        - PROCESSING
+        - DONE
+        - FAILED
+
+    AdminOverviewResponse:
+      type: object
+      required:
+        - totalUsers
+        - usersByStatus
+        - totalWorkspaces
+        - activeWorkspaces
+        - totalProjects
+        - projectsByStatus
+        - activeAuthSessions
+        - activeWebSocketSessions
+        - activeAuthenticatedWebSocketSessions
+        - activeRealtimeUsers
+        - backgroundJobsByStatus
+        - deadLetteredJobs
+        - generatedAt
+      properties:
+        totalUsers:
+          type: integer
+          format: int64
+        usersByStatus:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+        totalWorkspaces:
+          type: integer
+          format: int64
+        activeWorkspaces:
+          type: integer
+          format: int64
+        totalProjects:
+          type: integer
+          format: int64
+        projectsByStatus:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+        activeAuthSessions:
+          type: integer
+          format: int64
+        activeWebSocketSessions:
+          type: integer
+        activeAuthenticatedWebSocketSessions:
+          type: integer
+        activeRealtimeUsers:
+          type: integer
+        backgroundJobsByStatus:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+        deadLetteredJobs:
+          type: integer
+          format: int64
+        generatedAt:
+          type: string
+          format: date-time
+
+    AdminUserDetailResponse:
+      type: object
+      required:
+        - id
+        - email
+        - displayName
+        - status
+        - systemRole
+        - createdAt
+        - updatedAt
+        - version
+        - activeSessionCount
+        - activeWorkspaceCount
+        - ownedWorkspaceCount
+        - activeProjectCount
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        displayName:
+          type: string
+        status:
+          $ref: '#/components/schemas/UserStatus'
+        systemRole:
+          $ref: '#/components/schemas/SystemRole'
+        emailVerifiedAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        version:
+          type: integer
+          format: int64
+        activeSessionCount:
+          type: integer
+          format: int64
+        activeWorkspaceCount:
+          type: integer
+          format: int64
+        ownedWorkspaceCount:
+          type: integer
+          format: int64
+        activeProjectCount:
+          type: integer
+          format: int64
+
+    AdminUserSessionResponse:
+      type: object
+      required:
+        - sessionId
+        - sessionFamilyId
+        - issuedAt
+        - expiresAt
+        - createdAt
+      properties:
+        sessionId:
+          type: string
+          format: uuid
+        sessionFamilyId:
+          type: string
+          format: uuid
+        issuedAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        userAgent:
+          type: string
+          nullable: true
+        ipAddress:
+          type: string
+          nullable: true
+
+    AdminSessionRevokeResponse:
+      type: object
+      required:
+        - userId
+        - revokedSessions
+        - revokedAt
+      properties:
+        userId:
+          type: string
+          format: uuid
+        revokedSessions:
+          type: integer
+        revokedAt:
+          type: string
+          format: date-time
+
+    AdminWebhookEventResponse:
+      type: object
+      required:
+        - id
+        - workspaceId
+        - projectId
+        - repositoryId
+        - repositoryFullName
+        - deliveryId
+        - eventType
+        - processStatus
+        - attempts
+        - maxAttempts
+        - receivedAt
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        workspaceId:
+          type: string
+          format: uuid
+        projectId:
+          type: string
+          format: uuid
+        repositoryId:
+          type: string
+          format: uuid
+        repositoryFullName:
+          type: string
+        deliveryId:
+          type: string
+        eventType:
+          type: string
+        action:
+          type: string
+          nullable: true
+        processStatus:
+          type: string
+        attempts:
+          type: integer
+        maxAttempts:
+          type: integer
+        receivedAt:
+          type: string
+          format: date-time
+        processedAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    AdminWebhookEventPageResponse:
+      type: object
+      required:
+        - items
+        - content
+        - page
+        - size
+        - totalElements
+        - totalPages
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminWebhookEventResponse'
+        content:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminWebhookEventResponse'
+        page:
+          type: integer
+        size:
+          type: integer
+        totalElements:
+          type: integer
+          format: int64
+        totalPages:
+          type: integer
+        effectiveFrom:
+          type: string
+          format: date-time
+          nullable: true
+        effectiveTo:
+          type: string
+          format: date-time
+          nullable: true
+
+    AdminWebhookStatsResponse:
+      type: object
+      required:
+        - countsByStatus
+        - totalEvents
+        - failedEvents
+        - activeRepositories
+        - staleRepositories
+        - generatedAt
+      properties:
+        countsByStatus:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+        totalEvents:
+          type: integer
+          format: int64
+        failedEvents:
+          type: integer
+          format: int64
+        activeRepositories:
+          type: integer
+          format: int64
+        staleRepositories:
+          type: integer
+          format: int64
+        oldestFailedAt:
+          type: string
+          format: date-time
+          nullable: true
+        generatedAt:
+          type: string
+          format: date-time
+
+    AdminAiUsageResponse:
+      type: object
+      required:
+        - totalJobs
+        - countsByJobType
+        - countsByStatus
+        - countsByValidationStatus
+        - totalTokensIn
+        - totalTokensOut
+        - countsByErrorCode
+        - workspacesByPrivacyPolicy
+        - configuredConnectionsCount
+        - enabledConnectionsCount
+        - generatedAt
+      properties:
+        totalJobs:
+          type: integer
+          format: int64
+        countsByJobType:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+        countsByStatus:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+        countsByValidationStatus:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+        totalTokensIn:
+          type: integer
+          format: int64
+        totalTokensOut:
+          type: integer
+          format: int64
+        countsByErrorCode:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+        workspacesByPrivacyPolicy:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+        configuredConnectionsCount:
+          type: integer
+          format: int64
+        enabledConnectionsCount:
+          type: integer
+          format: int64
+        generatedAt:
+          type: string
+          format: date-time
+
+    OAuthStartResult:
+      type: object
+      required:
+        - provider
+        - authorizationUrl
+        - state
+        - expiresInSeconds
+      properties:
+        provider:
+          type: string
+          enum: [GOOGLE, GITHUB]
+        authorizationUrl:
+          type: string
+          format: uri
+        state:
+          type: string
+        expiresInSeconds:
+          type: integer
+          format: int64
+
+    AuthenticatedUserSummary:
+      type: object
+      required:
+        - userId
+        - email
+        - displayName
+        - systemRole
+      properties:
+        userId:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        displayName:
+          type: string
+        systemRole:
+          $ref: '#/components/schemas/SystemRole'
+
+    GoogleCallbackResponse:
+      type: object
+      required:
+        - accessToken
+        - expiresAt
+        - newAccount
+        - user
+      properties:
+        accessToken:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+        newAccount:
+          type: boolean
+        user:
+          $ref: '#/components/schemas/AuthenticatedUserSummary'
+
+    GitHubLinkResult:
+      type: object
+      required:
+        - githubLogin
+        - providerSubject
+        - linked
+        - linkedAt
+      properties:
+        githubLogin:
+          type: string
+        providerSubject:
+          type: string
+        linked:
+          type: boolean
+        linkedAt:
+          type: string
+          format: date-time
+
+    LinkedOAuthSummary:
+      type: object
+      required:
+        - provider
+        - linkedAt
+      properties:
+        provider:
+          type: string
+          enum: [GOOGLE, GITHUB]
+        providerLogin:
+          type: string
+          nullable: true
+        linkedAt:
+          type: string
+          format: date-time
+
+    UserProfileResponse:
+      type: object
+      required:
+        - userId
+        - email
+        - displayName
+        - systemRole
+        - status
+        - version
+        - hasPassword
+        - oauthAccounts
+      properties:
+        userId:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        displayName:
+          type: string
+        avatarKey:
+          type: string
+          nullable: true
+        systemRole:
+          $ref: '#/components/schemas/SystemRole'
+        status:
+          $ref: '#/components/schemas/UserStatus'
+        emailVerifiedAt:
+          type: string
+          format: date-time
+          nullable: true
+        version:
+          type: integer
+          format: int64
+        hasPassword:
+          type: boolean
+        oauthAccounts:
+          type: array
+          items:
+            $ref: '#/components/schemas/LinkedOAuthSummary'
+
+    UpdateUserProfileRequest:
+      type: object
+      required:
+        - expectedVersion
+      properties:
+        displayName:
+          type: string
+          nullable: true
+        avatarKey:
+          type: string
+          nullable: true
+        clearAvatar:
+          type: boolean
+          nullable: true
+        expectedVersion:
+          type: integer
+          format: int64
+          minimum: 0
+
+    SessionSummary:
+      type: object
+      required:
+        - familyId
+        - issuedAt
+        - expiresAt
+        - current
+      properties:
+        familyId:
+          type: string
+          format: uuid
+        issuedAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+        current:
+          type: boolean
+
+  responses:
+    ValidationFailed:
+      description: Input validation failed or out-of-bounds parameter
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+
+    Unauthorized:
+      description: Authentication missing, invalid, or expired
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+
+    Forbidden:
+      description: Insufficient administrative privileges
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+
+    ResourceNotFound:
+      description: Target entity was not found
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+
+    RateLimited:
+      description: Public endpoint IP rate limit exceeded (RATE_LIMITED)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'

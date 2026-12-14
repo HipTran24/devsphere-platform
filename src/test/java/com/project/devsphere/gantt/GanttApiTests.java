@@ -7,6 +7,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
 import java.time.LocalDate;
 import java.util.Base64;
 import java.util.UUID;
@@ -16,11 +17,13 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.ObjectMapper;
 
 @ActiveProfiles("gantt")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
-        "spring.datasource.url=jdbc:h2:mem:gantt_api;MODE=PostgreSQL;DB_CLOSE_DELAY=-1",
         "devsphere.gantt.fixture-project=api-test",
         "devsphere.gantt.fixture-subject=test-pm",
         "devsphere.gantt.fixture-password=isolated-test-only",
@@ -28,6 +31,29 @@ import tools.jackson.databind.ObjectMapper;
         "devsphere.gantt.fixture-client-password=isolated-client-only",
 })
 class GanttApiTests {
+    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.7");
+    static {
+        POSTGRES.start();
+    }
+
+    @DynamicPropertySource
+    static void database(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
+        registry.add("spring.datasource.username", POSTGRES::getUsername);
+        registry.add("spring.datasource.password", POSTGRES::getPassword);
+        registry.add("spring.datasource.hikari.maximum-pool-size", () -> 5);
+        registry.add("spring.datasource.hikari.minimum-idle", () -> 1);
+        registry.add("spring.flyway.enabled", () -> false);
+        registry.add("spring.jpa.hibernate.ddl-auto", () -> "none");
+        registry.add("devsphere.database.manage-runtime-privileges", () -> false);
+        registry.add("spring.quartz.auto-startup", () -> false);
+        registry.add("devsphere.quartz.auto-startup", () -> false);
+        registry.add("devsphere.seed.demo.enabled", () -> false);
+        byte[] key = new byte[32];
+        new SecureRandom().nextBytes(key);
+        String sessionSigningKey = Base64.getEncoder().encodeToString(key);
+        registry.add("devsphere.auth.session.signing-key", () -> sessionSigningKey);
+    }
     @LocalServerPort int port;
     @Autowired JdbcTemplate db;
     @Autowired ObjectMapper mapper;
