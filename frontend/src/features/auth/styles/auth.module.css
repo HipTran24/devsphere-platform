@@ -58,7 +58,7 @@
     gap: 24px;
     border: 1px solid color-mix(in srgb, var(--color-primary) 12%, transparent);
     border-radius: 15px;
-    background-color: rgba(12, 29, 26, 0.25);
+    background-color: light-dark(rgb(246 249 248 / 0.25), rgba(12, 29, 26, 0.25));
     background-image:
         radial-gradient(
             190px 155px at 18% 14%,
@@ -68,8 +68,8 @@
         ),
         linear-gradient(
             135deg,
-            rgba(255, 255, 255, 0.07) 0%,
-            rgba(255, 255, 255, 0.015) 32%,
+            light-dark(rgb(28 56 52 / 0.07), rgba(255, 255, 255, 0.07)) 0%,
+            light-dark(rgb(28 56 52 / 0.015), rgba(255, 255, 255, 0.015)) 32%,
             transparent 65%,
             rgba(46, 229, 193, 0.04) 100%
         );
@@ -189,7 +189,7 @@
 .manifest { display: flex; justify-content: flex-start; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0; color: var(--color-text-secondary); font-size: 9px; font-weight: 600; letter-spacing: 0.8px; }
 .manifest span:first-child { color: var(--color-primary); }
 .manifest i { font-style: normal; opacity: 0.4; }
-.formPanel { position: relative; z-index: 1; grid-area: form; min-width: 0; padding: 27px 39px; display: flex; flex-direction: column; justify-content: center; background-color: rgba(24, 26, 25, 0.95); }
+.formPanel { position: relative; z-index: 1; grid-area: form; min-width: 0; padding: 27px 39px; display: flex; flex-direction: column; justify-content: center; background-color: light-dark(rgb(247 250 249 / 0.95), rgba(24, 26, 25, 0.95)); }
 
 /* Lấp đúng khoảng ngoài đường cong, giữ nền Welcome trong suốt như cũ. */
 .formPanel::before, .formPanel::after {
@@ -202,15 +202,15 @@
 }
 .formPanel::before {
     top: 0;
-    background: radial-gradient(circle at 0 100%, transparent 15px, rgba(24, 26, 25, 0.95) 15px);
+    background: radial-gradient(circle at 0 100%, transparent 15px, light-dark(rgb(247 250 249 / 0.95), rgba(24, 26, 25, 0.95)) 15px);
 }
 .formPanel::after {
     bottom: 0;
-    background: radial-gradient(circle at 0 0, transparent 15px, rgba(24, 26, 25, 0.95) 15px);
+    background: radial-gradient(circle at 0 0, transparent 15px, light-dark(rgb(247 250 249 / 0.95), rgba(24, 26, 25, 0.95)) 15px);
 }
 .loginCard .formPanel::before, .loginCard .formPanel::after { left: auto; right: -15px; }
-.loginCard .formPanel::before { background: radial-gradient(circle at 100% 100%, transparent 15px, rgba(24, 26, 25, 0.95) 15px); }
-.loginCard .formPanel::after { background: radial-gradient(circle at 100% 0, transparent 15px, rgba(24, 26, 25, 0.95) 15px); }
+.loginCard .formPanel::before { background: radial-gradient(circle at 100% 100%, transparent 15px, light-dark(rgb(247 250 249 / 0.95), rgba(24, 26, 25, 0.95)) 15px); }
+.loginCard .formPanel::after { background: radial-gradient(circle at 100% 0, transparent 15px, light-dark(rgb(247 250 249 / 0.95), rgba(24, 26, 25, 0.95)) 15px); }
 
 @media (max-width: 680px) {
     .page { padding: 20px 16px; }
@@ -220,8 +220,8 @@
     .card .introPanel, .card .formPanel { transform: none; }
     .formStage { max-width: none; }
     .card .formPanel::before, .card .formPanel::after { top: -15px; bottom: auto; }
-    .card .formPanel::before { left: 0; right: auto; background: radial-gradient(circle at 100% 0, transparent 15px, rgba(24, 26, 25, 0.95) 15px); }
-    .card .formPanel::after { left: auto; right: 0; background: radial-gradient(circle at 0 0, transparent 15px, rgba(24, 26, 25, 0.95) 15px); }
+    .card .formPanel::before { left: 0; right: auto; background: radial-gradient(circle at 100% 0, transparent 15px, light-dark(rgb(247 250 249 / 0.95), rgba(24, 26, 25, 0.95)) 15px); }
+    .card .formPanel::after { left: auto; right: 0; background: radial-gradient(circle at 0 0, transparent 15px, light-dark(rgb(247 250 249 / 0.95), rgba(24, 26, 25, 0.95)) 15px); }
     .introContent { padding-block: 0; }
     .welcomeView.inactiveView { top: 0; }
     .welcome { font-size: 25px; }
@@ -230,4 +230,8 @@
 
 @media (prefers-reduced-motion: reduce) {
     .introPanel, .formPanel, .welcomeView, .formView, .inactiveView { transition: none; }
+}
+
+:global(html[data-theme="light"]) .page::before {
+    opacity: 0.38;
 }

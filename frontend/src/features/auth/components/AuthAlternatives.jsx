@@ -4,9 +4,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { useAuth } from "./AuthProvider";
+import { isAuthMock } from "../api";
+import { redirectToProvider } from "../provider-oauth";
 import styles from "../styles/AuthForm.module.css";
 
-export default function AuthAlternatives({ mode = "register", disabled = false, onError, getRemember }) {
+export default function AuthAlternatives({ mode = "register", disabled = false, onError, getRemember, returnTo }) {
     const isLogin = mode === "login";
     const auth = useAuth();
     const router = useRouter();
@@ -21,8 +23,12 @@ export default function AuthAlternatives({ mode = "register", disabled = false, 
                 lock.current = true;
                 setPending(true);
                 try {
-                    await auth.signInGoogle(getRemember?.() || false);
-                    router.replace('/workspace-home');
+                    if (isAuthMock) {
+                        await auth.signInGoogle(getRemember?.() || false);
+                        router.replace('/workspace-home');
+                    } else {
+                        await redirectToProvider("google", returnTo);
+                    }
                 } catch (error) { onError?.(error); }
                 finally { lock.current = false; setPending(false); }
             }}>

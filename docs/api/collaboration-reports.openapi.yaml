@@ -223,12 +223,93 @@ paths:
         '404':
           $ref: '#/components/responses/NotFoundProblem'
 
+  /workspaces/{workspaceId}/projects/{projectId}/milestones:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      summary: List project milestones for preparation
+      description: Requires an active project PM role. Includes private and published milestones ordered by due date.
+      operationId: listProjectMilestones
+      responses:
+        '200':
+          description: Project milestones, including private drafts
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PublishedMilestoneResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedProblem'
+        '403':
+          $ref: '#/components/responses/ForbiddenProblem'
+    post:
+      summary: Create a private milestone
+      description: Requires an active project PM role. Creates a PLANNED, NOT_SUBMITTED milestone with publishedToClient false.
+      operationId: createProjectMilestone
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateProjectMilestoneRequest'
+      responses:
+        '201':
+          description: Private milestone created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublishedMilestoneResponse'
+        '400':
+          $ref: '#/components/responses/BadRequestProblem'
+        '401':
+          $ref: '#/components/responses/UnauthorizedProblem'
+        '403':
+          $ref: '#/components/responses/ForbiddenProblem'
+        '409':
+          description: Milestone code already exists in this project
+
+  /workspaces/{workspaceId}/projects/{projectId}/milestones/{milestoneId}:
+    patch:
+      summary: Edit milestone preparation fields
+      description: Requires an active project PM role. Only unpublished, PLANNED, NOT_SUBMITTED milestones can be edited.
+      operationId: updateProjectMilestone
+      parameters:
+        - $ref: '#/components/parameters/WorkspaceId'
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/MilestoneId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateProjectMilestoneRequest'
+      responses:
+        '200':
+          description: Updated preparation fields
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublishedMilestoneResponse'
+        '400':
+          $ref: '#/components/responses/BadRequestProblem'
+        '401':
+          $ref: '#/components/responses/UnauthorizedProblem'
+        '403':
+          $ref: '#/components/responses/ForbiddenProblem'
+        '404':
+          $ref: '#/components/responses/NotFoundProblem'
+        '409':
+          description: MILESTONE_VERSION_CONFLICT or MILESTONE_NOT_EDITABLE
+
   /workspaces/{workspaceId}/projects/{projectId}/milestones/{milestoneId}/publish:
     patch:
       summary: Publish Milestone to Client
       description: >-
         Guarded by PM role. Updates published_to_client flag of a milestone, making it
-        visible in the Client Portal and eligible for client acceptance.
+        visible in the Client Portal and eligible for client acceptance. Supply the
+        version displayed for review to prevent publishing a concurrent edit.
       operationId: publishMilestone
       parameters:
         - $ref: '#/components/parameters/WorkspaceId'
@@ -247,12 +328,20 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/PublishedMilestoneResponse'
+        '400':
+          $ref: '#/components/responses/BadRequestProblem'
         '401':
           $ref: '#/components/responses/UnauthorizedProblem'
         '403':
           $ref: '#/components/responses/ForbiddenProblem'
         '404':
           $ref: '#/components/responses/NotFoundProblem'
+        '409':
+          description: MILESTONE_VERSION_CONFLICT when the displayed version is stale or a concurrent update wins.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
 
   # =========================================================================
   # 3. Scheduled Reports & Snapshots Endpoints
@@ -550,12 +639,49 @@ paths:
   # =========================================================================
   # 5. Attachment Management Endpoints
   # =========================================================================
+  /workspaces/{workspaceId}/projects/{projectId}/attachments/chat-messages/{messageId}:
+    get:
+      summary: List attachment metadata for a chat message
+      description: >-
+        Requires active PM, Developer or Viewer role and membership of the message's
+        channel. The message must be in the requested workspace and project and still
+        be visible. Confirmed files are visible to current channel members. A pending
+        or rejected file is visible only to its original uploader. This operation
+        returns metadata only and never generates a presigned URL.
+      operationId: listChatMessageAttachments
+      parameters:
+        - $ref: '#/components/parameters/WorkspaceId'
+        - $ref: '#/components/parameters/ProjectId'
+        - name: messageId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Visible attachment metadata, which may be empty
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ChatAttachmentMetadata'
+        '400':
+          $ref: '#/components/responses/BadRequestProblem'
+        '401':
+          $ref: '#/components/responses/UnauthorizedProblem'
+        '403':
+          $ref: '#/components/responses/ForbiddenProblem'
+
   /workspaces/{workspaceId}/projects/{projectId}/attachments/upload-request:
     post:
       summary: Request Attachment Upload URL
       description: >-
         Generates a pre-signed or validated upload request for an attachment. Enforces
-        SHA-256 checksum format (64-character hex string) and scope alignment.
+        SHA-256 checksum format (64-character hex string) and scope alignment. A chat
+        file can be added by an active PM or Developer to their own visible message
+        in a channel where they are a member and the channel is open.
       operationId: requestAttachmentUpload
       parameters:
         - $ref: '#/components/parameters/WorkspaceId'
@@ -585,7 +711,10 @@ paths:
   /workspaces/{workspaceId}/projects/{projectId}/attachments/{attachmentId}/confirm:
     post:
       summary: Confirm Attachment Upload
-      description: Confirms that file upload completed, updates visibility and status to AVAILABLE.
+      description: >-
+        Confirms the upload and marks the record CLEAN after storage verification
+        when configured. Chat files require the original uploader with an active
+        PM or Developer role, and remain internal. Rejected chat files cannot be confirmed.
       operationId: confirmAttachmentUpload
       parameters:
         - $ref: '#/components/parameters/WorkspaceId'
@@ -612,11 +741,20 @@ paths:
           $ref: '#/components/responses/ForbiddenProblem'
         '404':
           $ref: '#/components/responses/NotFoundProblem'
+        '409':
+          description: The file was rejected or the stored upload could not be located.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
 
   /workspaces/{workspaceId}/projects/{projectId}/attachments/{attachmentId}/download:
     get:
       summary: Request Pre-signed Download URL
-      description: Generates a pre-signed S3 download URL for an attachment, validating project and channel access.
+      description: >-
+        Generates a short-lived S3 download URL. Chat files must be confirmed and the
+        caller must hold an active PM, Developer, or Viewer role and be a member
+        of the channel with access to the original message.
       operationId: downloadAttachment
       parameters:
         - $ref: '#/components/parameters/WorkspaceId'
@@ -635,6 +773,12 @@ paths:
           $ref: '#/components/responses/ForbiddenProblem'
         '404':
           $ref: '#/components/responses/NotFoundProblem'
+        '409':
+          description: The chat file has not been confirmed.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
 
   # =========================================================================
   # 6. User Notifications Endpoints
@@ -774,6 +918,25 @@ components:
       description: UUID of the notification
 
   schemas:
+    ChatAttachmentMetadata:
+      type: object
+      required: [id, filename, contentType, fileSize, scanStatus]
+      properties:
+        id:
+          type: string
+          format: uuid
+        filename:
+          type: string
+        contentType:
+          type: string
+        fileSize:
+          type: integer
+          minimum: 0
+          maximum: 20971520
+        scanStatus:
+          type: string
+          enum: [PENDING, CLEAN, REJECTED]
+
     # --- AI Models ---
     CreateAiJobRequest:
       type: object
@@ -898,6 +1061,44 @@ components:
           items:
             $ref: '#/components/schemas/PublishedReportResponse'
 
+    CreateProjectMilestoneRequest:
+      type: object
+      required: [code, name, dueDate]
+      properties:
+        code:
+          type: string
+          maxLength: 24
+          pattern: '^[A-Z0-9]+(-[A-Z0-9]+)*$'
+          example: M-RELEASE
+        name:
+          type: string
+          minLength: 1
+          maxLength: 160
+        description:
+          type: [string, 'null']
+          maxLength: 2000
+        dueDate:
+          type: string
+          format: date
+    UpdateProjectMilestoneRequest:
+      type: object
+      required: [name, dueDate, expectedVersion]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 160
+        description:
+          type: [string, 'null']
+          maxLength: 2000
+        dueDate:
+          type: string
+          format: date
+        expectedVersion:
+          type: integer
+          format: int64
+          minimum: 0
+
     PublishedMilestoneResponse:
       type: object
       properties:
@@ -983,6 +1184,11 @@ components:
       properties:
         publishedToClient:
           type: boolean
+        expectedVersion:
+          type: [integer, 'null']
+          format: int64
+          minimum: 0
+          description: Version of the milestone reviewed for publication. Optional for existing clients.
 
     # --- Report Models ---
     CreateReportRequest:

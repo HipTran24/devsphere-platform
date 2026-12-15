@@ -1,7 +1,7 @@
 "use client";
 
 import { Layers, X } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import ErrorState from "../../../components/ui/ErrorState";
 import { formatUiError } from "../../../components/ui/uiStateHelpers";
 import { workspaceSlugInUse } from "../demo-workspaces";
@@ -22,7 +22,7 @@ function makeSlug(name) {
         .replace(/-+$/, "");
 }
 
-export default function CreateWorkspaceDialog({ className, workspaces, onCreate }) {
+export default function CreateWorkspaceDialog({ className, workspaces, onCreate, demo = true }) {
     const id = useId();
     const triggerRef = useRef(null);
     const dialogRef = useRef(null);
@@ -36,7 +36,12 @@ export default function CreateWorkspaceDialog({ className, workspaces, onCreate 
     const [submitting, setSubmitting] = useState(false);
     const suggestedSlug = makeSlug(name);
     const slugInputValue = customSlug ?? suggestedSlug;
-    const slug = customSlug || suggestedSlug;
+    const slug = demo ? customSlug || suggestedSlug : slugInputValue;
+
+    useEffect(() => {
+        if (!error || submitting) return;
+        (error.field === "name" ? nameRef : slugRef).current?.focus();
+    }, [error, submitting]);
 
     function openDialog() {
         setSubmitError(null);
@@ -59,9 +64,8 @@ export default function CreateWorkspaceDialog({ className, workspaces, onCreate 
         triggerRef.current?.focus();
     }
 
-    function showError(field, message, inputRef) {
+    function showError(field, message) {
         setError({ field, message });
-        inputRef.current.focus();
     }
 
     async function submit(event) {
@@ -71,22 +75,27 @@ export default function CreateWorkspaceDialog({ className, workspaces, onCreate 
         const trimmedName = name.trim();
 
         if (!trimmedName) {
-            showError("name", "Enter a workspace name.", nameRef);
+            showError("name", "Enter a workspace name.");
             return;
         }
 
         if (!slug) {
-            showError("slug", "Enter a workspace URL.", slugRef);
+            showError("slug", "Enter a workspace URL.");
             return;
         }
 
         if (!slugPattern.test(slug)) {
-            showError("slug", "Use lowercase letters, numbers, and hyphens between words.", slugRef);
+            showError("slug", "Use lowercase letters, numbers, and hyphens between words.");
             return;
         }
 
-        if (workspaceSlugInUse(slug) || workspaces.some((workspace) => (workspace.slug ?? makeSlug(workspace.name)) === slug)) {
-            showError("slug", "This workspace URL is already in use.", slugRef);
+        if (!demo && slug.length < 3) {
+            showError("slug", "Enter at least three characters.");
+            return;
+        }
+
+        if (demo && (workspaceSlugInUse(slug) || workspaces.some((workspace) => (workspace.slug ?? makeSlug(workspace.name)) === slug))) {
+            showError("slug", "This workspace URL is already in use.");
             return;
         }
 
@@ -96,7 +105,10 @@ export default function CreateWorkspaceDialog({ className, workspaces, onCreate 
             await onCreate({ name: trimmedName, slug, description });
             dialogRef.current?.close();
         } catch (err) {
-            setSubmitError(formatUiError(err, "Unable to create workspace. Please try again."));
+            const field = ["name", "slug"].find((key) => typeof err.errors?.[key] === "string");
+            if (field) showError(field, err.errors[field]);
+            else if (!demo && err.status === 409) showError("slug", "This workspace URL is already in use.");
+            else setSubmitError(formatUiError(err, "Unable to create workspace. Please try again."));
         } finally {
             setSubmitting(false);
         }

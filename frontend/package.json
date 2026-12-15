@@ -7,7 +7,7 @@
     "test": "tests"
   },
   "scripts": {
-    "test": "node --test tests/auth.test.js tests/session.test.js tests/ui-states.test.js tests/api-client.test.js tests/project-invitations.test.js tests/backlog.test.js tests/sprints.test.js tests/planning.test.js",
+    "test": "node --test tests/auth.test.js tests/session.test.js tests/ui-states.test.js tests/api-client.test.js tests/project-invitations.test.js tests/project-tools.test.js tests/chat-realtime.test.js tests/chat-files.test.js tests/notification-realtime.test.js tests/account.test.js tests/project-delivery.test.js tests/project-milestones.test.js tests/deadline-review.test.js tests/provider-oauth.test.js tests/active-schedule.test.js tests/backlog.test.js tests/sprints.test.js tests/planning.test.js",
     "test:backlog": "node --test tests/backlog.test.js",
     "test:sprints": "node --test tests/sprints.test.js",
     "test:planning": "node --test tests/planning.test.js",
@@ -25,6 +25,7 @@
   "license": "ISC",
   "type": "module",
   "dependencies": {
+    "@stomp/stompjs": "7.5.0",
     "lucide-react": "^1.74.0",
     "next": "^16.4.5",
     "react": "^19.3.1",

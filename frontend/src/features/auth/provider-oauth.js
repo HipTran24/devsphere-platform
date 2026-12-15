@@ -1,0 +1,76 @@
+import { apiFetch } from "../../lib/api-client.js";
+import { safeSignInDestination } from "./sign-in-destination.js";
+
+const providers = {
+    google: { origin: "https://accounts.google.com", path: "/o/oauth2/v2/auth", next: "/workspace-home" },
+    github: { origin: "https://github.com", path: "/login/oauth/authorize", next: "/account/github" },
+};
+const marker = (provider) => "devsphere.oauth.state." + provider;
+
+export function providerConfig(provider) {
+    return Object.hasOwn(providers, provider) ? providers[provider] : null;
+}
+
+export function validateProviderStart(provider, start, browserOrigin) {
+    const config = providerConfig(provider);
+    if (!config || start?.provider !== provider.toUpperCase() || typeof start.state !== "string" || !start.state
+        || !Number.isSafeInteger(start.expiresInSeconds) || start.expiresInSeconds < 1) {
+        throw new Error("The sign-in provider did not return a valid request.");
+    }
+    const target = new URL(start.authorizationUrl);
+    if (target.origin !== config.origin || target.pathname !== config.path || target.username || target.password || target.hash
+        || target.searchParams.getAll("state").length !== 1 || target.searchParams.get("state") !== start.state
+        || target.searchParams.get("redirect_uri") !== browserOrigin + "/oauth/" + provider + "/callback") {
+        throw new Error("This sign-in provider is not configured for this DevSphere address.");
+    }
+    return target;
+}
+
+export async function redirectToProvider(provider, returnTo) {
+    if (!providerConfig(provider)) throw new Error("Unsupported sign-in provider.");
+    const start = await apiFetch("/api/v1/auth/" + provider + "/start", { cache: "no-store" });
+    const target = validateProviderStart(provider, start, window.location.origin);
+    sessionStorage.setItem(marker(provider), JSON.stringify({
+        state: start.state,
+        expires: Date.now() + Math.min(900, start.expiresInSeconds) * 1000,
+        ...(provider === "google" && { returnTo: safeSignInDestination(returnTo) }),
+    }));
+    window.location.assign(target.href);
+}
+
+export function matchCallback(params, saved, now) {
+    if (params.has("error")) throw new Error("Sign-in was cancelled or declined by the provider.");
+    const code = params.get("code");
+    const state = params.get("state");
+    if (!saved || typeof saved.state !== "string" || !Number.isSafeInteger(saved.expires) || now >= saved.expires
+        || params.getAll("code").length !== 1 || params.getAll("state").length !== 1 || !code || code.length > 2048
+        || !state || state !== saved.state) {
+        throw new Error("This sign-in request expired or was not started in this browser tab.");
+    }
+    return new URLSearchParams({ code, state });
+}
+
+function readSavedRequest(raw) {
+    try {
+        return raw ? JSON.parse(raw) : null;
+    } catch (error) {
+        if (error instanceof SyntaxError) return null;
+        throw error;
+    }
+}
+
+export async function finishProviderCallback(provider) {
+    const config = providerConfig(provider);
+    if (!config) throw new Error("Unsupported sign-in provider.");
+    const params = new URLSearchParams(window.location.search);
+    window.history.replaceState(null, "", window.location.pathname);
+    const saved = readSavedRequest(sessionStorage.getItem(marker(provider)));
+    sessionStorage.removeItem(marker(provider));
+    const query = matchCallback(params, saved, Date.now());
+    const response = await fetch("/api/v1/auth/" + provider + "/callback?" + query, {
+        credentials: "same-origin", cache: "no-store", redirect: "error", referrerPolicy: "no-referrer",
+        headers: { Accept: "application/json" },
+    });
+    if (!response.ok) throw new Error("The provider could not finish this request. Start again from DevSphere.");
+    return (provider === "google" && safeSignInDestination(saved?.returnTo)) || config.next;
+}

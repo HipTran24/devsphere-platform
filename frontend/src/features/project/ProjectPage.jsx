@@ -3,9 +3,8 @@
 import { ArrowLeft, ArrowRight, FolderOpen } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { isAuthMock } from "../auth/api";
 import { useAuth } from "../auth/components/AuthProvider";
-import { isProjectManager, pendingProjectManager, projectMemberRole, readProject, sampleProject, sampleWorkspaces, workspaceList } from "../workspace-home/demo-workspaces";
+import { isProjectManager, pendingProjectManager, projectMemberRole, readProject, sampleProject, workspaceList } from "../workspace-home/demo-workspaces";
 import useWorkspaceUpdates from "../workspace-home/useWorkspaceUpdates";
 import WorkspaceHomeNavbar from "../workspace-home/components/WorkspaceHomeNavbar";
 import workspaceStyles from "../workspace-home/styles/WorkspaceHomeNavbar.module.css";
@@ -13,15 +12,221 @@ import ProjectNavigation from "./ProjectNavigation";
 import ProjectOverview from "./overview/ProjectOverview";
 import ProjectRequirements from "./requirements/ProjectRequirements";
 import ProjectMembers from "./members/ProjectMembers";
-import { connectPersonalProject, discoverProject, matchesPersonalProject } from "./members/project-invitations-api";
+import { connectPersonalProject } from "./members/project-invitations-api";
 import ProjectBacklog from "./backlog/ProjectBacklog";
 import ProjectGantt from "./gantt/ProjectGantt";
+import ProjectSchedule from "./gantt/ProjectSchedule";
 import ProjectControlTower from "./control-tower/ProjectControlTower";
 import { readDemoBacklog } from "./backlog/sample-backlog";
+import LoadingState from "../../components/ui/LoadingState";
+import ErrorState from "../../components/ui/ErrorState";
+import EmptyState from "../../components/ui/EmptyState";
+import { formatUiError } from "../../components/ui/uiStateHelpers";
+import useWorkspaceProject, { listPersonalProjectPreviews } from "../workspace-home/useWorkspaceProject";
+import { loadProjectMembers } from "../workspace-home/workspace-project-api";
+import useResource from "../governance/useResource";
+import ProjectGitHub from "./tools/ProjectGitHub";
+import ProjectReports from "./tools/ProjectReports";
+import ProjectDelivery from "./delivery/ProjectDelivery";
+import ProjectMilestones from "./delivery/ProjectMilestones";
+import ProjectChat from "./tools/ProjectChat";
+import ProjectPlanning from "../governance/ProjectPlanning";
+import ProjectSettings from "../governance/ProjectSettings";
+import WorkspaceGovernance from "../governance/WorkspaceGovernance";
+import ProjectCapacity from "../governance/ProjectCapacity";
+import ClientPortal from "../governance/ClientPortal";
 import styles from "./ProjectPage.module.css";
 
-export default function ProjectPage({ slug, section: requestedSection, linkedTaskId, focusLinkedComments, localGanttSubject, openScheduleProposals }) {
+export default function ProjectPage(props) {
     const { session } = useAuth();
+    const scope = JSON.stringify([session.user.id, props.slug]);
+    if (session.isReal) {
+        return props.personalPreview
+            ? <PersonalProjectPreview key={scope} {...props} user={session.user} />
+            : <RealProjectPage key={scope} {...props} user={session.user} />;
+    }
+    return <DemoProjectPage key={scope} {...props} session={session} />;
+}
+
+function RealProjectPage({ slug, section, user }) {
+    const { connection, loading, error, retry } = useWorkspaceProject(slug, user.id);
+    const projectHref = `/w/${encodeURIComponent(slug)}/projects`;
+    const setupHref = `/w/${encodeURIComponent(slug)}/setup`;
+
+    if (loading) return <ProjectLanding><LoadingState label="Loading project…" /></ProjectLanding>;
+    if (error) {
+        return (
+            <ProjectLanding>
+                <ErrorState {...formatUiError(error, "Unable to load this project.")}
+                    onRetry={[401, 403, 404].includes(error.status) ? undefined : retry} />
+            </ProjectLanding>
+        );
+    }
+    if (!connection) {
+        return <ProjectLanding><EmptyState title="Workspace not found"
+            description="This address does not match a workspace on your account." /></ProjectLanding>;
+    }
+    const { workspace, workspaces, project, isOwner, roles, isClientOnly, activeMembers } = connection;
+    if (!project) {
+        return (
+            <ProjectLanding setupHref={isOwner ? setupHref : undefined}>
+                <EmptyState title="No project yet" description={isOwner
+                    ? "Create a project in Workspace Setup." : "The workspace owner can create a project here."} />
+            </ProjectLanding>
+        );
+    }
+    if (roles.length === 0) {
+        return (
+            <ProjectLanding setupHref={isOwner ? setupHref : undefined}>
+                <EmptyState title="Project access required" description="An active project role is required to open this project." />
+            </ProjectLanding>
+        );
+    }
+    const tools = { workspaceId: workspace.id, projectId: project.id, workspace,
+        userId: user.id, roles, project, members: activeMembers };
+    if (isClientOnly) {
+        if (["Overview", "Client portal"].includes(section)) return <ClientPortal {...tools} chatHref={`${projectHref}?section=chat`} />;
+        if (section === "Chat") return <main className={styles.page} id="main-content" tabIndex={-1}>
+            <Link className={`devsphere-button ${styles.workspaceHomeLink}`} href={`${projectHref}?section=client`}>Client portal</Link>
+            <ProjectChat workspaceId={workspace.id} projectId={project.id} userId={user.id} roles={roles} />
+        </main>;
+        return <ProjectLanding><EmptyState title="Project access required"
+            description="This page is reserved for internal project members."
+            actionLabel="Open client portal" actionHref={`${projectHref}?section=client`} /></ProjectLanding>;
+    }
+    if (section === "Client portal") return <ClientPortal {...tools} />;
+
+    const sectionLinks = {
+        Overview: projectHref,
+        Members: `${projectHref}?section=members`,
+        ...(roles.includes("PM") ? { "AI Planning": `${projectHref}?section=planning` } : {}),
+        Settings: `${projectHref}?section=settings`,
+        Requirements: `${projectHref}?section=requirements`,
+        Backlog: `${projectHref}?section=backlog`,
+        Board: `${projectHref}?section=board`,
+        Sprints: `${projectHref}?section=sprints`,
+        ...(roles.some((role) => ["PM", "DEVELOPER"].includes(role)) ? { Gantt: `${projectHref}?section=gantt` } : {}),
+        ...(roles.includes("PM") ? { Milestones: `${projectHref}?section=milestones` } : {}),
+        "Control Tower": `${projectHref}?section=control-tower`,
+        GitHub: `${projectHref}?section=github`,
+        Reports: `${projectHref}?section=reports`,
+        Chat: `${projectHref}?section=chat`,
+        "Workspace members": `${projectHref}?section=workspace-members`,
+        ...(roles.some((role) => ["PM", "DEVELOPER"].includes(role)) ? { Capacity: `${projectHref}?section=capacity` } : {}),
+        "Client portal": `${projectHref}?section=client`,
+    };
+    return (
+        <ProjectNavigation workspace={workspace} project={project} workspaces={workspaces}
+            section={section} sectionLinks={sectionLinks}>
+            {section === "Overview" ? (
+                <ProjectOverview project={project} projectHref={projectHref} sectionLinks={sectionLinks}
+                    hasProjectManager={activeMembers.some((member) => member.roles.includes("PM"))} />
+            ) : section === "Members" ? (
+                <RealProjectMembers connection={connection} user={user} />
+            ) : section === "AI Planning" && sectionLinks["AI Planning"] ? (
+                <ProjectPlanning {...tools} />
+            ) : section === "Gantt" ? (
+                <ProjectSchedule {...tools} planningHref={sectionLinks["AI Planning"]} />
+            ) : section === "Milestones" && sectionLinks.Milestones ? (
+                <ProjectMilestones {...tools} />
+            ) : section === "GitHub" ? (
+                <ProjectGitHub {...tools} />
+            ) : section === "Reports" ? (
+                <ProjectReports {...tools} />
+            ) : section === "Chat" ? (
+                <NamedChat {...tools} />
+            ) : section === "Settings" ? (
+                <ProjectSettings {...tools} />
+            ) : section === "Workspace members" ? (
+                <WorkspaceGovernance {...tools} />
+            ) : section === "Capacity" && sectionLinks.Capacity ? (
+                <ProjectCapacity {...tools} />
+            ) : ["Requirements", "Backlog", "Board", "Sprints", "Control Tower"].includes(section) ? (
+                <ProjectDelivery {...tools} section={section} />
+            ) : (
+                <main className={styles.page}>
+                    <EmptyState title={`${section} is unavailable`}
+                        description="This section is not connected to this project yet." />
+                </main>
+            )}
+        </ProjectNavigation>
+    );
+}
+
+function NamedChat(props) {
+    const roster = useResource(`/api/v1/workspaces/${encodeURIComponent(props.workspaceId)}/members`);
+    const names = new Map(roster.data?.map(({ userId, displayName }) => [userId, displayName]));
+    return <ProjectChat {...props} members={props.members.map((member) => ({
+        ...member, displayName: names.get(member.userId),
+    }))} />;
+}
+
+function RealProjectMembers({ connection, user }) {
+    const [result, setResult] = useState(null);
+    const [attempt, setAttempt] = useState(0);
+    const key = JSON.stringify([user.id, connection.workspace.id, connection.project.id, attempt]);
+    useEffect(() => {
+        let active = true;
+        loadProjectMembers(connection).then(
+            (members) => { if (active) setResult({ key, members }); },
+            (error) => { if (active) setResult({ key, error }); },
+        );
+        return () => { active = false; };
+    }, [connection, key]);
+    if (result?.key !== key) return <LoadingState label="Loading project members…" />;
+    if (result.error) return <ErrorState {...formatUiError(result.error, "Unable to load project members.")}
+        onRetry={result.error.status === 403 ? undefined : () => setAttempt((previous) => previous + 1)} />;
+
+    return <ProjectMembers workspace={result.members.workspace} project={result.members.project}
+        connection={result.members} currentUser={user} canManage={connection.canManage} />;
+}
+
+function PersonalProjectPreview({ slug, section, user }) {
+    useWorkspaceUpdates();
+    const preview = listPersonalProjectPreviews(user).find(({ workspace }) => workspace.slug === slug);
+    if (!preview) {
+        return <ProjectLanding><EmptyState title="Personal preview unavailable"
+            description="This browser has no saved project preview for your account at this address." /></ProjectLanding>;
+    }
+    const { workspace, project } = preview;
+    const projectHref = `/w/${encodeURIComponent(slug)}/projects?preview=personal`;
+    const sectionLinks = { Overview: projectHref, Members: `${projectHref}&section=members` };
+    const currentSection = section === "Members" ? "Members" : "Overview";
+    return (
+        <ProjectNavigation workspace={workspace} project={project} workspaces={[workspace]}
+            section={currentSection} sectionLinks={sectionLinks}>
+            <p role="status" className={styles.page}>Personal preview</p>
+            {currentSection === "Members" ? (
+                <ProjectMembers workspace={workspace} project={project} currentUser={user}
+                    canManage previewInvitesSlug={slug}
+                    connect={(isCurrent) => connectPersonalProject(workspace, project, user.id, isCurrent)} />
+            ) : <ProjectOverview project={project} projectHref={projectHref} sectionLinks={sectionLinks} />}
+        </ProjectNavigation>
+    );
+}
+
+function ProjectLanding({ children, setupHref }) {
+    return (
+        <div className={workspaceStyles.workspaceHome}>
+            <WorkspaceHomeNavbar onSetupPage />
+            <main className={styles.page}>
+                <section className={styles.panel} aria-label="Project access">
+                    {children}
+                    <div className={styles.actions}>
+                        <Link href="/workspace-home#my-workspaces" className={`devsphere-button ${styles.workspaceHomeLink}`}>
+                            <ArrowLeft size={16} aria-hidden="true" /> Workspace Home
+                        </Link>
+                        {setupHref && <Link href={setupHref} className="devsphere-button devsphere-button-primary">
+                            Continue setup <ArrowRight size={16} aria-hidden="true" />
+                        </Link>}
+                    </div>
+                </section>
+            </main>
+        </div>
+    );
+}
+
+function DemoProjectPage({ slug, section: requestedSection, linkedTaskId, focusLinkedComments, localGanttSubject, openScheduleProposals, session }) {
     const email = session.user.email || "";
     useWorkspaceUpdates();
     const workspaces = workspaceList(email);
@@ -40,29 +245,6 @@ export default function ProjectPage({ slug, section: requestedSection, linkedTas
     const sectionAllowed = requestedSection === "Control Tower" ? canEdit
         : !["Board", "Gantt"].includes(requestedSection) || canViewBoard;
     const section = sectionAllowed ? requestedSection : "Overview";
-    const [discovery, setDiscovery] = useState(null);
-    const discoveryKey = JSON.stringify([slug, session.user.id, requestedSection]);
-    const needsDiscovery = !isAuthMock && (section === "Members" || !project);
-    const discovered = needsDiscovery && discovery?.key === discoveryKey ? discovery : null;
-
-    useEffect(() => {
-        if (!needsDiscovery) return;
-        let active = true;
-        discoverProject(slug, session.user.id).then(
-            (connection) => { if (active) setDiscovery({ key: discoveryKey, connection }); },
-            (error) => { if (active) setDiscovery({ key: discoveryKey, error: error.message }); },
-        );
-        return () => { active = false; };
-    }, [discoveryKey, needsDiscovery, session.user.id, slug]);
-
-    const real = discovered?.connection?.project ? discovered.connection : null;
-    const localWorkspaceOwner = workspace?.ownerEmail?.toLowerCase() === email.toLowerCase();
-    const personalPreview = !isAuthMock && savedProject && localWorkspaceOwner && canEdit
-        && !isSampleProject && !sampleWorkspaces.some((item) => item.slug === slug);
-    const matchingPreview = personalPreview && matchesPersonalProject(real, savedProject.projectKey, session.user.id);
-    const canConnect = personalPreview && discovered && !discovered.error && !real
-        && (!discovered.connection || discovered.connection.workspace.ownerId === session.user.id);
-
     const content = (
         <main className={styles.page}>
             <section className={styles.panel} aria-labelledby="project-title">
@@ -97,22 +279,6 @@ export default function ProjectPage({ slug, section: requestedSection, linkedTas
         </main>
     );
 
-    if (real && (section === "Members" || !project)) {
-        const projectSection = section === "Members" ? "Members" : "Overview";
-        return (
-            <ProjectNavigation workspace={real.workspace} project={real.project} workspaces={[real.workspace]}
-                section={projectSection} canViewBoard={false} canViewControlTower={false}>
-                {projectSection === "Members"
-                    ? <ProjectMembers key={discoveryKey} workspace={real.workspace} project={real.project}
-                        currentUser={session.user} canManage={real.canManage} connection={real}
-                        previewInvitesSlug={matchingPreview ? slug : undefined}
-                        connectionMessage={personalPreview && !matchingPreview
-                            ? "This server project differs from your browser preview. Preview invitations cannot be sent from this project." : ""} />
-                    : <ProjectOverview project={real.project} projectHref={`/w/${encodeURIComponent(slug)}/projects`} backlogCount={0} />}
-            </ProjectNavigation>
-        );
-    }
-
     if (workspace?.status === "ACTIVE" && project) {
         return (
             <ProjectNavigation key={slug} workspace={workspace} project={project} workspaces={workspaces}
@@ -120,11 +286,8 @@ export default function ProjectPage({ slug, section: requestedSection, linkedTas
                 {section === "Overview" ? (
                     <ProjectOverview project={project} projectHref={`/w/${encodeURIComponent(slug)}/projects`} backlogCount={readDemoBacklog(storageEmail, slug, isSampleProject, shared).length} />
                 ) : section === "Members" ? (
-                    <ProjectMembers key={discoveryKey} workspace={workspace} project={project} currentUser={session.user}
-                        canManage={isAuthMock ? canEdit : Boolean(canConnect)} previewInvitesSlug={personalPreview ? slug : undefined}
-                        connect={canConnect ? () => connectPersonalProject(workspace, project, session.user.id) : undefined}
-                        connectionMessage={!isAuthMock && (!discovered ? "Checking project access…" : discovered.error
-                            || (!canConnect ? "This project is a browser preview. Email invitations require a verified project manager." : ""))} />
+                    <ProjectMembers workspace={workspace} project={project} currentUser={session.user}
+                        canManage={canEdit} />
                 ) : section === "Requirements" ? (
                     <ProjectRequirements
                         userEmail={storageEmail}
@@ -156,8 +319,7 @@ export default function ProjectPage({ slug, section: requestedSection, linkedTas
     return (
         <div className={workspaceStyles.workspaceHome}>
             <WorkspaceHomeNavbar onSetupPage />
-            {needsDiscovery && !discovered ? <p role="status">Loading project…</p>
-                : discovered?.error ? <p role="alert">{discovered.error}</p> : content}
+            {content}
         </div>
     );
 }

@@ -15,7 +15,7 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     align-items: center;
-    border-bottom: 0.8px solid #20201f;
+    border-bottom: 0.8px solid light-dark(#c4d3cf, #20201f);
 
 }
 
@@ -46,7 +46,7 @@
 
 .navLink:hover {
     color: var(--color-text);
-    background-color: #111511;
+    background-color: light-dark(#f8fbfa, #111511);
 }
 
 .account {

@@ -203,7 +203,7 @@
 }
 
 .sendButton:enabled:is(:hover, :focus-visible) {
-    background: rgb(255 255 255 / 12%);
+    background: light-dark(rgb(28 56 52 / 0.12), rgb(255 255 255 / 12%));
 }
 
 .composerContext {
@@ -237,7 +237,7 @@
     padding: 4px;
     border: 1px solid var(--work-detail-border);
     border-radius: 6px;
-    background: #141417;
+    background: light-dark(#f7faf9, #141417);
 }
 
 .mentionSuggestions ul {

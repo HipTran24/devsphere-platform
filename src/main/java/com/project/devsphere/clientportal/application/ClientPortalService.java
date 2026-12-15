@@ -1,6 +1,8 @@
 package com.project.devsphere.clientportal.application;
 
 import com.project.devsphere.clientportal.api.dto.ClientProjectOverviewResponse;
+import com.project.devsphere.clientportal.api.dto.CreateProjectMilestoneRequest;
+import com.project.devsphere.clientportal.api.dto.UpdateProjectMilestoneRequest;
 import com.project.devsphere.clientportal.api.dto.MilestoneReviewReceiptResponse;
 import com.project.devsphere.clientportal.api.dto.PublishedMilestoneResponse;
 import com.project.devsphere.clientportal.api.dto.PublishedReportResponse;
@@ -16,6 +18,7 @@ import com.project.devsphere.reporting.infrastructure.persistence.ReportReposito
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.Cache;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -258,22 +261,85 @@ public class ClientPortalService {
         );
     }
 
+    @Transactional(readOnly = true)
+    public List<PublishedMilestoneResponse> listProjectMilestones(
+            SessionService.Principal principal,
+            UUID workspaceId,
+            UUID projectId) {
+        accessPolicy.requireProjectRole(principal, workspaceId, projectId, ProjectRole.PM);
+        return milestoneRepository.findByProjectIdOrderByDueDateAsc(projectId).stream()
+                .map(PublishedMilestoneResponse::from)
+                .toList();
+    }
+
+    public PublishedMilestoneResponse createProjectMilestone(
+            SessionService.Principal principal,
+            UUID workspaceId,
+            UUID projectId,
+            CreateProjectMilestoneRequest request) {
+        accessPolicy.requireProjectRole(principal, workspaceId, projectId, ProjectRole.PM);
+        Milestone milestone = new Milestone();
+        milestone.setProjectId(projectId);
+        milestone.setCode(request.code());
+        milestone.setName(request.name().trim());
+        milestone.setDescription(request.description());
+        milestone.setDueDate(request.dueDate());
+        return PublishedMilestoneResponse.from(milestoneRepository.save(milestone));
+    }
+
+    public PublishedMilestoneResponse updateProjectMilestone(
+            SessionService.Principal principal,
+            UUID workspaceId,
+            UUID projectId,
+            UUID milestoneId,
+            UpdateProjectMilestoneRequest request) {
+        accessPolicy.requireProjectRole(principal, workspaceId, projectId, ProjectRole.PM);
+        Milestone milestone = milestoneRepository.findByIdAndProjectId(milestoneId, projectId)
+                .orElseThrow(() -> ClientPortalException.notFound("Milestone not found: " + milestoneId));
+        if (!Objects.equals(milestone.getVersion(), request.expectedVersion())) {
+            throw ClientPortalException.milestoneVersionConflict();
+        }
+        if (Boolean.TRUE.equals(milestone.getPublishedToClient())
+                || milestone.getStatus() != Milestone.Status.PLANNED
+                || milestone.getAcceptanceStatus() != Milestone.AcceptanceStatus.NOT_SUBMITTED) {
+            throw ClientPortalException.milestoneNotEditable();
+        }
+        milestone.setName(request.name().trim());
+        milestone.setDescription(request.description());
+        milestone.setDueDate(request.dueDate());
+        try {
+            milestoneRepository.flush();
+        } catch (OptimisticLockingFailureException ex) {
+            throw ClientPortalException.milestoneVersionConflict();
+        }
+        return PublishedMilestoneResponse.from(milestone);
+    }
+
     public PublishedMilestoneResponse publishMilestone(
             SessionService.Principal principal,
             UUID workspaceId,
             UUID projectId,
             UUID milestoneId,
-            boolean publish) {
+            boolean publish,
+            Long expectedVersion) {
 
         accessPolicy.requireProjectRole(principal, workspaceId, projectId, ProjectRole.PM);
 
         Milestone milestone = milestoneRepository.findByIdAndProjectId(milestoneId, projectId)
                 .orElseThrow(() -> ClientPortalException.notFound("Milestone not found: " + milestoneId));
 
+        if (expectedVersion != null && !Objects.equals(milestone.getVersion(), expectedVersion)) {
+            throw ClientPortalException.milestoneVersionConflict();
+        }
+
         milestone.setPublishedToClient(publish);
-        Milestone saved = milestoneRepository.save(milestone);
+        try {
+            milestoneRepository.flush();
+        } catch (OptimisticLockingFailureException ex) {
+            throw ClientPortalException.milestoneVersionConflict();
+        }
         evictProjectCaches(projectId);
-        return PublishedMilestoneResponse.from(saved);
+        return PublishedMilestoneResponse.from(milestone);
     }
 
     private void evictProjectCaches(UUID projectId) {

@@ -17,7 +17,7 @@
 
 .dialog[open] { animation: inspector-enter 200ms cubic-bezier(.22, 1, .36, 1) both; }
 .dialog[open][data-closing="true"] { animation-name: inspector-exit; pointer-events: none; }
-.dialog::backdrop { background: rgb(0 0 0 / 55%); backdrop-filter: blur(2px); }
+.dialog::backdrop { background: light-dark(rgb(252 255 254 / 0.55), rgb(0 0 0 / 55%)); backdrop-filter: blur(2px); }
 .dialog[open]::backdrop { animation: backdrop-enter 200ms ease-out both; }
 .dialog[open][data-closing="true"]::backdrop { animation: backdrop-enter 200ms ease-out reverse both; }
 
@@ -153,9 +153,9 @@
 .dependencies { display: grid; gap: 18px; min-width: 0; }
 .inspectorSection {
     position: relative;
-    border: 1px solid #38383f;
+    border: 1px solid light-dark(#c4d3cf, #38383f);
     border-radius: 14px;
-    background: #0c0c10;
+    background: light-dark(#f9fcfb, #0c0c10);
     min-width: 0;
     overflow-wrap: anywhere;
     font-size: 12px;
@@ -198,7 +198,7 @@
     overflow: hidden;
     border: 1px solid var(--inspector-border);
     border-radius: 10px;
-    background: #08080b;
+    background: light-dark(#fafdfc, #08080b);
 }
 .progressFacts > div {
     display: grid;
@@ -213,7 +213,7 @@
 .criteriaProgress { display: grid; gap: 6px; }
 .criteriaProgress p:first-child { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .criteriaTrack, .evidenceList li[data-state="Missing evidence"] {
-    background-image: repeating-linear-gradient(-45deg, rgb(255 255 255 / 5%) 0 4px, transparent 4px 10px);
+    background-image: repeating-linear-gradient(-45deg, light-dark(rgb(28 56 52 / 0.05), rgb(255 255 255 / 5%)) 0 4px, transparent 4px 10px);
 }
 .criteriaTrack { height: 6px; overflow: hidden; border: 1px solid var(--inspector-border); border-radius: 5px; }
 .criteriaTrack > span {
@@ -234,7 +234,7 @@
     padding: 9px;
     border: 1px solid var(--inspector-border);
     border-radius: 10px;
-    background-color: #09090d;
+    background-color: light-dark(#f9fcfb, #09090d);
 }
 .criterionIcon {
     display: inline-grid;
@@ -343,7 +343,7 @@
     color: var(--color-black);
     font-weight: 700;
 }
-.save:hover:enabled { background: white; }
+.save:hover:enabled { background: light-dark(#22302d, white); }
 .save:disabled { background: color-mix(in srgb, var(--color-card) 85%, var(--color-white)); color: var(--color-text); opacity: 1; }
 .save[data-saved="true"] { animation: saved-pop 200ms ease-out; }
 .error { margin: 0 0 8px; color: var(--color-error); font-size: 12px; }

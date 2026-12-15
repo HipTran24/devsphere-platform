@@ -25,12 +25,14 @@ function LoginLink({ compact = false }) {
 }
 export function ForgotPasswordView() {
     const router = useRouter();
+    const { ready } = useAuth();
     const { errorRef, ...form } = useAuthForm();
     const errorMessageId = `forgot-password-error-${useId()}`;
     const message = form.fieldErrors.email || form.formError;
+    const disabled = !ready || form.isSubmitting;
     return <div className={`${formStyles.form} ${styles.view}`}>
         <RecoveryHeading kind="lock" title="Forgot password?">Enter your email to request a reset code.</RecoveryHeading>
-        <form className={`${styles.forgotFields} ${formStyles.registrationErrors}`} noValidate aria-busy={form.isSubmitting}
+        <form method="post" className={`${styles.forgotFields} ${formStyles.registrationErrors}`} noValidate aria-busy={form.isSubmitting}
             onSubmit={event => form.submit(event, data => {
                 const emailError = !data.email.trim() ? 'Enter your email.' : validateEmail(data.email) ? 'Enter a valid email.' : '';
                 return emailError ? { email: emailError } : {};
@@ -39,9 +41,9 @@ export function ForgotPasswordView() {
                 saveAuthFlow({ ...challenge, stage: 'code' });
                 router.push('/check-email');
             })}>
-            <AuthField id="email" label="Email" kind="email" autoComplete="email" error={form.fieldErrors.email} errorMessageId={errorMessageId} disabled={form.isSubmitting} />
+            <AuthField id="email" label="Email" kind="email" autoComplete="email" error={form.fieldErrors.email} errorMessageId={errorMessageId} disabled={disabled} />
             <p id={errorMessageId} ref={errorRef} className={formStyles.registrationMessage} aria-live="polite" aria-atomic="true" tabIndex={-1} hidden={!message}>{message}</p>
-            <button className={formStyles.primary} type="submit" disabled={form.isSubmitting}>{form.isSubmitting ? 'Sending…' : 'Send Code'}</button>
+            <button className={formStyles.primary} type="submit" disabled={disabled}>{form.isSubmitting ? 'Sending…' : 'Send Code'}</button>
         </form><LoginLink compact />
     </div>;
 }
@@ -199,9 +201,10 @@ export function CreateNewPasswordView() {
     const { errorRef, ...form } = useAuthForm();
     const errorMessageId = `new-password-error-${useId()}`;
     const message = registrationErrorMessage(form.fieldErrors) || form.formError;
+    const disabled = !auth.ready || form.isSubmitting;
     return <div className={`${formStyles.form} ${styles.view}`}>
         <RecoveryHeading kind="key" title="Create new password">Choose a new, secure password.</RecoveryHeading>
-        <form className={`${styles.fields} ${styles.resetFields} ${formStyles.registrationErrors}`} noValidate aria-busy={form.isSubmitting}
+        <form method="post" className={`${styles.fields} ${styles.resetFields} ${formStyles.registrationErrors}`} noValidate aria-busy={form.isSubmitting}
             onSubmit={event => form.submit(event, validateNewPassword, async (data,element) => {
                 const flow=getAuthFlow(authMode);
                 if (!flow || flow.stage!=='password') throw new AuthError('RESET_REQUIRED','Request a new code and verify it first.');
@@ -211,10 +214,10 @@ export function CreateNewPasswordView() {
                 router.replace('/login');
             })}>
             <div><div className={formStyles.fieldGroup}>
-                <AuthField id="password" label="New password" kind="password" autoComplete="new-password" error={form.fieldErrors.password} errorMessageId={errorMessageId} disabled={form.isSubmitting} />
-                <AuthField id="confirmPassword" label="Confirm password" kind="confirm" autoComplete="new-password" error={form.fieldErrors.confirmPassword} errorMessageId={errorMessageId} disabled={form.isSubmitting} />
+                <AuthField id="password" label="New password" kind="password" autoComplete="new-password" error={form.fieldErrors.password} errorMessageId={errorMessageId} disabled={disabled} />
+                <AuthField id="confirmPassword" label="Confirm password" kind="confirm" autoComplete="new-password" error={form.fieldErrors.confirmPassword} errorMessageId={errorMessageId} disabled={disabled} />
             </div><p id={errorMessageId} ref={errorRef} className={formStyles.registrationMessage} aria-live="polite" aria-atomic="true" tabIndex={-1} hidden={!message}>{message}</p></div>
-            <button className={formStyles.primary} type="submit" disabled={form.isSubmitting}>{form.isSubmitting ? 'Resetting…' : 'Reset password'}</button>
+            <button className={formStyles.primary} type="submit" disabled={disabled}>{form.isSubmitting ? 'Resetting…' : 'Reset password'}</button>
         </form>
         <p className={styles.resend}><Link href="/forgot-password">Request a new code</Link></p>
         <LoginLink compact />

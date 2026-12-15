@@ -1,5 +1,5 @@
 main.page {
-    --members-border: #30302e;
+    --members-border: light-dark(#c4d3cf, #30302e);
     --members-page-gap: clamp(8px, 1.6dvh, 12px);
     display: block;
     height: auto;
@@ -80,11 +80,11 @@ main.page {
     align-items: center;
     gap: 8px;
     padding: 6px 12px;
-    border: 1px solid var(--members-border, #333);
+    border: 1px solid var(--members-border, light-dark(#c4d3cf, #333));
     border-radius: 8px;
-    background: var(--color-card, #18181b);
+    background: var(--color-card, light-dark(#f6f9f8, #18181b));
     box-shadow: 0 6px 20px rgb(0 0 0 / 28%);
-    color: #fff;
+    color: light-dark(#1c211f, #fff);
     font-size: 13px;
     font-weight: 600;
     line-height: 17px;
@@ -246,7 +246,7 @@ main.page {
 
 .table thead th {
     height: var(--members-header-height);
-    background: #242526;
+    background: light-dark(#f4f7f6, #242526);
     color: color-mix(in srgb, var(--color-text-secondary) 80%, var(--color-white));
     font-weight: 600;
 }
@@ -325,11 +325,11 @@ main.page {
 }
 
 .memberRole[data-role="Developer"] {
-    color: #83c9ff;
+    color: light-dark(#0a5b99, #83c9ff);
 }
 
 .memberRole[data-role="Client"] {
-    color: #fbbf24;
+    color: light-dark(#99710a, #fbbf24);
 }
 
 .mobileLabel {
@@ -384,7 +384,7 @@ main.page {
 }
 
 .inviteStatus[data-status="PENDING"] {
-    color: #f4ce82;
+    color: light-dark(#96680d, #f4ce82);
 }
 
 .tableFrame[data-view="invitations"] time {
@@ -418,7 +418,7 @@ main.page {
 
 .rowMenuTrigger:hover,
 .rowMenuTrigger:has(+ :popover-open) {
-    background: #363637;
+    background: light-dark(#f0f3f2, #363637);
     color: var(--color-white);
 }
 
@@ -473,7 +473,7 @@ main.page {
     padding: 4px 10px 4px 5px;
     border: 1px solid var(--members-border);
     border-radius: 999px;
-    background: #242526;
+    background: light-dark(#f4f7f6, #242526);
     font-size: 13px;
     overflow-wrap: anywhere;
 }

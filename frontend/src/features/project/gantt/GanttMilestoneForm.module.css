@@ -1,9 +1,9 @@
 .dialog[open] {
-    --create-border: #2a2a2d;
-    --create-field: #121214;
+    --create-border: light-dark(#c4d3cf, #2a2a2d);
+    --create-field: light-dark(#f8fbfa, #121214);
     --create-muted: #a1a1aa;
     width: min(780px, calc(100% - 32px));
-    background: #151517;
+    background: light-dark(#f7faf9, #151517);
     border-color: var(--create-border);
     box-shadow: 0 28px 75px rgb(0 0 0 / 90%);
     font-family: var(--font-family-base);
@@ -35,14 +35,14 @@
     width: 24px;
     height: 24px;
     flex: none;
-    border: 1px solid #3f3f45;
+    border: 1px solid light-dark(#c4d3cf, #3f3f45);
     border-radius: 7px;
-    background: #18181a;
+    background: light-dark(#f7faf9, #18181a);
     color: var(--create-muted);
     transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease;
 }
 
-.diamond[data-ready="true"] { background: #fff; border-color: #fff; color: #111; }
+.diamond[data-ready="true"] { background: light-dark(#22302d, #fff); border-color: light-dark(#68827c, #fff); color: #111; }
 
 .close {
     display: grid;
@@ -60,7 +60,7 @@
 }
 
 .close svg { transition: rotate 180ms ease; }
-.close:hover:not(:disabled) { color: #fff; background: #29292d; }
+.close:hover:not(:disabled) { color: light-dark(#1c211f, #fff); background: light-dark(#f3f6f5, #29292d); }
 .close:hover:not(:disabled) svg { rotate: 90deg; }
 .close:active:not(:disabled) { scale: .88; }
 
@@ -96,10 +96,10 @@
     transition: border-color 160ms ease, background-color 160ms ease, box-shadow 160ms ease;
 }
 
-.field:hover { border-color: #55555b; }
+.field:hover { border-color: light-dark(#c4d3cf, #55555b); }
 .field:focus-within {
-    border-color: #fff;
-    background: #19191c;
+    border-color: light-dark(#68827c, #fff);
+    background: light-dark(#f6f9f8, #19191c);
     box-shadow: 0 0 0 4px rgb(255 255 255 / 12%), 0 0 22px rgb(255 255 255 / 8%);
 }
 
@@ -115,7 +115,7 @@
     font: 400 14px/1.35 var(--font-family-base);
 }
 
-.field :is(input, textarea)::placeholder { color: #85858d; }
+.field :is(input, textarea)::placeholder { color: light-dark(#585d5b, #85858d); }
 .field textarea { min-height: 126px; resize: vertical; }
 .dateField input { padding-inline-end: 30px; color-scheme: dark; font-variant-numeric: tabular-nums; }
 .dateField > svg { position: absolute; inset-inline-end: 10px; color: var(--create-muted); pointer-events: none; }
@@ -145,7 +145,7 @@
     cursor: pointer;
 }
 
-.clear:hover { color: #fff; }
+.clear:hover { color: light-dark(#1c211f, #fff); }
 
 .taskList {
     display: grid;
@@ -159,7 +159,7 @@
     list-style: none;
     border: 1px solid var(--create-border);
     border-radius: 11px;
-    background: #101012;
+    background: light-dark(#f8fbfa, #101012);
     scrollbar-width: thin;
     scrollbar-color: #49494d transparent;
 }
@@ -176,9 +176,9 @@
     transition: background-color 160ms ease;
 }
 
-.taskRow:hover { background: #19191c; }
-.taskRow[data-selected="true"] { background: #222225; }
-.taskRow:has(input:focus-visible) { outline: 1px solid #fff; outline-offset: -1px; }
+.taskRow:hover { background: light-dark(#f6f9f8, #19191c); }
+.taskRow[data-selected="true"] { background: light-dark(#f4f7f6, #222225); }
+.taskRow:has(input:focus-visible) { outline: 1px solid light-dark(#68827c, #fff); outline-offset: -1px; }
 .taskRow input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 
 .checkbox {
@@ -187,22 +187,22 @@
     width: 16px;
     height: 16px;
     flex: none;
-    border: 1px solid #55555b;
+    border: 1px solid light-dark(#c4d3cf, #55555b);
     border-radius: 5px;
-    background: #151517;
+    background: light-dark(#f7faf9, #151517);
     color: #111;
     transition: background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
 }
 
 .taskRow[data-selected="true"] .checkbox {
-    border-color: #fff;
-    background: #fff;
+    border-color: light-dark(#68827c, #fff);
+    background: light-dark(#22302d, #fff);
     box-shadow: 0 0 12px rgb(255 255 255 / 22%);
 }
 
 .checkbox path { stroke-dasharray: 1; animation: draw 220ms ease-out both; }
 .taskKey { flex: none; font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--create-muted); }
-.taskRow[data-selected="true"] .taskKey { color: #fff; }
+.taskRow[data-selected="true"] .taskKey { color: light-dark(#1c211f, #fff); }
 .taskText { display: grid; min-width: 0; font-size: 13px; }
 .taskTitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .empty { padding: 8px; color: var(--create-muted); font-size: 13px; }
@@ -230,21 +230,21 @@
     gap: 6px;
     min-height: 34px;
     padding: 6px 16px;
-    border: 1px solid #3d3d42;
+    border: 1px solid light-dark(#c4d3cf, #3d3d42);
     border-radius: 11px;
-    background: #1a1a1e;
+    background: light-dark(#f6f9f8, #1a1a1e);
     color: var(--color-text);
     font: 600 12px/1.35 var(--font-family-base);
     cursor: pointer;
     transition: background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease, scale 160ms ease;
 }
 
-.cancel:hover:not(:disabled) { background: #303034; border-color: #55555b; color: #fff; }
-.submit { min-width: 82px; background: #fff; border-color: #fff; color: #111; box-shadow: 0 4px 20px rgb(255 255 255 / 20%); }
-.submit:hover:not(:disabled) { background: #e4e4e7; }
+.cancel:hover:not(:disabled) { background: light-dark(#f1f4f3, #303034); border-color: light-dark(#c4d3cf, #55555b); color: light-dark(#1c211f, #fff); }
+.submit { min-width: 82px; background: light-dark(#22302d, #fff); border-color: light-dark(#68827c, #fff); color: #111; box-shadow: 0 4px 20px rgb(255 255 255 / 20%); }
+.submit:hover:not(:disabled) { background: light-dark(#22302d, #e4e4e7); }
 .submit:active:not(:disabled) { scale: .94; }
 .cancel:disabled, .submit:disabled { cursor: default; }
-.submit:disabled:not([data-saved="true"]) { background: #19191b; border-color: var(--create-border); color: #85858d; box-shadow: none; }
+.submit:disabled:not([data-saved="true"]) { background: light-dark(#f6f9f8, #19191b); border-color: var(--create-border); color: light-dark(#585d5b, #85858d); box-shadow: none; }
 .submit[data-saved="true"] { animation: saved 280ms cubic-bezier(.22, 1, .36, 1) both; }
 
 @keyframes enter {

@@ -1,7 +1,7 @@
 import CreateWorkspaceDialog from "./CreateWorkspaceDialog";
 import styles from "../styles/WorkspaceHomeHero.module.css";
 
-export default function WorkspaceHomeHero({ workspaces, onCreate }) {
+export default function WorkspaceHomeHero({ workspaces, onCreate, demo = true }) {
     return (
         <section className={styles.hero}>
             <h1 className={styles.title}>
@@ -20,6 +20,7 @@ export default function WorkspaceHomeHero({ workspaces, onCreate }) {
                     className={`devsphere-button ${styles.primaryButton}`}
                     workspaces={workspaces}
                     onCreate={onCreate}
+                    demo={demo}
                 />
 
                 <a href="#my-workspaces" className="devsphere-button">

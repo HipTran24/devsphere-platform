@@ -116,8 +116,8 @@
 .input[aria-invalid="true"] { border-bottom-style: dashed; border-bottom-color: var(--color-text); }
 .input:focus-visible { outline: none; }
 .registrationErrors .input[aria-invalid="true"] { border-bottom-style: solid; border-bottom-color: #FF5A65; }
-.registrationErrors .field:has(.input[aria-invalid="true"]) .fieldIcon { color: #FF5A65; }
-.registrationMessage { margin: 8px 0 0; color: #FF5A65; font-size: 11px; line-height: 16px; }
+.registrationErrors .field:has(.input[aria-invalid="true"]) .fieldIcon { color: light-dark(#990a13, #FF5A65); }
+.registrationMessage { margin: 8px 0 0; color: light-dark(#990a13, #FF5A65); font-size: 11px; line-height: 16px; }
 .successMessage { color: var(--color-primary); }
 .termsLink { text-decoration: none; }
 .input:disabled, .visibility:disabled { opacity: .65; cursor: wait; }

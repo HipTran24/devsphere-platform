@@ -18,6 +18,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -29,6 +30,17 @@ public class AttachmentController {
 
     public AttachmentController(AttachmentService attachmentService) {
         this.attachmentService = Objects.requireNonNull(attachmentService, "attachmentService must not be null");
+    }
+
+    @GetMapping("/chat-messages/{messageId}")
+    public ResponseEntity<List<ChatAttachmentMetadata>> listChatAttachments(
+            @AuthenticationPrincipal SessionService.Principal principal,
+            @PathVariable("workspaceId") UUID workspaceId,
+            @PathVariable("projectId") UUID projectId,
+            @PathVariable("messageId") UUID messageId) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(attachmentService.listChatAttachments(principal, workspaceId, projectId, messageId));
     }
 
     @PostMapping("/upload-request")

@@ -317,6 +317,51 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
 
+  /workspaces/{workspaceId}/projects/{projectId}/schedule:
+    get:
+      summary: Read the active project schedule
+      description: >
+        Returns the persisted active schedule version and its visible task entries.
+        An active PM sees all non-deleted entries. An active Developer sees entries
+        assigned to the caller both in the schedule version and on the current work
+        item. The start and finish timestamps describe the applied schedule, and
+        the task label and status reflect the current work item. When no active
+        schedule exists, scheduleVersion is null and entries is empty.
+      operationId: getActiveProjectSchedule
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Active schedule with visible entries
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActiveProjectSchedule'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
   /workspaces/{workspaceId}/projects/{projectId}/activate:
     parameters:
       - name: workspaceId
@@ -528,6 +573,54 @@ components:
       description: Bearer token representing an active user session
 
   schemas:
+    ActiveProjectSchedule:
+      type: object
+      required: [timeZone, scheduleVersion, entries]
+      properties:
+        timeZone:
+          type: string
+          description: Project time zone used for displaying schedule timestamps.
+          example: Asia/Ho_Chi_Minh
+        scheduleVersion:
+          oneOf:
+            - type: 'null'
+            - type: object
+              required: [id, number]
+              properties:
+                id:
+                  type: string
+                  format: uuid
+                number:
+                  type: integer
+                  minimum: 1
+        entries:
+          type: array
+          items:
+            $ref: '#/components/schemas/ActiveProjectScheduleEntry'
+
+    ActiveProjectScheduleEntry:
+      type: object
+      required: [workItemId, itemKey, title, status, startAt, finishAt, frozen]
+      properties:
+        workItemId:
+          type: string
+          format: uuid
+        itemKey:
+          type: string
+        title:
+          type: string
+        status:
+          type: string
+          enum: [TO_DO, IN_PROGRESS, IN_REVIEW, DONE]
+        startAt:
+          type: string
+          format: date-time
+        finishAt:
+          type: string
+          format: date-time
+        frozen:
+          type: boolean
+
     CreateWorkspaceRequest:
       type: object
       required:

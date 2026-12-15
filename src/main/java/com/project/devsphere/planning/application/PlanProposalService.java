@@ -661,7 +661,7 @@ public class PlanProposalService {
         );
         LocalDate currentCommittedDeadline = deadList.isEmpty() ? null : deadList.get(0);
 
-        List<MilestoneImpactDTO> milestoneImpacts = getMilestoneImpacts(projectId, plannedFinish);
+        List<MilestoneImpactDTO> milestoneImpacts = getMilestoneImpacts(projectId, plannedFinish, false);
 
         return new PlanProposalPreviewResponse(
                 proposal.getId(),
@@ -751,20 +751,34 @@ public class PlanProposalService {
             UUID projectId,
             UUID proposalId) {
 
-        accessPolicy.requireAnyProjectRole(principal, workspaceId, projectId, Set.of(ProjectRole.CLIENT, ProjectRole.PM));
+        var scope = accessPolicy.requireAnyProjectRole(principal, workspaceId, projectId, Set.of(ProjectRole.CLIENT, ProjectRole.PM));
 
+        boolean internal = scope.hasRole(ProjectRole.PM);
         PlanProposal proposal = proposalRepository.findByIdAndProjectId(proposalId, projectId)
-                .orElseThrow(() -> PlanProposalException.notFound("Plan proposal not found: " + proposalId));
+                .orElseThrow(() -> PlanProposalException.notFound("Deadline review is unavailable"));
+        UUID deadlineApproverId = getProjectDeadlineApproverId(projectId);
+        boolean isDesignatedApprover = Objects.equals(principal.userId(), deadlineApproverId);
+        boolean changesDeadline = Boolean.TRUE.equals(proposal.getChangesCommittedDeadline())
+                && proposal.getProposedCommittedDeadline() != null;
+        if (!internal && (!isDesignatedApprover || !changesDeadline
+                || !Set.of(PlanProposal.Status.APPROVED, PlanProposal.Status.APPLIED).contains(proposal.getStatus()))) {
+            throw PlanProposalException.notFound("Deadline review is unavailable");
+        }
 
         LocalDate currentCommittedDeadline = jdbcTemplate.queryForObject(
                 "SELECT committed_deadline FROM projects WHERE id = ?",
                 LocalDate.class,
                 projectId
         );
-        UUID deadlineApproverId = getProjectDeadlineApproverId(projectId);
-        boolean isDesignatedApprover = Objects.equals(principal.userId(), deadlineApproverId);
-
-        List<MilestoneImpactDTO> milestoneImpacts = getMilestoneImpacts(projectId, proposal.getProposedCommittedDeadline());
+        boolean confirmationAvailable = isDesignatedApprover
+                && scope.hasRole(ProjectRole.CLIENT)
+                && proposal.getStatus() == PlanProposal.Status.APPROVED
+                && changesDeadline
+                && proposal.getDeadlineConfirmedBy() == null
+                && !Objects.equals(principal.userId(), proposal.getApprovedBy())
+                && Objects.equals(proposal.getBaseProjectVersion(), getProjectVersion(projectId));
+        List<MilestoneImpactDTO> milestoneImpacts = getMilestoneImpacts(
+                projectId, proposal.getProposedCommittedDeadline(), !internal);
 
         return new DeadlineConsentResponse(
                 proposal.getId(),
@@ -774,6 +788,7 @@ public class PlanProposalService {
                 proposal.getProposedCommittedDeadline(),
                 deadlineApproverId,
                 isDesignatedApprover,
+                confirmationAvailable,
                 proposal.getVersion(),
                 proposal.getBaseProjectVersion(),
                 proposal.getDeadlineConfirmedBy() != null,
@@ -795,7 +810,7 @@ public class PlanProposalService {
             DeadlineConfirmationRequest request) {
 
         setActorId(principal);
-        accessPolicy.requireProjectRole(principal, workspaceId, projectId, ProjectRole.CLIENT);
+        var scope = accessPolicy.requireProjectRole(principal, workspaceId, projectId, ProjectRole.CLIENT);
 
         if (request == null || !Boolean.TRUE.equals(request.confirmation())) {
             throw PlanProposalException.validationFailed("Confirmation must be explicitly granted");
@@ -826,10 +841,20 @@ public class PlanProposalService {
             throw PlanProposalException.invalidDeadlineApprover("User is not the designated deadline approver for this project");
         }
 
+        if (!Boolean.TRUE.equals(proposal.getChangesCommittedDeadline()) || proposal.getProposedCommittedDeadline() == null) {
+            throw PlanProposalException.invalidState("This proposal does not change the committed deadline");
+        }
+        if (!Objects.equals(proposal.getBaseProjectVersion(), actualProjectVersion)) {
+            throw PlanProposalException.planStale("Proposal is based on a previous project revision");
+        }
+        if (proposal.getDeadlineConfirmedBy() != null) {
+            throw PlanProposalException.invalidState("The deadline is already confirmed");
+        }
+
         Instant now = Instant.now();
         Long nextConfirmationVersion = proposal.getVersion() + 1;
 
-        jdbcTemplate.update("""
+        int changed = jdbcTemplate.update("""
                 UPDATE plan_proposals
                 SET deadline_confirmed_by = ?,
                     deadline_confirmed_at = ?,
@@ -846,6 +871,9 @@ public class PlanProposalService {
                 proposal.getVersion()
         );
 
+        if (changed == 0) {
+            throw PlanProposalException.versionConflict("Proposal changed before the deadline could be confirmed");
+        }
         entityManager.clear();
         PlanProposal updated = proposalRepository.findByIdAndProjectId(proposalId, projectId)
                 .orElseThrow(() -> PlanProposalException.notFound("Plan proposal not found: " + proposalId));
@@ -855,7 +883,8 @@ public class PlanProposalService {
                 LocalDate.class,
                 projectId
         );
-        List<MilestoneImpactDTO> milestoneImpacts = getMilestoneImpacts(projectId, updated.getProposedCommittedDeadline());
+        List<MilestoneImpactDTO> milestoneImpacts = getMilestoneImpacts(
+                projectId, updated.getProposedCommittedDeadline(), !scope.hasRole(ProjectRole.PM));
 
         return new DeadlineConsentResponse(
                 updated.getId(),
@@ -865,6 +894,7 @@ public class PlanProposalService {
                 updated.getProposedCommittedDeadline(),
                 deadlineApproverId,
                 true,
+                false,
                 updated.getVersion(),
                 updated.getBaseProjectVersion(),
                 true,
@@ -1508,10 +1538,14 @@ public class PlanProposalService {
         return list.isEmpty() ? null : list.get(0);
     }
 
-    private List<MilestoneImpactDTO> getMilestoneImpacts(UUID projectId, LocalDate referenceDate) {
+    private List<MilestoneImpactDTO> getMilestoneImpacts(UUID projectId, LocalDate referenceDate, boolean publishedOnly) {
         List<Map<String, Object>> rows = jdbcTemplate.queryForList(
-                "SELECT id, name, due_date FROM milestones WHERE project_id = ? ORDER BY due_date ASC",
-                projectId
+                """
+                SELECT id, name, due_date FROM milestones
+                WHERE project_id = ? AND (published_to_client = true OR ? = false)
+                ORDER BY due_date ASC
+                """,
+                projectId, publishedOnly
         );
         List<MilestoneImpactDTO> list = new ArrayList<>();
         for (Map<String, Object> r : rows) {

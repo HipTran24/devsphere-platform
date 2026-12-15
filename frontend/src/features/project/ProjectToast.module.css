@@ -11,7 +11,7 @@
     align-items: start;
     gap: 8px;
     padding: 12px;
-    border: 1px solid var(--requirement-border, #30302e);
+    border: 1px solid var(--requirement-border, light-dark(#c4d3cf, #30302e));
     border-radius: 10px;
     background: var(--color-card);
     color: var(--color-text);

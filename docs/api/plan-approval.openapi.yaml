@@ -114,9 +114,12 @@ paths:
     get:
       summary: Get deadline consent disclosure details
       description: >-
-        Returns deadline consent and confirmation details for a proposal. Allows the designated
-        client approver to review current vs proposed committed deadlines, milestone impacts,
-        and current confirmation status without exposing internal solver diagnostics or developer calendars.
+        Returns deadline consent details. PMs can read any proposal in their project.
+        A client without the PM role must be the designated deadline approver, and can only read
+        approved or applied proposals that change the committed deadline. Unavailable proposals
+        return the same 404 without disclosing dates or other proposal details. Client projections
+        include only published milestone impacts and omit internal solver and capacity data.
+        The confirmationAvailable flag indicates whether the authenticated client can confirm this proposal.
       operationId: getDeadlineConsent
       parameters:
         - name: workspaceId
@@ -153,11 +156,12 @@ paths:
 
   /workspaces/{workspaceId}/projects/{projectId}/plan-proposals/{proposalId}/deadline-confirmation:
     post:
-      summary: Confirm or decline proposed deadline change
+      summary: Confirm a proposed deadline change
       description: >-
-        Records an explicit deadline consent decision by the designated CLIENT approver.
-        If confirmed, binds confirmation version and timestamp. Guarded by strict role check
-        (must be the designated CLIENT approver) and optimistic concurrency versions.
+        Records explicit confirmation by the designated independent CLIENT approver of an approved
+        deadline-changing proposal. Binds confirmation version and timestamp after checking optimistic
+        concurrency versions. Milestone impacts are limited to published milestones for callers
+        without the PM role.
       operationId: confirmDeadline
       parameters:
         - name: workspaceId
@@ -299,7 +303,7 @@ components:
           example: 2
         confirmation:
           type: boolean
-          description: True to confirm and accept the deadline change; false to decline.
+          description: Must be true to explicitly confirm the deadline change.
           example: true
 
     ApplyPlanRequest:
@@ -363,6 +367,7 @@ components:
         - projectId
         - changesCommittedDeadline
         - isDesignatedApprover
+        - confirmationAvailable
         - proposalVersion
         - baseProjectVersion
         - confirmed
@@ -393,6 +398,9 @@ components:
         isDesignatedApprover:
           type: boolean
           description: Whether the current authenticated caller is the designated deadline approver.
+        confirmationAvailable:
+          type: boolean
+          description: Whether the current caller can confirm this approved proposal at its base project version.
         proposalVersion:
           type: integer
         baseProjectVersion:
@@ -456,6 +464,9 @@ components:
         projectId:
           type: string
           format: uuid
+        confirmationAvailable:
+          type: boolean
+          description: Whether the current caller can confirm this approved proposal at its base project version.
         proposalVersion:
           type: integer
         baseProjectVersion:

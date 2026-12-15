@@ -9,7 +9,9 @@ function formatDate(value) {
     return Number.isFinite(timestamp) ? dateFormat.format(timestamp) : "Not set";
 }
 
-export default function ProjectOverview({ project, projectHref, backlogCount }) {
+export default function ProjectOverview({ project, projectHref, backlogCount, sectionLinks, hasProjectManager }) {
+    const requirementsHref = sectionLinks ? sectionLinks.Requirements : `${projectHref}?section=requirements`;
+    const backlogHref = sectionLinks ? sectionLinks.Backlog : `${projectHref}?section=backlog`;
     return (
         <main className={styles.page}>
             <section className={styles.block} aria-labelledby="overview-project">
@@ -28,34 +30,34 @@ export default function ProjectOverview({ project, projectHref, backlogCount }) 
                 <section className={styles.block} aria-labelledby="overview-details">
                     <h2 id="overview-details"><Info size={16} aria-hidden="true" /> Project details</h2>
                     <dl className={styles.details}>
-                        <div><dt>Project manager</dt><dd>{project.pmAssignment?.displayName || "Not set"}</dd></div>
+                        <div><dt>Project manager</dt><dd>{project.pmAssignment?.displayName || (hasProjectManager ? "Assigned" : "Not set")}</dd></div>
                         <div><dt>Planned start</dt><dd>{formatDate(project.plannedStart)}</dd></div>
                         <div><dt>Committed deadline</dt><dd>{formatDate(project.committedDeadline)}</dd></div>
                     </dl>
                 </section>
             </div>
 
-            <section className={styles.block} aria-labelledby="overview-start">
+            {(requirementsHref || backlogHref) && <section className={styles.block} aria-labelledby="overview-start">
                 <h2 id="overview-start"><ListChecks size={16} aria-hidden="true" /> Get started</h2>
-                <div className={styles.step}>
+                {requirementsHref && <div className={styles.step}>
                     <div>
                         <h3>Define project requirements</h3>
                         <p>Capture the project scope before breaking it down into work items.</p>
                     </div>
-                    <Link href={`${projectHref}?section=requirements`} className="devsphere-button">
+                    <Link href={requirementsHref} className="devsphere-button">
                         Open Requirements <ArrowRight size={16} aria-hidden="true" />
                     </Link>
-                </div>
-                <div className={styles.step}>
+                </div>}
+                {backlogHref && <div className={styles.step}>
                     <div>
                         <h3>Backlog</h3>
-                        <p>{backlogCount ? `${backlogCount} ${backlogCount === 1 ? "work item" : "work items"}` : "No backlog items yet."}</p>
+                        {backlogCount !== undefined && <p>{backlogCount ? `${backlogCount} ${backlogCount === 1 ? "work item" : "work items"}` : "No backlog items yet."}</p>}
                     </div>
-                    <Link href={`${projectHref}?section=backlog`} className="devsphere-button">
+                    <Link href={backlogHref} className="devsphere-button">
                         Open Backlog <ArrowRight size={16} aria-hidden="true" />
                     </Link>
-                </div>
-            </section>
+                </div>}
+            </section>}
         </main>
     );
 }

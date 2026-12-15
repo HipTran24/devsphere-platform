@@ -1,0 +1,42 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { matchCallback, validateProviderStart } from "../src/features/auth/provider-oauth.js";
+import { safeSignInDestination } from "../src/features/auth/sign-in-destination.js";
+
+const origin = "https://devsphere.example.test";
+function google(target = "https://accounts.google.com/o/oauth2/v2/auth") {
+    const url = new URL(target);
+    url.searchParams.set("state", "fixture-state");
+    url.searchParams.set("redirect_uri", origin + "/oauth/google/callback");
+    return { provider: "GOOGLE", state: "fixture-state", expiresInSeconds: 180, authorizationUrl: url.href };
+}
+
+test("provider handoff limits authorization to the exact provider and local callback", () => {
+    assert.equal(validateProviderStart("google", google(), origin).origin, "https://accounts.google.com");
+    assert.throws(() => validateProviderStart("google", google("https://accounts.google.com.example.test/o/oauth2/v2/auth"), origin));
+    assert.throws(() => validateProviderStart("google", google(), "https://another.example.test"));
+    assert.throws(() => validateProviderStart("google", google("https://accounts.google.com/another-path"), origin));
+});
+
+test("provider return rejects duplicate parameters, wrong tab and expired or mismatched state", () => {
+    const state = { state: "fixture-state", expires: 100 };
+    const correct = new URLSearchParams("code=fixture-code&state=fixture-state");
+    assert.equal(matchCallback(correct, state, 1).get("code"), "fixture-code");
+    assert.throws(() => matchCallback(correct, state, 100));
+    assert.throws(() => matchCallback(correct, null, 1));
+    assert.throws(() => matchCallback(correct, { ...state, state: "another-tab" }, 1));
+    assert.throws(() => matchCallback(new URLSearchParams(correct + "&state=other"), state, 1));
+    assert.throws(() => matchCallback(new URLSearchParams(correct + "&error=access_denied"), state, 1));
+});
+
+test("sign-in only restores allowlisted invitation and deadline review routes", () => {
+    const id = "00000000-0000-0000-0000-000000000123";
+    const review = `/w/devsphere-core/deadline-review/${id}`;
+    assert.equal(safeSignInDestination(review), review);
+    assert.equal(safeSignInDestination(`/project-invitations/${id}`), `/project-invitations/${id}`);
+    for (const unsafe of [
+        "https://example.test", "//example.test", "/admin",
+        review + "\n", review + "?next=//example.test", `/w/../deadline-review/${id}`,
+        `/w/%2f%2fexample.test/deadline-review/${id}`,
+    ]) assert.equal(safeSignInDestination(unsafe), undefined);
+});

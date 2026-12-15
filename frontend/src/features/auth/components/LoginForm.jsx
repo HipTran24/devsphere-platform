@@ -20,11 +20,12 @@ export default function LoginForm({ returnTo = "/workspace-home" }) {
     const errorMessageId = `login-error-${useId()}`;
     const error = loginErrorMessage(form.fieldErrors) || form.formError;
     const message = error || auth.notice;
+    const disabled = !auth.ready || form.isSubmitting;
 
     return (
         <div className={styles.form}>
             <h1 className={styles.title}>Sign In</h1>
-            <form ref={elementRef} className={`${styles.loginFields} ${styles.registrationErrors}`} noValidate aria-busy={form.isSubmitting}
+            <form method="post" ref={elementRef} className={`${styles.loginFields} ${styles.registrationErrors}`} noValidate aria-busy={form.isSubmitting}
                 onSubmit={event => form.submit(event, validateLogin, async (data, element) => {
                     auth.setNotice('');
                     let result;
@@ -41,19 +42,20 @@ export default function LoginForm({ returnTo = "/workspace-home" }) {
                     } else router.replace(returnTo);
                 })}>
                 <div className={styles.fieldGroup}>
-                    <AuthField id="email" label="Email" kind="email" autoComplete="email" error={form.fieldErrors.email} errorMessageId={errorMessageId} disabled={form.isSubmitting} />
-                    <AuthField id="password" label="Password" kind="password" autoComplete="current-password" error={form.fieldErrors.password} errorMessageId={errorMessageId} disabled={form.isSubmitting} />
+                    <AuthField id="email" label="Email" kind="email" autoComplete="email" error={form.fieldErrors.email} errorMessageId={errorMessageId} disabled={disabled} />
+                    <AuthField id="password" label="Password" kind="password" autoComplete="current-password" error={form.fieldErrors.password} errorMessageId={errorMessageId} disabled={disabled} />
                 </div>
                 <p id={errorMessageId} ref={errorRef} className={`${styles.registrationMessage} ${!error && auth.notice && !auth.notice.includes('expired') ? styles.successMessage : ''}`} aria-live="polite" aria-atomic="true" tabIndex={-1} hidden={!message}>{message}</p>
                 <div className={styles.options}>
-                    <label className={styles.checkboxLabel}><input type="checkbox" name="rememberMe" />Remember me</label>
+                    <label className={styles.checkboxLabel}><input type="checkbox" name="rememberMe" disabled={disabled} />Remember me</label>
                     <Link className={styles.textButton} href="/forgot-password">Forgot password?</Link>
                 </div>
-                <button className={styles.primary} type="submit" disabled={form.isSubmitting}>
+                <button className={styles.primary} type="submit" disabled={disabled}>
                     <span aria-live="polite">{form.isSubmitting ? "Signing in…" : "Sign In"}</span><ArrowIcon />
                 </button>
             </form>
-            <AuthAlternatives mode="login" disabled={form.isSubmitting} onError={form.reportError} getRemember={() => elementRef.current?.elements.rememberMe.checked || false} />
+            <AuthAlternatives mode="login" returnTo={returnTo} disabled={disabled} onError={form.reportError}
+                getRemember={() => elementRef.current?.elements.rememberMe.checked || false} />
         </div>
     );
 }

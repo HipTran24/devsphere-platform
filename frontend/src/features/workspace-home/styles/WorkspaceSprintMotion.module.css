@@ -14,28 +14,28 @@
     radial-gradient(
       ellipse 36% 38% at 50% 60%,
       rgba(52, 158, 96, 0.115) 0%,
-      rgba(28, 86, 54, 0.068) 42%,
-      rgba(12, 34, 22, 0.028) 72%,
+      light-dark(rgb(226 246 235 / 0.068), rgba(28, 86, 54, 0.068)) 42%,
+      light-dark(rgb(245 248 247 / 0.028), rgba(12, 34, 22, 0.028)) 72%,
       rgba(0, 0, 0, 0) 100%
     ),
     /* 2. Mid-lower widening cone (gradually descending from center) */
     radial-gradient(
       ellipse 72% 48% at 50% 82%,
       rgba(38, 114, 68, 0.125) 0%,
-      rgba(22, 64, 40, 0.078) 45%,
-      rgba(11, 28, 19, 0.038) 75%,
+      light-dark(rgb(227 245 235 / 0.078), rgba(22, 64, 40, 0.078)) 45%,
+      light-dark(rgb(246 249 248 / 0.038), rgba(11, 28, 19, 0.038)) 75%,
       rgba(0, 0, 0, 0) 100%
     ),
     /* 3. Wide base fanning out to both bottom sides into soft charcoal-black */
     radial-gradient(
       ellipse 124% 56% at 50% 100%,
-      rgba(28, 78, 48, 0.13) 0%,
-      rgba(18, 48, 31, 0.088) 38%,
-      rgba(11, 24, 17, 0.055) 68%,
-      rgba(7, 12, 9, 0.028) 86%,
+      light-dark(rgb(227 245 234 / 0.13), rgba(28, 78, 48, 0.13)) 0%,
+      light-dark(rgb(227 245 235 / 0.088), rgba(18, 48, 31, 0.088)) 38%,
+      light-dark(rgb(247 250 249 / 0.055), rgba(11, 24, 17, 0.055)) 68%,
+      light-dark(rgb(249 252 251 / 0.028), rgba(7, 12, 9, 0.028)) 86%,
       rgba(0, 0, 0, 0) 100%
     ),
-    radial-gradient(rgba(227, 229, 225, 0.09) 1px, transparent 1px);
+    radial-gradient(light-dark(rgb(28 56 52 / 0.09), rgba(227, 229, 225, 0.09)) 1px, transparent 1px);
   background-size: 100% 100%, 100% 100%, 100% 100%, 22px 22px;
   background-position: center center;
   color: var(--color-text);
@@ -55,9 +55,9 @@
   background:
     linear-gradient(
       180deg,
-      #000000 0%,
-      rgba(0, 0, 0, 0.82) 9%,
-      rgba(0, 0, 0, 0.28) 24%,
+      light-dark(#fcfffe, #000000) 0%,
+      light-dark(rgb(252 255 254 / 0.82), rgba(0, 0, 0, 0.82)) 9%,
+      light-dark(rgb(252 255 254 / 0.28), rgba(0, 0, 0, 0.28)) 24%,
       transparent 42%
     );
   z-index: 1;
@@ -72,25 +72,25 @@
   background:
     radial-gradient(
       ellipse 56% 50% at 24% 88%,
-      rgba(34, 92, 58, 0.078) 0%,
-      rgba(16, 38, 25, 0.045) 52%,
-      rgba(8, 15, 11, 0.022) 78%,
+      light-dark(rgb(227 245 234 / 0.078), rgba(34, 92, 58, 0.078)) 0%,
+      light-dark(rgb(244 247 246 / 0.045), rgba(16, 38, 25, 0.045)) 52%,
+      light-dark(rgb(249 252 251 / 0.022), rgba(8, 15, 11, 0.022)) 78%,
       rgba(0, 0, 0, 0) 100%
     ),
     radial-gradient(
       ellipse 56% 50% at 76% 88%,
-      rgba(34, 92, 58, 0.078) 0%,
-      rgba(16, 38, 25, 0.045) 52%,
-      rgba(8, 15, 11, 0.022) 78%,
+      light-dark(rgb(227 245 234 / 0.078), rgba(34, 92, 58, 0.078)) 0%,
+      light-dark(rgb(244 247 246 / 0.045), rgba(16, 38, 25, 0.045)) 52%,
+      light-dark(rgb(249 252 251 / 0.022), rgba(8, 15, 11, 0.022)) 78%,
       rgba(0, 0, 0, 0) 100%
     ),
     linear-gradient(
       180deg,
       rgba(0, 0, 0, 0) 0%,
       rgba(0, 0, 0, 0) 40%,
-      rgba(14, 36, 24, 0.14) 68%,
-      rgba(11, 24, 17, 0.18) 84%,
-      rgba(7, 12, 9, 0.22) 94%,
+      light-dark(rgb(244 247 246 / 0.14), rgba(14, 36, 24, 0.14)) 68%,
+      light-dark(rgb(247 250 249 / 0.18), rgba(11, 24, 17, 0.18)) 84%,
+      light-dark(rgb(249 252 251 / 0.22), rgba(7, 12, 9, 0.22)) 94%,
       rgba(0, 0, 0, 0) 100%
     );
   z-index: 1;
@@ -135,7 +135,7 @@
 }
 
 .twinkleStarWhite {
-  background-color: #FFFFFF;
+  background-color: light-dark(#22302d, #FFFFFF);
   box-shadow: 0 0 5px rgba(255, 255, 255, 0.85);
 }
 
@@ -156,7 +156,7 @@
   left: 50%;
   top: 50%;
   transform: translate(-50%, -50%);
-  background: rgba(255, 255, 255, 0.75);
+  background: light-dark(rgb(28 56 52 / 0.75), rgba(255, 255, 255, 0.75));
   border-radius: 999px;
 }
 
@@ -177,7 +177,7 @@
   border-radius: 999px;
   background: linear-gradient(
     90deg,
-    rgba(255, 255, 255, 0.98) 0%,
+    light-dark(rgb(28 56 52 / 0.98), rgba(255, 255, 255, 0.98)) 0%,
     rgba(153, 246, 228, 0.78) 24%,
     rgba(45, 212, 191, 0.3) 62%,
     rgba(45, 212, 191, 0) 100%
@@ -200,7 +200,7 @@
   height: 2.6px;
   border-radius: 999px;
   transform: translateY(-50%);
-  background: #FFFFFF;
+  background: light-dark(#22302d, #FFFFFF);
   box-shadow: 0 0 7px 1px rgba(153, 246, 228, 0.95);
 }
 
@@ -277,7 +277,7 @@
 .phaseBadgeActive {
   opacity: 1;
   color: var(--color-text);
-  background-color: rgba(30, 32, 31, 0.95);
+  background-color: light-dark(rgb(245 248 247 / 0.95), rgba(30, 32, 31, 0.95));
   border-color: color-mix(in srgb, var(--color-text) 16%, transparent);
 }
 
@@ -331,7 +331,7 @@
 }
 
 .controlBtn:hover {
-  background-color: #222322;
+  background-color: light-dark(#f5f8f7, #222322);
   border-color: color-mix(in srgb, var(--color-primary) 45%, transparent);
   color: var(--color-primary);
 }
@@ -461,7 +461,7 @@
 }
 
 .pulseRed {
-  fill: #FFD1D4;
+  fill: light-dark(#990a13, #FFD1D4);
   stroke: var(--color-error);
   stroke-width: 1.2;
   filter: drop-shadow(0 0 7px color-mix(in srgb, var(--color-error) 95%, transparent));
@@ -568,7 +568,7 @@
  */
 .card {
   width: 100%;
-  background: linear-gradient(165deg, rgba(26, 27, 29, 0.96) 0%, rgba(15, 16, 17, 0.98) 100%);
+  background: linear-gradient(165deg, light-dark(rgb(246 249 248 / 0.96), rgba(26, 27, 29, 0.96)) 0%, light-dark(rgb(248 251 250 / 0.98), rgba(15, 16, 17, 0.98)) 100%);
   border: 1px solid color-mix(in srgb, var(--color-text) 9%, transparent);
   border-radius: 11px;
   padding: 8px 10px;
@@ -634,7 +634,7 @@
   border-radius: 4.5px;
   background-color: color-mix(in srgb, var(--color-text) 5%, transparent);
   border: 1px solid color-mix(in srgb, var(--color-text) 12%, transparent);
-  color: #94A3B8;
+  color: light-dark(#414f62, #94A3B8);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -645,19 +645,19 @@
 .iconBoxIndigo {
   background-color: rgba(129, 140, 248, 0.14);
   border-color: rgba(129, 140, 248, 0.36);
-  color: #A5B4FC;
+  color: light-dark(#0a2399, #A5B4FC);
 }
 
 .iconBoxBlue {
   background-color: rgba(56, 189, 248, 0.13);
   border-color: rgba(56, 189, 248, 0.34);
-  color: #38BDF8;
+  color: light-dark(#0a6d99, #38BDF8);
 }
 
 .iconBoxAmber {
   background-color: rgba(251, 191, 36, 0.14);
   border-color: rgba(251, 191, 36, 0.36);
-  color: #FBBF24;
+  color: light-dark(#99710a, #FBBF24);
 }
 
 .iconBoxTeal {
@@ -719,25 +719,25 @@
 }
 
 .badgeNeutral {
-  color: #94A3B8;
+  color: light-dark(#414f62, #94A3B8);
   background-color: rgba(148, 163, 184, 0.09);
   border: 1px solid rgba(148, 163, 184, 0.2);
 }
 
 .badgeIndigo {
-  color: #A5B4FC;
+  color: light-dark(#0a2399, #A5B4FC);
   background-color: rgba(129, 140, 248, 0.13);
   border: 1px solid rgba(129, 140, 248, 0.32);
 }
 
 .badgeBlue {
-  color: #38BDF8;
+  color: light-dark(#0a6d99, #38BDF8);
   background-color: rgba(56, 189, 248, 0.12);
   border: 1px solid rgba(56, 189, 248, 0.3);
 }
 
 .badgeReview {
-  color: #FBBF24;
+  color: light-dark(#99710a, #FBBF24);
   background-color: rgba(251, 191, 36, 0.13);
   border: 1px solid rgba(251, 191, 36, 0.34);
 }
@@ -835,7 +835,7 @@
 
 .ringFill {
   fill: none;
-  stroke: #38BDF8;
+  stroke: light-dark(#0a6d99, #38BDF8);
   stroke-width: 3.8;
   stroke-linecap: round;
   transition: stroke-dashoffset 360ms ease;
@@ -974,7 +974,7 @@
 /* Compact Single-Row / Dual-Row Reassign Badge */
 .suggestionPopover {
   width: 100%;
-  background: linear-gradient(165deg, rgba(26, 27, 29, 0.96) 0%, rgba(15, 16, 17, 0.98) 100%);
+  background: linear-gradient(165deg, light-dark(rgb(246 249 248 / 0.96), rgba(26, 27, 29, 0.96)) 0%, light-dark(rgb(248 251 250 / 0.98), rgba(15, 16, 17, 0.98)) 100%);
   border: 1px solid color-mix(in srgb, var(--color-primary) 78%, transparent);
   border-radius: 9px;
   padding: 5px 8px;
@@ -1001,7 +1001,7 @@
   gap: 3.5px;
   font-size: 8.5px;
   font-weight: 700;
-  color: #99F6E4;
+  color: light-dark(#0d967c, #99F6E4);
   letter-spacing: 0.02em;
 }
 
@@ -1012,7 +1012,7 @@
   font-size: 7px;
   font-weight: 700;
   line-height: 1;
-  color: #99F6E4;
+  color: light-dark(#0d967c, #99F6E4);
   background-color: rgba(153, 246, 228, 0.12);
   border: 1px solid rgba(153, 246, 228, 0.3);
   padding: 1.5px 4px;
@@ -1087,7 +1087,7 @@
 }
 
 .wireLabelAmber {
-  fill: #FBBF24;
+  fill: light-dark(#99710a, #FBBF24);
 }
 
 .wireLabelRed {

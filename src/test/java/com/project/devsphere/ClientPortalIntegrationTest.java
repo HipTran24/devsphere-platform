@@ -1,7 +1,9 @@
 package com.project.devsphere;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.project.devsphere.clientportal.api.dto.CreateProjectMilestoneRequest;
 import com.project.devsphere.clientportal.api.dto.PublishMilestoneRequest;
+import com.project.devsphere.clientportal.api.dto.UpdateProjectMilestoneRequest;
 import com.project.devsphere.clientportal.api.dto.ReviewMilestoneRequest;
 import com.project.devsphere.identity.domain.SessionTokens;
 import org.junit.jupiter.api.BeforeEach;
@@ -534,18 +536,107 @@ public class ClientPortalIntegrationTest {
                             .content(json.writeValueAsString(new PublishMilestoneRequest(true))))
                     .andExpect(status().isForbidden());
 
-            // 2. PM can publish -> 200 OK
+            // An older PM client can omit expectedVersion.
             String pmToken = issueAccessToken(pm);
             mvc.perform(patch("/api/v1/workspaces/{w}/projects/{p}/milestones/{m}/publish", workspaceId, projectId, milestoneId)
                             .header(HttpHeaders.AUTHORIZATION, "Bearer " + pmToken)
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content(json.writeValueAsString(new PublishMilestoneRequest(true))))
+                            .content("""
+                                     {"publishedToClient":true}
+                                     """))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.publishedToClient").value(true));
 
             Boolean published = jdbc.queryForObject("SELECT published_to_client FROM milestones WHERE id = ?", Boolean.class, milestoneId);
             assertThat(published).isTrue();
         }
+    }
+
+    @Test
+    void pmPreparesPrivateMilestoneBeforePublishing() throws Exception {
+        UUID pm = createUser("pm-prepare@example.test", "PM", "ACTIVE", "USER");
+        UUID client = createUser("client-prepare@example.test", "Client", "ACTIVE", "USER");
+        UUID workspaceId = createWorkspace(pm, "milestone-prep", "Milestone Prep");
+        UUID otherWorkspaceId = createWorkspace(client, "milestone-other", "Other Workspace");
+        addWorkspaceMember(workspaceId, client, "MEMBER");
+        UUID projectId = createProject(workspaceId, "PREP", "Preparation", pm);
+        addProjectMemberWithRole(projectId, workspaceId, client, "CLIENT", pm);
+
+        String pmAuth = "Bearer " + issueAccessToken(pm);
+        String clientAuth = "Bearer " + issueAccessToken(client);
+        String path = "/api/v1/workspaces/{w}/projects/{p}/milestones";
+        String portalPath = "/api/v1/client-portal/workspaces/{w}/projects/{p}/milestones";
+        LocalDate dueDate = LocalDate.of(2027, 1, 15);
+        var request = new CreateProjectMilestoneRequest("M-RELEASE", "Release plan", "Client-facing milestone", dueDate);
+
+        mvc.perform(get(path, workspaceId, projectId).header(HttpHeaders.AUTHORIZATION, clientAuth))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+        mvc.perform(post(path, workspaceId, projectId).header(HttpHeaders.AUTHORIZATION, clientAuth)
+                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(request)))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+        mvc.perform(get(path, otherWorkspaceId, projectId).header(HttpHeaders.AUTHORIZATION, pmAuth))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+
+        MvcResult created = mvc.perform(post(path, workspaceId, projectId).header(HttpHeaders.AUTHORIZATION, pmAuth)
+                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(request)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.projectId").value(projectId.toString()))
+                .andExpect(jsonPath("$.status").value("PLANNED"))
+                .andExpect(jsonPath("$.acceptanceStatus").value("NOT_SUBMITTED"))
+                .andExpect(jsonPath("$.publishedToClient").value(false))
+                .andExpect(jsonPath("$.version").value(0))
+                .andReturn();
+        UUID milestoneId = UUID.fromString(json.readTree(created.getResponse().getContentAsString()).path("id").asText());
+
+        mvc.perform(get(path, workspaceId, projectId).header(HttpHeaders.AUTHORIZATION, pmAuth))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].id").value(milestoneId.toString()));
+        mvc.perform(get(portalPath, workspaceId, projectId).header(HttpHeaders.AUTHORIZATION, clientAuth))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(post(path, workspaceId, projectId).header(HttpHeaders.AUTHORIZATION, pmAuth)
+                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(request)))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("DATA_INTEGRITY_VIOLATION"));
+
+        String updatePath = path + "/{m}";
+        String update = json.writeValueAsString(new UpdateProjectMilestoneRequest("Release delivery", "Updated date", dueDate.plusDays(1), 0L));
+        mvc.perform(patch(updatePath, workspaceId, projectId, milestoneId).header(HttpHeaders.AUTHORIZATION, clientAuth)
+                        .contentType(MediaType.APPLICATION_JSON).content(update))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+        mvc.perform(patch(updatePath, otherWorkspaceId, projectId, milestoneId).header(HttpHeaders.AUTHORIZATION, pmAuth)
+                        .contentType(MediaType.APPLICATION_JSON).content(update))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+        mvc.perform(patch(updatePath, workspaceId, projectId, milestoneId).header(HttpHeaders.AUTHORIZATION, pmAuth)
+                        .contentType(MediaType.APPLICATION_JSON).content(update))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.name").value("Release delivery"))
+                .andExpect(jsonPath("$.version").value(1));
+        mvc.perform(patch(updatePath, workspaceId, projectId, milestoneId).header(HttpHeaders.AUTHORIZATION, pmAuth)
+                        .contentType(MediaType.APPLICATION_JSON).content(update))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("MILESTONE_VERSION_CONFLICT"));
+
+        String publishPath = updatePath + "/publish";
+        mvc.perform(patch(publishPath, workspaceId, projectId, milestoneId).header(HttpHeaders.AUTHORIZATION, pmAuth)
+                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(new PublishMilestoneRequest(true, -1L))))
+                .andExpect(status().isBadRequest());
+        mvc.perform(patch(publishPath, workspaceId, projectId, milestoneId).header(HttpHeaders.AUTHORIZATION, pmAuth)
+                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(new PublishMilestoneRequest(true, 0L))))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("MILESTONE_VERSION_CONFLICT"));
+        mvc.perform(get(portalPath, workspaceId, projectId).header(HttpHeaders.AUTHORIZATION, clientAuth))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(get(path, workspaceId, projectId).header(HttpHeaders.AUTHORIZATION, pmAuth))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].publishedToClient").value(false))
+                .andExpect(jsonPath("$[0].version").value(1));
+
+        mvc.perform(patch(publishPath, workspaceId, projectId, milestoneId).header(HttpHeaders.AUTHORIZATION, pmAuth)
+                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(new PublishMilestoneRequest(true, 1L))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.publishedToClient").value(true))
+                .andExpect(jsonPath("$.version").value(2));
+        long publishedVersion = jdbc.queryForObject("SELECT version FROM milestones WHERE id = ?", Long.class, milestoneId);
+        String publishedUpdate = json.writeValueAsString(new UpdateProjectMilestoneRequest("Changed after publication", null, dueDate, publishedVersion));
+        mvc.perform(patch(updatePath, workspaceId, projectId, milestoneId).header(HttpHeaders.AUTHORIZATION, pmAuth)
+                        .contentType(MediaType.APPLICATION_JSON).content(publishedUpdate))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("MILESTONE_NOT_EDITABLE"));
+        mvc.perform(get(portalPath, workspaceId, projectId).header(HttpHeaders.AUTHORIZATION, clientAuth))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].name").value("Release delivery"))
+                .andExpect(jsonPath("$[0].publishedToClient").value(true));
     }
 
     // =========================================================================

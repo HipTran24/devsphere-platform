@@ -112,7 +112,7 @@
 }
 
 .step a:hover {
-    background: #363637;
+    background: light-dark(#f0f3f2, #363637);
     color: var(--color-white);
 }
 

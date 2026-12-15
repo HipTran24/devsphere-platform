@@ -1,6 +1,6 @@
 .page,
 .embeddedDrawer {
-    --requirement-border: #30302e;
+    --requirement-border: light-dark(#c4d3cf, #30302e);
 }
 
 .page {
@@ -13,12 +13,12 @@ html:has(.workDetailDrawer:modal) {
 }
 
 dialog.workDetailDrawer {
-    --work-detail-surface: #18181b;
-    --work-detail-border: #27272a;
+    --work-detail-surface: light-dark(#f6f9f8, #18181b);
+    --work-detail-border: light-dark(#c4d3cf, #27272a);
     --work-detail-inset: clamp(16px, 5vw, 24px);
     width: min(100%, 512px);
     border-color: var(--work-detail-border);
-    background: #111113;
+    background: light-dark(#f8fbfa, #111113);
     color: var(--color-text);
     overflow: clip;
 }
@@ -121,7 +121,7 @@ dialog.workDetailDrawer {
 }
 
 :is(button.workDetailStatus, button.workDetailPriority):is(:hover, :focus, :has(+ :popover-open)) {
-    background: #242428;
+    background: light-dark(#f4f7f6, #242428);
     outline: none;
 }
 
@@ -160,7 +160,7 @@ dialog.workDetailDrawer {
 }
 
 .workDetailPriority > svg:first-child {
-    color: #f3bf8a;
+    color: light-dark(#94520f, #f3bf8a);
 }
 
 .workDetailPriority > span:not(.workDetailFieldLabel) {
@@ -443,7 +443,7 @@ button.workDetailPickerTrigger:is(:hover, :focus, :has(+ :popover-open))::before
     z-index: -1;
     inset: 0 -4px;
     border-radius: inherit;
-    background: #242428;
+    background: light-dark(#f4f7f6, #242428);
     pointer-events: none;
     content: "";
 }
@@ -460,7 +460,7 @@ button.workDetailPickerTrigger:is(:hover, :focus, :has(+ :popover-open))::before
     height: 22px;
     place-items: center;
     border-radius: 50%;
-    background: var(--avatar-background, #27272a);
+    background: var(--avatar-background, light-dark(#f3f6f5, #27272a));
     color: var(--avatar-text, var(--color-text-secondary));
     font-size: 10px;
     font-weight: 600;
@@ -493,7 +493,7 @@ button.workDetailPickerTrigger:is(:hover, :focus, :has(+ :popover-open))::before
     padding: 12px;
     border: 1px solid var(--work-detail-border);
     border-radius: 8px;
-    background: #141417;
+    background: light-dark(#f7faf9, #141417);
 }
 
 .progressValues {
@@ -591,7 +591,7 @@ dl.progressValues {
 
 .workDetailFields input:focus {
     border-color: transparent;
-    background: #242428;
+    background: light-dark(#f4f7f6, #242428);
 }
 
 .workDetailFields .workDetailDate:has(> .sprintWarning) {
@@ -667,7 +667,7 @@ dl.progressValues {
 }
 
 .workDetailPanel :where(input, textarea, .workDetailParent > button:not(.workDetailPickerTrigger)):hover {
-    background: #1f1f23;
+    background: light-dark(#f5f8f7, #1f1f23);
 }
 
 .workDetailPanel :where(input, textarea):focus {
@@ -691,7 +691,7 @@ dl.progressValues {
 
 .workDetailText textarea:focus {
     border-color: var(--work-detail-border);
-    background: #242428;
+    background: light-dark(#f4f7f6, #242428);
 }
 
 .workDetailTitle input {
@@ -700,7 +700,7 @@ dl.progressValues {
 
 .workDetailTitle input:focus {
     border-color: transparent;
-    background: #242428;
+    background: light-dark(#f4f7f6, #242428);
 }
 
 .workDetailPanel :is(input[type="number"], input[type="date"]) {
@@ -758,7 +758,7 @@ dl.progressValues {
 .filterTrigger:hover,
 .branchToggle:hover,
 .sprintActions > .sprintAction:hover {
-    background: #363637;
+    background: light-dark(#f0f3f2, #363637);
     color: var(--color-white);
 }
 
@@ -822,7 +822,7 @@ dl.progressValues {
 .filterOption:hover,
 .clearField:hover:enabled,
 .filterFooter button:hover:enabled {
-    background: #242526;
+    background: light-dark(#f4f7f6, #242526);
 }
 
 .filterGroups button[aria-pressed="true"] {
@@ -1106,7 +1106,7 @@ dl.progressValues {
 }
 
 .sprintAction:enabled:is(:hover, :has(+ :popover-open)) {
-    background: #363637;
+    background: light-dark(#f0f3f2, #363637);
     color: var(--color-white);
 }
 
@@ -1165,7 +1165,7 @@ dl.progressValues {
 }
 
 .sprintActions > .sprintAction:hover {
-    border-color: #363637;
+    border-color: light-dark(#c4d3cf, #363637);
 }
 
 @media (min-width: 1024px) {
@@ -1193,7 +1193,7 @@ dl.progressValues {
 }
 
 .deleteSprint {
-    color: #ff8c91;
+    color: light-dark(#990a10, #ff8c91);
 }
 
 .addToSprint {
@@ -1214,8 +1214,8 @@ dl.progressValues {
 }
 
 .addToSprint:hover {
-    border-color: #747975;
-    background: #242526;
+    border-color: light-dark(#68827c, #747975);
+    background: light-dark(#f4f7f6, #242526);
     color: var(--color-white);
 }
 
@@ -1229,7 +1229,7 @@ dl.progressValues {
     min-height: 42px;
     border: 1px solid var(--requirement-border);
     border-radius: 8px;
-    background: #202021;
+    background: light-dark(#f5f8f7, #202021);
 }
 
 .quickCreate:focus-within {
@@ -1246,7 +1246,7 @@ dl.progressValues {
 
 .workDetailPanel .quickCreate:focus-within {
     border-color: var(--work-detail-border);
-    background: #242428;
+    background: light-dark(#f4f7f6, #242428);
     box-shadow: none;
 }
 
@@ -1262,7 +1262,7 @@ dl.progressValues {
 }
 
 .quickCreate > input::placeholder {
-    color: #b4b7b4;
+    color: light-dark(#424745, #b4b7b4);
     opacity: 1;
 }
 
@@ -1291,19 +1291,19 @@ dl.progressValues {
 }
 
 .quickCreateType:is(:hover, :focus-visible, [aria-expanded="true"]) {
-    background: linear-gradient(#303032, #303032) center / 100% 24px no-repeat;
+    background: linear-gradient(light-dark(#f1f4f3, #303032), light-dark(#f1f4f3, #303032)) center / 100% 24px no-repeat;
 }
 
 .quickCreateType:focus-visible {
     outline: none;
-    background: #3a3a3c;
+    background: light-dark(#eff2f1, #3a3a3c);
 }
 
-.workTypeIcon[data-type="Epic"] { color: #f27f99; }
-.workTypeIcon[data-type="Story"] { color: #9bd453; }
+.workTypeIcon[data-type="Epic"] { color: light-dark(#940f2d, #f27f99); }
+.workTypeIcon[data-type="Story"] { color: light-dark(#578321, #9bd453); }
 .workTypeIcon[data-type="Task"] { color: var(--color-primary); }
-.workTypeIcon[data-type="Bug"] { color: #ff936e; }
-.workTypeIcon[data-type="Subtask"] { color: #c6a7f8; }
+.workTypeIcon[data-type="Bug"] { color: light-dark(#992e0a, #ff936e); }
+.workTypeIcon[data-type="Subtask"] { color: light-dark(#410c97, #c6a7f8); }
 
 .bugBadge {
     --bug-color: #ffb071;
@@ -1364,8 +1364,8 @@ dl.progressValues {
 }
 
 .quickCreate > .quickCreateSubmit:enabled {
-    border-color: #fff;
-    background: #fff;
+    border-color: light-dark(#68827c, #fff);
+    background: light-dark(#22302d, #fff);
     box-shadow: none;
 }
 
@@ -1375,9 +1375,9 @@ dl.progressValues {
 }
 
 .quickCreate .quickCreateSubmit:disabled {
-    background: #353537;
+    background: light-dark(#f0f3f2, #353537);
     border-color: transparent;
-    color: #b4b7b4;
+    color: light-dark(#424745, #b4b7b4);
     box-shadow: none;
     cursor: default;
 }
@@ -1609,7 +1609,7 @@ dl.progressValues {
     font-size: 12px;
 }
 
-.assigneeIdentity .assigneeCapacity[data-warning="true"] { color: #ffb071; }
+.assigneeIdentity .assigneeCapacity[data-warning="true"] { color: light-dark(#994a0a, #ffb071); }
 .assigneeCapacityHint { margin: 2px 4px 4px; }
 
 .assigneeLoadRow {
@@ -1634,7 +1634,7 @@ dl.progressValues {
     overflow-wrap: anywhere;
 }
 
-.assigneeCurrentCapacity[data-warning="true"] { color: #ffb071; }
+.assigneeCurrentCapacity[data-warning="true"] { color: light-dark(#994a0a, #ffb071); }
 
 .table td:last-child .branchToggle {
     width: 28px;
@@ -1822,7 +1822,7 @@ dl.progressValues {
 }
 
 .workDetailPanel .subtaskCard:hover {
-    background: #242428;
+    background: light-dark(#f4f7f6, #242428);
 }
 
 .subtaskCardText {
@@ -2202,7 +2202,7 @@ button.branchToggle,
 }
 
 .workItemActionMenu > button.deleteSprint {
-    color: #ff8c91;
+    color: light-dark(#990a10, #ff8c91);
 }
 
 .priorityOption {
@@ -2262,8 +2262,8 @@ dialog.backlogModal[open] {
 
 .backlogModal.deleteDialog {
     width: min(calc(100% - 32px), 400px);
-    border-color: #242526;
-    background: #2b2c2f;
+    border-color: light-dark(#c4d3cf, #242526);
+    background: light-dark(#f2f5f4, #2b2c2f);
 }
 
 .deleteDialog > header {
@@ -2301,7 +2301,7 @@ dialog.backlogModal[open] {
 }
 
 .deletedWorkItem > button:enabled:is(:hover, :focus-visible) {
-    background: #363637;
+    background: light-dark(#f0f3f2, #363637);
     color: var(--color-white);
 }
 
@@ -2329,7 +2329,7 @@ dialog.backlogModal[open] {
 
 .restoreError {
     margin: 4px 0 0;
-    color: #ff8c91;
+    color: light-dark(#990a10, #ff8c91);
     font-size: 12px;
 }
 
@@ -2368,12 +2368,12 @@ dialog.backlogModal[open] {
 }
 
 :is(.deleteConfirmationForm, .availableHoursModal) .backlogModalButtons > button[type="button"] {
-    border-color: #37383b;
-    background: #37383b;
+    border-color: light-dark(#c4d3cf, #37383b);
+    background: light-dark(#f0f3f2, #37383b);
 }
 
 :is(.deleteConfirmationForm, .availableHoursModal) .backlogModalButtons > button[type="button"]:hover {
-    background: #414246;
+    background: light-dark(#edf0ef, #414246);
 }
 
 .deleteConfirmationForm .deleteAction {
@@ -2437,7 +2437,7 @@ dialog.backlogModal[open] {
     padding: 10px 12px;
     border: 1px solid color-mix(in srgb, #ffb071 35%, var(--requirement-border));
     border-radius: 8px;
-    color: #ffb071;
+    color: light-dark(#994a0a, #ffb071);
 }
 
 .sprintCapacityWarnings ul {
@@ -2617,7 +2617,7 @@ dialog.availableHoursModal { width: min(calc(100% - 24px), 400px); }
 }
 
 .sprintCarryover {
-    --sprint-carryover-border: #30302e;
+    --sprint-carryover-border: light-dark(#c4d3cf, #30302e);
     min-width: 0;
     overflow: hidden;
     border: 1px solid var(--sprint-carryover-border);
@@ -2631,7 +2631,7 @@ dialog.availableHoursModal { width: min(calc(100% - 24px), 400px); }
     gap: 8px;
     min-height: 36px;
     padding: 6px 10px;
-    background-color: #242526;
+    background-color: light-dark(#f4f7f6, #242526);
     color: color-mix(in srgb, var(--color-text-secondary) 80%, var(--color-white));
     font-size: 13px;
     font-weight: 600;
@@ -2651,7 +2651,7 @@ dialog.availableHoursModal { width: min(calc(100% - 24px), 400px); }
 .sprintCarryover[open] > summary svg { transform: rotate(90deg); }
 .sprintCarryover[open] > summary { box-shadow: inset 0 -1px var(--sprint-carryover-border); }
 .sprintCarryover > summary:hover {
-    background-color: color-mix(in srgb, var(--color-white) 5%, #242526);
+    background-color: color-mix(in srgb, var(--color-white) 5%, light-dark(#f4f7f6, #242526));
     color: var(--color-text);
 }
 
@@ -2704,8 +2704,8 @@ dialog.availableHoursModal { width: min(calc(100% - 24px), 400px); }
 }
 
 .backlogModal .sprintNoteEditor textarea:focus {
-    border-color: #30302e;
-    background: color-mix(in srgb, #1e1e1f 91%, var(--color-white));
+    border-color: light-dark(#c4d3cf, #30302e);
+    background: color-mix(in srgb, light-dark(#f5f8f7, #1e1e1f) 91%, var(--color-white));
     box-shadow: none;
 }
 
@@ -2738,7 +2738,7 @@ dialog.availableHoursModal { width: min(calc(100% - 24px), 400px); }
 .priority[data-priority="High"],
 .priorityIcon svg,
 .priorityOption svg {
-    color: #f3bf8a;
+    color: light-dark(#94520f, #f3bf8a);
 }
 
 .assignee {
@@ -2772,8 +2772,8 @@ dialog.availableHoursModal { width: min(calc(100% - 24px), 400px); }
     }
 }
 .sprintFields {
-    --sprint-input-border: #30302e;
-    --sprint-input-background: #1e1e1f;
+    --sprint-input-border: light-dark(#c4d3cf, #30302e);
+    --sprint-input-background: light-dark(#f5f8f7, #1e1e1f);
     --sprint-input-radius: 8px;
     --sprint-input-inset: 10px;
 
@@ -3083,7 +3083,7 @@ dialog.sprintCreateDrawer {
 .sprintCreateForm .sprintFields > label > :is(input, textarea):focus,
 .sprintCreateForm .dateTimeFields:not([data-calculated="true"]):focus-within {
     border-color: var(--work-detail-border);
-    background: #242428;
+    background: light-dark(#f4f7f6, #242428);
     box-shadow: none;
 }
 
@@ -3117,7 +3117,7 @@ dialog.sprintCreateDrawer {
 }
 
 .sprintCreateForm .sprintFields > label > textarea:focus {
-    background: #242428;
+    background: light-dark(#f4f7f6, #242428);
 }
 
 .sprintCreateForm .dateTimeFields input {

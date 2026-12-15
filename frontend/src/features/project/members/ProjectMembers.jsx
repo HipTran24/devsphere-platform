@@ -117,6 +117,7 @@ export default function ProjectMembers({ workspace, project, currentUser, canMan
     const pendingCount = invitations.filter((invite) => invite.status === "PENDING").length;
 
     const dialogRef = useRef(null);
+    const mounted = useRef(false);
     const roleFilterId = useId();
     const roleFieldId = useId();
     const roleFieldRef = useRef(null);
@@ -136,6 +137,11 @@ export default function ProjectMembers({ workspace, project, currentUser, canMan
     const [error, setError] = useState("");
     const [saving, setSaving] = useState(false);
     const [loadingSamples, setLoadingSamples] = useState(false);
+
+    useEffect(() => {
+        mounted.current = true;
+        return () => { mounted.current = false; };
+    }, []);
 
     useEffect(() => {
         if (!activeConnection || !canManage || tab !== "invitations") return;
@@ -215,7 +221,11 @@ export default function ProjectMembers({ workspace, project, currentUser, canMan
                 const recipient = fields.get("email").trim();
                 if (isAuthMock) await inviteProjectMember(currentUser, slug, recipient, selectedRole);
                 else {
-                    const destination = activeConnection || await connect();
+                    const isCurrent = () => mounted.current;
+                    const destination = dialog.invite?.previewOnly || !activeConnection
+                        ? await connect(isCurrent)
+                        : activeConnection;
+                    if (!isCurrent()) return;
                     setConnected(destination);
                     const invitation = await sendProjectInvite(destination, recipient, selectedRole);
                     setSavedInvites((previous) => ({ key: destination.project.id, rows: [

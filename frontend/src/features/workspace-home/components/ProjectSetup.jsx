@@ -8,6 +8,7 @@ import { useAuth } from "../../auth/components/AuthProvider";
 import {
     createDemoProject, pendingProjectManager, proposeProjectManager, readProject, restoreDemoPmAssignment, sampleProject, workspaceList,
 } from "../demo-workspaces";
+import RealProjectSetup from "./RealProjectSetup";
 import useWorkspaceUpdates from "../useWorkspaceUpdates";
 import styles from "../styles/ProjectSetup.module.css";
 
@@ -22,8 +23,14 @@ const requiredFields = {
 };
 
 export default function ProjectSetup({ slug }) {
-    const router = useRouter();
     const { session } = useAuth();
+    return session.isReal
+        ? <RealProjectSetup key={JSON.stringify([session.user.id, slug])} slug={slug} userId={session.user.id} />
+        : <DemoProjectSetup slug={slug} session={session} />;
+}
+
+function DemoProjectSetup({ slug, session }) {
+    const router = useRouter();
     const userEmail = session.user.email;
     useWorkspaceUpdates();
     const workspace = workspaceList(userEmail).find((item) => item.slug === slug);

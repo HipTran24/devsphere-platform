@@ -112,6 +112,7 @@ export async function fetchCsrfToken(force = false) {
  * Primary apiFetch with automatic Bearer token, CSRF, and 401 silent refresh
  */
 export async function apiFetch(path, options = {}) {
+  const { responseType, ...requestOptions } = options;
   const url = path.startsWith('http') ? path : `${getBaseUrl()}${path.startsWith('/') ? path : `/${path}`}`;
   const method = (options.method || 'GET').toUpperCase();
   const isStateChanging = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method);
@@ -147,7 +148,7 @@ export async function apiFetch(path, options = {}) {
   }
 
   const fetchOptions = {
-    ...options,
+    ...requestOptions,
     method,
     headers,
     body,
@@ -194,6 +195,10 @@ export async function apiFetch(path, options = {}) {
       errors: problem.errors,
       retryAfterSeconds: Number(res.headers.get('Retry-After')) || 0,
     });
+  }
+
+  if (responseType === 'response') {
+    return res;
   }
 
   if (res.status === 204) {

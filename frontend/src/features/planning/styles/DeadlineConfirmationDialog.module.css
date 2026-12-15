@@ -1,7 +1,7 @@
 .overlay {
   position: fixed;
   inset: 0;
-  background-color: rgba(0, 0, 0, 0.75);
+  background-color: light-dark(rgb(252 255 254 / 0.75), rgba(0, 0, 0, 0.75));
   backdrop-filter: blur(4px);
   display: flex;
   align-items: center;
@@ -21,8 +21,8 @@
 }
 
 .dialog {
-  background-color: var(--bg-surface-elevated, #181c24);
-  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.12));
+  background-color: var(--bg-surface-elevated, light-dark(#f4f7f6, #181c24));
+  border: 1px solid var(--border-subtle, light-dark(rgb(31 57 53 / 0.12), rgba(255, 255, 255, 0.12)));
   border-radius: 14px;
   width: 100%;
   max-width: 580px;
@@ -46,7 +46,7 @@
 
 .dialogHeader {
   padding: 18px 24px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  border-bottom: 1px solid light-dark(rgb(31 57 53 / 0.08), rgba(255, 255, 255, 0.08));
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -59,7 +59,7 @@
 }
 
 .titleIconWarning {
-  color: #ef4444;
+  color: light-dark(#960d0d, #ef4444);
 }
 
 .titleIconCheck {
@@ -69,14 +69,14 @@
 .dialogTitle {
   font-size: 1.125rem;
   font-weight: 700;
-  color: var(--text-primary, #f1f5f9);
+  color: var(--text-primary, light-dark(#202523, #f1f5f9));
   margin: 0;
 }
 
 .closeButton {
   background: none;
   border: none;
-  color: var(--text-secondary, #94a3b8);
+  color: var(--text-secondary, light-dark(#414f62, #94a3b8));
   cursor: pointer;
   padding: 4px;
   border-radius: 6px;
@@ -86,8 +86,8 @@
 }
 
 .closeButton:hover {
-  background-color: rgba(255, 255, 255, 0.08);
-  color: #ffffff;
+  background-color: light-dark(rgb(28 56 52 / 0.08), rgba(255, 255, 255, 0.08));
+  color: light-dark(#1c211f, #ffffff);
 }
 
 .dialogBody {
@@ -112,7 +112,7 @@
 .warningHeading {
   font-size: 0.9375rem;
   font-weight: 700;
-  color: #fca5a5;
+  color: light-dark(#990a0a, #fca5a5);
   margin: 0;
   display: flex;
   align-items: center;
@@ -121,7 +121,7 @@
 
 .warningText {
   font-size: 0.8125rem;
-  color: #fee2e2;
+  color: light-dark(#1d2220, #fee2e2);
   margin: 0;
   line-height: 1.5;
 }
@@ -139,7 +139,7 @@
 .successHeading {
   font-size: 0.9375rem;
   font-weight: 700;
-  color: #6ee7b7;
+  color: light-dark(#178c5e, #6ee7b7);
   margin: 0;
   display: flex;
   align-items: center;
@@ -148,15 +148,15 @@
 
 .successText {
   font-size: 0.8125rem;
-  color: #d1fae5;
+  color: light-dark(#109350, #d1fae5);
   margin: 0;
   line-height: 1.5;
 }
 
 /* Milestone slip list */
 .slippingList {
-  background-color: rgba(0, 0, 0, 0.25);
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  background-color: light-dark(rgb(252 255 254 / 0.25), rgba(0, 0, 0, 0.25));
+  border: 1px solid light-dark(rgb(31 57 53 / 0.06), rgba(255, 255, 255, 0.06));
   border-radius: 8px;
   padding: 12px 14px;
   display: flex;
@@ -172,13 +172,13 @@
 }
 
 .slippingName {
-  color: #f1f5f9;
+  color: light-dark(#202523, #f1f5f9);
   font-weight: 500;
 }
 
 .slippingBadge {
   background-color: rgba(239, 68, 68, 0.2);
-  color: #f87171;
+  color: light-dark(#990a0a, #f87171);
   font-weight: 700;
   font-size: 0.75rem;
   padding: 2px 8px;
@@ -187,8 +187,8 @@
 
 /* Explicit Confirmation Checkbox */
 .confirmationForm {
-  background-color: rgba(255, 255, 255, 0.03);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background-color: light-dark(rgb(28 56 52 / 0.03), rgba(255, 255, 255, 0.03));
+  border: 1px solid light-dark(rgb(31 57 53 / 0.08), rgba(255, 255, 255, 0.08));
   border-radius: 10px;
   padding: 14px 16px;
   display: flex;
@@ -201,7 +201,7 @@
   align-items: flex-start;
   gap: 10px;
   font-size: 0.8125rem;
-  color: #f1f5f9;
+  color: light-dark(#202523, #f1f5f9);
   cursor: pointer;
   user-select: none;
 }
@@ -210,15 +210,15 @@
   margin-top: 2px;
   width: 16px;
   height: 16px;
-  accent-color: #2563eb;
+  accent-color: light-dark(#0e3895, #2563eb);
   cursor: pointer;
 }
 
 .notesInput {
   width: 100%;
-  background-color: rgba(0, 0, 0, 0.3);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  color: #f1f5f9;
+  background-color: light-dark(rgb(252 255 254 / 0.3), rgba(0, 0, 0, 0.3));
+  border: 1px solid light-dark(rgb(31 57 53 / 0.12), rgba(255, 255, 255, 0.12));
+  color: light-dark(#202523, #f1f5f9);
   border-radius: 6px;
   padding: 8px 12px;
   font-size: 0.8125rem;
@@ -235,7 +235,7 @@
 /* Concurrency badge */
 .concurrencyNote {
   font-size: 0.75rem;
-  color: var(--text-muted, #64748b);
+  color: var(--text-muted, light-dark(#444f5f, #64748b));
   display: flex;
   align-items: center;
   gap: 6px;
@@ -244,7 +244,7 @@
 .errorMessage {
   background-color: rgba(239, 68, 68, 0.15);
   border: 1px solid rgba(239, 68, 68, 0.35);
-  color: #fca5a5;
+  color: light-dark(#990a0a, #fca5a5);
   font-size: 0.8125rem;
   padding: 8px 12px;
   border-radius: 6px;
@@ -253,8 +253,8 @@
 /* Footer Actions */
 .dialogFooter {
   padding: 16px 24px;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
-  background-color: rgba(0, 0, 0, 0.2);
+  border-top: 1px solid light-dark(rgb(31 57 53 / 0.08), rgba(255, 255, 255, 0.08));
+  background-color: light-dark(rgb(252 255 254 / 0.2), rgba(0, 0, 0, 0.2));
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -263,8 +263,8 @@
 
 .btnCancel {
   background: none;
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  color: var(--text-secondary, #94a3b8);
+  border: 1px solid light-dark(rgb(31 57 53 / 0.15), rgba(255, 255, 255, 0.15));
+  color: var(--text-secondary, light-dark(#414f62, #94a3b8));
   font-size: 0.875rem;
   font-weight: 500;
   padding: 8px 16px;
@@ -274,8 +274,8 @@
 }
 
 .btnCancel:hover {
-  background-color: rgba(255, 255, 255, 0.05);
-  color: #ffffff;
+  background-color: light-dark(rgb(28 56 52 / 0.05), rgba(255, 255, 255, 0.05));
+  color: light-dark(#1c211f, #ffffff);
 }
 
 .btnSubmit {
@@ -283,7 +283,7 @@
   align-items: center;
   gap: 8px;
   background-color: #2563eb;
-  color: #ffffff;
+  color: light-dark(#1c211f, #ffffff);
   border: none;
   font-size: 0.875rem;
   font-weight: 600;

@@ -7,12 +7,47 @@
   --color-text-secondary: #A8ABA6;
   --color-error: #FF5A65;
 
+  --surface-panel: #171716;
+  --surface-raised: #232625;
+  --surface-nav: #131314;
+  --text-main: #e3e5e1;
+  --text-muted: #a8aba6;
+  --line-subtle: #363936;
+  --action-fill: #2dd4bf;
+  --action-text: #000000;
+  --action-accent: #2dd4bf;
+  --status-good: #69d9a3;
+  --status-warning: #f1c46c;
+  --status-danger: #ff9b97;
+
   --color-background: var(--color-black);
   --color-text: var(--color-white);
 
   --font-family-base: var(--font-plus-jakarta-sans), Arial, sans-serif;
 
   color-scheme: dark;
+}
+
+html[data-theme="light"] {
+  --surface-panel: #ffffff;
+  --surface-raised: #eef3f2;
+  --surface-nav: #f7f9f9;
+  --text-main: #172322;
+  --text-muted: #52635f;
+  --line-subtle: #cbd7d4;
+  --action-fill: #087469;
+  --action-text: #ffffff;
+  --action-accent: #087469;
+  --status-good: #17683f;
+  --status-warning: #805000;
+  --status-danger: #a52a2a;
+  --color-black: #ffffff;
+  --color-white: #172322;
+  --color-primary: var(--action-accent);
+  --color-card: var(--surface-panel);
+  --color-text-secondary: var(--text-muted);
+  --color-error: var(--status-danger);
+  color-scheme: light;
 }
 
 /* Padding và border được tính trong kích thước của phần tử. */

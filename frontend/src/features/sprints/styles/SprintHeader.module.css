@@ -1,6 +1,6 @@
 .headerContainer {
-  background: var(--color-card, #171716);
-  border: 1px solid #27272a;
+  background: var(--color-card, light-dark(#f7faf9, #171716));
+  border: 1px solid light-dark(#c4d3cf, #27272a);
   border-radius: 12px;
   padding: 24px;
   margin-bottom: 24px;
@@ -33,9 +33,9 @@
 }
 
 .sprintSelector {
-  background: #1f1f23;
-  color: var(--color-text, #e3e5e1);
-  border: 1px solid #3f3f46;
+  background: light-dark(#f5f8f7, #1f1f23);
+  color: var(--color-text, light-dark(#2a2f2d, #e3e5e1));
+  border: 1px solid light-dark(#c4d3cf, #3f3f46);
   border-radius: 6px;
   padding: 6px 12px;
   font-size: 14px;
@@ -46,8 +46,8 @@
 }
 
 .sprintSelector:hover {
-  background: #27272a;
-  border-color: #52525b;
+  background: light-dark(#f3f6f5, #27272a);
+  border-color: light-dark(#c4d3cf, #52525b);
 }
 
 .sprintSelector:focus-visible {
@@ -70,33 +70,33 @@
 
 .statusActive {
   background: rgba(45, 212, 191, 0.15);
-  color: #2dd4bf;
+  color: light-dark(#1c877a, #2dd4bf);
   border: 1px solid rgba(45, 212, 191, 0.3);
 }
 
 .statusPlanned {
   background: rgba(168, 85, 247, 0.15);
-  color: #c084fc;
+  color: light-dark(#520a99, #c084fc);
   border: 1px solid rgba(168, 85, 247, 0.3);
 }
 
 .statusClosed {
   background: rgba(113, 113, 122, 0.2);
-  color: #a1a1aa;
-  border: 1px solid #3f3f46;
+  color: light-dark(#494e4c, #a1a1aa);
+  border: 1px solid light-dark(#c4d3cf, #3f3f46);
 }
 
 .sprintHeading {
   font-size: 22px;
   font-weight: 700;
-  color: var(--color-text, #e3e5e1);
+  color: var(--color-text, light-dark(#2a2f2d, #e3e5e1));
   margin: 0;
   line-height: 1.25;
 }
 
 .sprintGoal {
   font-size: 14px;
-  color: var(--color-text-secondary, #a8aba6);
+  color: var(--color-text-secondary, light-dark(#484d4b, #a8aba6));
   margin: 0;
   line-height: 1.5;
   max-width: 800px;
@@ -107,7 +107,7 @@
   align-items: center;
   gap: 6px;
   font-size: 13px;
-  color: #71717a;
+  color: light-dark(#626765, #71717a);
   margin-top: 4px;
 }
 
@@ -122,22 +122,22 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  background: #1b1b1e;
-  border: 1px solid #2e2e33;
+  background: light-dark(#f6f9f8, #1b1b1e);
+  border: 1px solid light-dark(#c4d3cf, #2e2e33);
   padding: 6px 12px;
   border-radius: 8px;
   font-size: 13px;
 }
 
 .roleLabel {
-  color: #a1a1aa;
+  color: light-dark(#494e4c, #a1a1aa);
   font-size: 12px;
 }
 
 .roleSelect {
-  background: #27272a;
-  color: #e3e5e1;
-  border: 1px solid #3f3f46;
+  background: light-dark(#f3f6f5, #27272a);
+  color: light-dark(#2a2f2d, #e3e5e1);
+  border: 1px solid light-dark(#c4d3cf, #3f3f46);
   border-radius: 4px;
   padding: 3px 8px;
   font-size: 12px;
@@ -149,8 +149,8 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
-  background: #141416;
-  border: 1px solid #222225;
+  background: light-dark(#f7faf9, #141416);
+  border: 1px solid light-dark(#c4d3cf, #222225);
   border-radius: 8px;
   padding: 16px 20px;
 }
@@ -179,7 +179,7 @@
 .statValue {
   font-size: 16px;
   font-weight: 700;
-  color: #f4f4f5;
+  color: light-dark(#222725, #f4f4f5);
   display: flex;
   align-items: baseline;
   gap: 4px;
@@ -187,7 +187,7 @@
 
 .statSubtext {
   font-size: 12px;
-  color: #a1a1aa;
+  color: light-dark(#494e4c, #a1a1aa);
   font-weight: 400;
 }
 
@@ -195,14 +195,14 @@
   font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  color: #71717a;
+  color: light-dark(#626765, #71717a);
   font-weight: 500;
 }
 
 .progressBarTrack {
   width: 100%;
   height: 8px;
-  background: #27272a;
+  background: light-dark(#f3f6f5, #27272a);
   border-radius: 9999px;
   overflow: hidden;
   position: relative;

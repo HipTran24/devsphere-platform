@@ -16,7 +16,7 @@
 }
 
 .panel {
-    --requirement-border: #30302e;
+    --requirement-border: light-dark(#c4d3cf, #30302e);
     --requirement-row-height: 65px;
     --requirement-header-height: 40px;
     min-height: calc(2px + var(--requirement-header-height) + var(--requirements-per-page) * var(--requirement-row-height));
@@ -181,7 +181,7 @@
 
 .table thead th {
     height: var(--requirement-header-height);
-    background-color: #242526;
+    background-color: light-dark(#f4f7f6, #242526);
     color: color-mix(in srgb, var(--color-text-secondary) 80%, var(--color-white));
 }
 
@@ -314,7 +314,7 @@
 }
 
 .drawer::backdrop {
-    background: rgb(0 0 0 / 45%);
+    background: light-dark(rgb(252 255 254 / 0.45), rgb(0 0 0 / 45%));
 }
 
 .drawer .header {
@@ -328,7 +328,7 @@
 }
 
 .drawer .header button:hover {
-    background: #363637;
+    background: light-dark(#f0f3f2, #363637);
 }
 
 .editorIcon {
@@ -417,8 +417,8 @@
 
 .form input,
 .form textarea {
-    border-color: #30302e;
-    background: #1e1e1f;
+    border-color: light-dark(#c4d3cf, #30302e);
+    background: light-dark(#f5f8f7, #1e1e1f);
 }
 
 .form label {
@@ -474,9 +474,9 @@
 .acceptance {
     margin-top: 8px;
     padding: 12px;
-    border: 1px solid #30302e;
+    border: 1px solid light-dark(#c4d3cf, #30302e);
     border-radius: 8px;
-    background: #1e1e1f;
+    background: light-dark(#f5f8f7, #1e1e1f);
 }
 
 .acceptance dt {
@@ -521,7 +521,7 @@
 }
 
 .actions button[type="button"]:hover {
-    background: #363637;
+    background: light-dark(#f0f3f2, #363637);
     color: var(--color-white);
 }
 

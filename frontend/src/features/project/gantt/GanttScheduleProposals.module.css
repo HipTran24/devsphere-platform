@@ -139,7 +139,7 @@
 }
 
 :is(.actions > .saveDraft, .confirmationActions > .confirmButton):hover:not(:disabled) {
-    background: #fff;
+    background: light-dark(#22302d, #fff);
 }
 
 .taskDates input {
