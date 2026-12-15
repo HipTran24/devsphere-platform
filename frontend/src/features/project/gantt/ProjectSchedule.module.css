@@ -89,3 +89,21 @@ tr[data-done="true"] .bar { background: var(--schedule-done); }
     clip-path: inset(50%);
     white-space: nowrap;
 }
+
+:global(html[data-theme="light"]) .schedule :is(button, input, select, a) {
+    border-color: var(--line-control);
+}
+
+:global(html[data-theme="light"]) .schedule h1 {
+    font-size: clamp(1.65rem, 3vw, 2.25rem);
+    letter-spacing: -.035em;
+}
+
+:global(html[data-theme="light"]) .scroll thead {
+    background: var(--surface-selected);
+    color: var(--text-main);
+}
+
+:global(html[data-theme="light"]) .track {
+    background-color: var(--surface-nav);
+}

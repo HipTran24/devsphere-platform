@@ -27,7 +27,7 @@
 .button { min-height: 30px; padding: 4px 9px; border: 1px solid light-dark(#c4d3cf, #353534); border-radius: 6px; }
 .button:hover:not(:disabled) { background: light-dark(#f3f6f5, #292927); }
 .primary:not(:disabled) { background: var(--color-white); color: var(--color-black); }
-.primary:hover:not(:disabled) { background: light-dark(#22302d, #fff); }
+.primary:hover:not(:disabled) { background: light-dark(#07473f, #fff); }
 .form { display: grid; gap: 8px; min-width: 0; }
 .form label { display: grid; gap: 4px; }
 .form small { color: var(--color-text-secondary); }
@@ -146,7 +146,7 @@
 
 .clientPage {
     --client-border: light-dark(#c4d3cf, #27272d);
-    --client-muted: #a1a1aa;
+    --client-muted: light-dark(#405451, #a1a1aa);
     --client-surface: light-dark(#f8fbfa, #111115);
     --client-inset: light-dark(#f8fbfa, #0d0d11);
     --client-mono: ui-monospace, Consolas, monospace;
@@ -328,8 +328,8 @@
 .clientResponse textarea::placeholder { color: light-dark(#4f5452, #92929e); }
 .clientResponse textarea:focus { border-color: light-dark(#68827c, #fafafa); outline: none; background: light-dark(#f6f9f8, #17171c); box-shadow: 0 0 0 3px #ffffff19; }
 .clientActions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 5px; }
-.clientActions .primary:not(:disabled) { min-width: 78px; border-color: light-dark(#68827c, #fff); background: light-dark(#22302d, #f4f4f5); color: #111115; }
-.clientActions .primary:hover:not(:disabled) { background: light-dark(#22302d, #fff); }
+.clientActions .primary:not(:disabled) { min-width: 78px; border-color: light-dark(#68827c, #fff); background: light-dark(#06594f, #f4f4f5); color: light-dark(#fff, #111115); }
+.clientActions .primary:hover:not(:disabled) { background: light-dark(#07473f, #fff); }
 .clientPage button:focus-visible { outline: 2px solid var(--color-white); outline-offset: 2px; }
 
 .clientConfirm {

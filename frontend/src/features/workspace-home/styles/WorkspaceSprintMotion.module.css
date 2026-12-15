@@ -1087,7 +1087,7 @@
 }
 
 .wireLabelAmber {
-  fill: light-dark(#99710a, #FBBF24);
+  fill: light-dark(#784500, #FBBF24);
 }
 
 .wireLabelRed {
@@ -1095,8 +1095,8 @@
 }
 
 .wireLabelBg {
-  fill: #0C0D0C;
-  stroke: color-mix(in srgb, var(--color-text) 13%, transparent);
+  fill: light-dark(#ffffff, #0C0D0C);
+  stroke: light-dark(#738982, color-mix(in srgb, var(--color-text) 13%, transparent));
   stroke-width: 1;
   rx: 5;
 }

@@ -7,7 +7,7 @@ import useResource from "./useResource";
 import { displayDate, displayStatus, ResourceState } from "./WorkflowState";
 import styles from "./Governance.module.css";
 
-function Roadmap({ overview, base, canReview, reload, chatHref }) {
+function Roadmap({ overview, base, canReview, reload, chatHref, projectHref }) {
     const [selection, setSelection] = useState(null);
     const [pending, setPending] = useState(false);
     const [message, setMessage] = useState("");
@@ -51,6 +51,7 @@ function Roadmap({ overview, base, canReview, reload, chatHref }) {
         <div className={styles.top}>
             <div><h1>{overview.projectName}</h1><p className={styles.muted}>Client portal</p></div>
             <div className={styles.row}>
+                {projectHref && <Link className="devsphere-button" href={projectHref}>Project overview</Link>}
                 {chatHref && <Link className="devsphere-button" href={chatHref}>Project chat</Link>}
                 <Link className="devsphere-button" href="/workspace-home">Workspaces</Link>
             </div>
@@ -107,11 +108,11 @@ function Roadmap({ overview, base, canReview, reload, chatHref }) {
     </>;
 }
 
-export default function ClientPortal({ workspaceId, projectId, roles, chatHref }) {
+export default function ClientPortal({ workspaceId, projectId, roles, chatHref, projectHref }) {
     const base = "/api/v1/client-portal/workspaces/" + encodeURIComponent(workspaceId) + "/projects/" + encodeURIComponent(projectId);
     const resource = useResource(base + "/overview");
     return <main className={styles.page} id="main-content" tabIndex={-1}>
         <ResourceState resource={resource}>{resource.data && <Roadmap overview={resource.data} base={base}
-            canReview={roles.includes("CLIENT")} reload={resource.reload} chatHref={chatHref} />}</ResourceState>
+            canReview={roles.includes("CLIENT")} reload={resource.reload} chatHref={chatHref} projectHref={projectHref} />}</ResourceState>
     </main>;
 }

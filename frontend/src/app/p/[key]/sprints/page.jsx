@@ -1,3 +1,4 @@
+import LegacyProjectLink from '../../../../features/project/LegacyProjectLink';
 import SprintView from '../../../../features/sprints/components/SprintView';
 
 export const metadata = {
@@ -8,5 +9,6 @@ export default async function ProjectSprintsPage({ params }) {
   const resolvedParams = await params;
   const projectKey = resolvedParams?.key || 'DSP';
 
-  return <SprintView projectKey={projectKey} />;
+  return <LegacyProjectLink original={`/p/${encodeURIComponent(projectKey)}/sprints`}
+    target={{ projectKey: projectKey, section: 'sprints' }} preview={<SprintView projectKey={projectKey} />} />;
 }

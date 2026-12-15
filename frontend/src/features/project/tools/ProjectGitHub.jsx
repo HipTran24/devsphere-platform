@@ -28,7 +28,7 @@ function GitHub({ scope, access }) {
     const canConnect = access.manage && repos.data && !repos.data.some((repo) => repo.active);
 
     return (
-        <section className={styles.tools}>
+        <main className={styles.tools} id="main-content" tabIndex={-1}>
             <ToolsHeading title="GitHub and CI" description="Trace repository activity through CI, review and the quality gate."
                 actions={canConnect && !connecting && <button className={styles.primary} type="button" onClick={() => { setNotice(""); setConnecting(true); }}><Plus size={16} /> Connect repository</button>} />
             {connecting && canConnect && <ConnectRepository scope={scope} onCancel={() => setConnecting(false)}
@@ -50,7 +50,7 @@ function GitHub({ scope, access }) {
                 ) : <EmptyState icon={GitBranch} compact title="No GitHub repository connected"
                     description={access.manage ? "Connect a repository from an existing GitHub App installation to start collecting evidence." : "A project manager can connect a repository."} />}
             </ToolsResource>
-        </section>
+        </main>
     );
 }
 

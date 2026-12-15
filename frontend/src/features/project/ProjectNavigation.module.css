@@ -587,3 +587,36 @@
 .searchDialog li a:hover { background: var(--surface-raised); text-decoration: underline; }
 .searchHeading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .searchHeading h2 { margin: 0; font-size: 1rem; }
+
+:global(html[data-theme="light"]) .shell {
+    --sidebar-surface: var(--surface-nav);
+    --nav-border: var(--line-subtle);
+    --nav-hover: var(--surface-raised);
+}
+
+:global(html[data-theme="light"]) :is(.workspacePopover, .searchDialog) {
+    box-shadow: 0 16px 42px rgb(11 55 46 / 16%);
+}
+
+:global(html[data-theme="light"]) .navItem[aria-current="page"] {
+    color: var(--action-accent);
+    font-weight: 750;
+}
+
+:global(html[data-theme="light"]) .navItem[aria-current="page"]::before {
+    background: var(--surface-selected);
+}
+
+:global(html[data-theme="light"]) .navItem[aria-current="page"]::after {
+    background: var(--action-accent);
+    box-shadow: none;
+}
+
+:global(html[data-theme="light"]) .navItem[aria-current="page"] svg {
+    filter: none;
+}
+
+:global(html[data-theme="light"]) .searchDialog input {
+    border-color: var(--line-control);
+    background: var(--surface-panel);
+}

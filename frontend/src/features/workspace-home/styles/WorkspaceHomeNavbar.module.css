@@ -179,14 +179,18 @@
 }
 
 @media (max-width: 520px) {
-    .setupNavbar {
+    .workspaceHome {
+        --workspace-navbar-height: 88px;
+    }
+
+    :is(.navbar, .setupNavbar) {
         height: auto;
         grid-template-columns: 1fr auto;
         row-gap: 4px;
         padding: 10px 16px 6px;
     }
 
-    .setupNavbar .navLinks {
+    :is(.navbar, .setupNavbar) .navLinks {
         grid-row: 2;
         grid-column: 1 / -1;
         max-width: 100%;
@@ -195,12 +199,27 @@
         gap: 0 4px;
     }
 
-    .setupNavbar .navLink {
+    :is(.navbar, .setupNavbar) .navLink {
         padding-inline: 6px;
     }
 
-    .setupNavbar .account {
+    :is(.navbar, .setupNavbar) .account {
         grid-row: 1;
         grid-column: 2;
     }
+}
+
+:global(html[data-theme="light"]) .navbar {
+    background: var(--surface-panel);
+    border-bottom-color: var(--line-subtle);
+}
+
+:global(html[data-theme="light"]) .navLink:hover {
+    background: var(--surface-selected);
+    color: var(--action-accent);
+}
+
+:global(html[data-theme="light"]) .accountDropdown {
+    border-color: var(--line-subtle);
+    box-shadow: 0 16px 40px rgb(11 55 46 / 16%);
 }

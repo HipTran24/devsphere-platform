@@ -126,3 +126,24 @@
 .flowForm { display: flex; flex-direction: column; gap: 16px; margin-top: 20px; }
 .flowCard { width: 100%; max-width: 430px; padding: 32px; border: 1px solid var(--color-text-secondary); border-radius: 16px; background: var(--color-card); }
 .secondary { display: block; width: 100%; padding: 10px 12px; margin: 12px 0; border: 1px solid var(--color-text-secondary); border-radius: 999px; background: transparent; color: var(--color-text); cursor: pointer; font-size: 12px; }
+
+:global(html[data-theme="light"]) .input {
+    border-bottom-color: var(--line-control);
+}
+
+:global(html[data-theme="light"]) .input:focus {
+    border-bottom-color: var(--action-accent);
+    box-shadow: 0 1px 0 var(--action-accent);
+}
+
+:global(html[data-theme="light"]) .registrationErrors .input[aria-invalid="true"] {
+    border-bottom-color: var(--status-danger);
+}
+
+:global(html[data-theme="light"]) .google {
+    border-color: var(--line-control);
+}
+
+:global(html[data-theme="light"]) :is(.footer a, .textButton, .termsLink) {
+    color: var(--action-accent);
+}

@@ -193,14 +193,19 @@ export default function WorkspaceHomeContent({
                 <ul className={styles.menu}>
                     {menuItems.map(({ href, label, Icon }) => (
                         <li key={href}>
-                            <a
+                            {!demo && href === "#notifications" ? (
+                                <Link className={styles.menuLink} href="/notifications">
+                                    <Icon className={styles.menuIcon} size={18} aria-hidden="true" />
+                                    {label}
+                                </Link>
+                            ) : <a
                                 href={href}
                                 className={styles.menuLink}
                                 aria-current={href === currentHref ? "location" : undefined}
                             >
                                 <Icon className={styles.menuIcon} size={18} aria-hidden="true" />
                                 {label}
-                            </a>
+                            </a>}
                         </li>
                     ))}
                 </ul>
@@ -335,6 +340,7 @@ export default function WorkspaceHomeContent({
                                                     ? role === "Owner" ? "Continue setup" : !demo && "Open"
                                                     : "Open";
                                                 const setupLink = action === "Continue setup";
+                                                const destination = action && slug ? `/w/${encodeURIComponent(slug)}/${setupLink ? "setup" : "projects"}` : null;
 
                                                 return (
                                                     <tr key={slug ?? name}>
@@ -354,7 +360,8 @@ export default function WorkspaceHomeContent({
                                                                         </linearGradient>
                                                                     </defs>
                                                                 </FolderCode>
-                                                                <span className={styles.workspaceNameText}>{name}</span>
+                                                                {destination && !demo ? <Link className={styles.workspaceNameText} href={destination}>{name}</Link>
+                                                                    : <span className={styles.workspaceNameText}>{name}</span>}
                                                             </span>
                                                         </th>
                                                         <td>{role}</td>
@@ -373,9 +380,9 @@ export default function WorkspaceHomeContent({
                                                             </span>
                                                         </td>
                                                         <td className={styles.workspaceActionCell}>
-                                                            {action && slug ? (
+                                                            {destination ? (
                                                                 <Link
-                                                                    href={`/w/${encodeURIComponent(slug)}/${setupLink ? "setup" : "projects"}`}
+                                                                    href={destination}
                                                                     className={styles.workspaceAction}
                                                                     aria-label={setupLink ? `Continue setup for ${name}` : `Open project for ${name}`}
                                                                     title={action}
@@ -582,6 +589,7 @@ export default function WorkspaceHomeContent({
                                 <p>Open the link in your invitation email to accept or decline it.</p>
                             </div>
                         </div>
+                        <Link href="/workspace-invitations" className="devsphere-button">Enter a workspace invitation code</Link>
                     </section>
                 )}
 
@@ -591,16 +599,7 @@ export default function WorkspaceHomeContent({
                     loading={notificationsLoading}
                     error={notificationsError}
                     onRetry={onRetryNotifications}
-                /> : (
-                    <section id="notifications" className={styles.invitesContent} aria-labelledby="workspace-notifications-title">
-                        <div className={styles.inviteIntro}>
-                            <div>
-                                <h2 id="workspace-notifications-title">Notifications</h2>
-                                <p>Workspace notifications are unavailable here.</p>
-                            </div>
-                        </div>
-                    </section>
-                )}
+                /> : null}
             </div>
         </section>
     );

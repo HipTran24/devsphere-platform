@@ -37,7 +37,7 @@ function Reports({ scope, access }) {
     }
 
     return (
-        <section className={styles.tools}>
+        <main className={styles.tools} id="main-content" tabIndex={-1}>
             <ToolsHeading title="Reports" description="Draft, review and publish project reports."
                 actions={access.contribute && !creating && <button className={styles.primary} type="button" onClick={() => setCreating(true)}><Plus size={16} /> Create report</button>} />
             {creating && access.contribute && <ReportForm scope={scope} onCancel={() => setCreating(false)} onSuccess={afterCreate} />}
@@ -85,7 +85,7 @@ function Reports({ scope, access }) {
             {selected && visible.some((report) => report.id === selected) && (
                 <ReportDetail key={selected} scope={scope} reportId={selected} access={access} onChange={(report) => setRevisions((previous) => ({ ...previous, [report.id]: report }))} />
             )}
-        </section>
+        </main>
     );
 }
 

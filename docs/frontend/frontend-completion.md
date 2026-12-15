@@ -23,6 +23,15 @@ Sau khi vào dự án từ Workspace Home, menu bên trái hiển thị các m�
 
 Nút hình mặt trời hoặc mặt trăng chuyển giao diện sáng và tối. Giao diện tối được chọn mặc định. Trình duyệt ghi nhớ lựa chọn và áp dụng lại ngay khi tải trang. Hai giao diện dùng chung thành phần và dành các màu riêng cho chữ, nền, viền, focus và trạng thái. Thanh Gantt và các bảng rộng có thể cuộn trong vùng nội dung ở màn hình nhỏ.
 
+Giao diện sáng sử dụng nền trắng, chữ xanh đen, nút xanh teal đậm và màu trạng thái riêng. Mục đang mở trên sidebar có nền mint, thanh đánh dấu và chữ đậm. Các đường viền trường nhập và nút phụ vẫn nhìn rõ khi giao diện đặt cạnh nền trắng.
+
+## Đường dẫn giữa các màn hình
+
+- Tên workspace trong bảng mở trang dự án hoặc tiếp tục cài đặt. Mục Notifications mở inbox tài khoản. Trang lời mời hỗ trợ nhập mã workspace.
+- Mục lịch trong Gantt, đường găng, danh sách Sprint và ngữ cảnh Task Chat dẫn tới công việc tương ứng trong Backlog. Board có lối sang Sprint và Backlog. Từ Control Tower có thể mở đúng đề xuất lập lịch lại.
+- Liên kết từ thông báo Chat và quá hạn giải quyết theo workspace, dự án và bản ghi của tài khoản đang đăng nhập. Khi quyền hoặc bản ghi thay đổi, trang hiển thị trạng thái không khả dụng. Các URL Backlog, Gantt, Sprints và Plan Approval cũ đưa phiên thật về trang dự án tương ứng.
+- PM và các vai trò nội bộ giữ sidebar khi xem Client Portal. Client chỉ thấy cổng công bố và kênh Chat được cấp quyền. Liên kết Milestone cũ mở Client Portal khi chạy bản production. Workspace Owner và ứng viên PM có thể đi tới Settings để hoàn tất đề cử.
+
 ## Google OAuth và GitHub Identity
 
 Cấu hình ID, bí mật và địa chỉ trả về bằng `OAUTH_GOOGLE_CLIENT_ID`, `OAUTH_GOOGLE_CLIENT_SECRET`, `OAUTH_GOOGLE_REDIRECT_URI` và các biến tương ứng `OAUTH_GITHUB_*`. Dùng địa chỉ frontend mà người dùng thực sự mở. Ví dụ khi truy cập bằng `http://127.0.0.1:3000`, đăng ký các URL sau ở nhà cung cấp:
@@ -45,3 +54,5 @@ Chat và trung tâm thông báo dùng `/ws` cùng origin. Khi triển khai trên
 Chạy các lệnh kiểm tra trong [README](../../README.md). Bộ Playwright mặc định dùng phiên mock để kiểm tra hành vi trình duyệt, desktop/mobile và hai giao diện. Kiểm thử PostgreSQL cho API lịch kiểm tra việc đọc đúng phiên bản đã áp dụng và quyền truy cập theo workspace, dự án và phân công. Các lượt kiểm tra trên Spring Boot và PostgreSQL cục bộ sử dụng tài khoản và CSDL dùng riêng cho kiểm thử.
 
 Các luồng có nhà cung cấp bên ngoài cần môi trường tương ứng để nghiệm thu OAuth, GitHub App, S3, SMTP và AI. Danh sách giao diện này ghi nhận các màn hình và thao tác được nối vào ứng dụng.
+
+Để kiểm tra bản render production tại máy, khởi động backend và PostgreSQL, sau đó chạy `npm --prefix frontend run build` với `NEXT_PUBLIC_AUTH_MOCK=false`, rồi `npm --prefix frontend run start`. Có thể chạy `node frontend/tests/project-navigation-browser.mjs` trên frontend bản production để kiểm tra điều hướng và phân quyền UI bằng dữ liệu HTTP kiểm thử. Bộ này không thay đổi dữ liệu trong backend.

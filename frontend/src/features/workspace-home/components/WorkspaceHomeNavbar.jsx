@@ -8,10 +8,10 @@ export default function WorkspaceHomeNavbar({ onSetupPage = false }) {
     return (
         <header className={styles.header}>
             <nav className={onSetupPage ? `${styles.navbar} ${styles.setupNavbar}` : styles.navbar} aria-label="Main navigation">
-                <div className="devsphere-brand">
+                <Link href="/workspace-home" className="devsphere-brand" aria-label="DevSphere Workspace Home">
                     <span className="devsphere-logo-frame" aria-hidden="true" />
                     <span>DEVSPHERE</span>
-                </div>
+                </Link>
                 <ul className={styles.navLinks}>
                     <li>
                         <Link href="/workspace-home" className={styles.navLink}>
@@ -20,14 +20,14 @@ export default function WorkspaceHomeNavbar({ onSetupPage = false }) {
                     </li>
 
                     <li>
-                        <a href={`${homePrefix}#gioi-thieu`} className={styles.navLink}>About</a>
+                        <a href={`${homePrefix}#my-workspaces`} className={styles.navLink}>Workspaces</a>
                     </li>
                     <li>
-                        <a href={`${homePrefix}#huong-dan`} className={styles.navLink}>Instructions</a>
+                        <a href={`${homePrefix}#invitations`} className={styles.navLink}>Invitations</a>
                     </li>
 
                     <li>
-                        <a href="#lien-he" className={styles.navLink}>
+                        <a href={`${homePrefix}#lien-he`} className={styles.navLink}>
                             Contact
                         </a>
                     </li>

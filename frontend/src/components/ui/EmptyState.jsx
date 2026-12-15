@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import styles from "./UiStates.module.css";
 
 export default function EmptyState({
@@ -7,6 +8,7 @@ export default function EmptyState({
     title,
     description,
     actionLabel,
+    actionHref,
     onAction,
     compact = false,
     headingLevel = "h2",
@@ -27,15 +29,10 @@ export default function EmptyState({
             )}
             {title && <Heading className={styles.stateTitle}>{title}</Heading>}
             {description && <p className={styles.stateMessage}>{description}</p>}
-            {actionLabel && onAction && (
+            {actionLabel && (actionHref || onAction) && (
                 <div className={styles.stateActions}>
-                    <button
-                        type="button"
-                        className={styles.primaryAction}
-                        onClick={onAction}
-                    >
-                        {actionLabel}
-                    </button>
+                    {actionHref ? <Link className={styles.primaryAction} href={actionHref}>{actionLabel}</Link>
+                        : <button type="button" className={styles.primaryAction} onClick={onAction}>{actionLabel}</button>}
                 </div>
             )}
         </div>

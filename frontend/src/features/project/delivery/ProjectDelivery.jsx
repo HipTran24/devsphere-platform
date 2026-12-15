@@ -20,16 +20,17 @@ const deliverySections = {
     "Control Tower": ControlTowerDelivery,
 };
 
-export default function ProjectDelivery({ workspaceId, projectId, userId, roles, members, section }) {
+export default function ProjectDelivery({ workspaceId, projectId, userId, roles, members, section, slug, linkedTaskId }) {
     const { session } = useAuth();
     const api = useMemo(() => projectDeliveryApi(workspaceId, projectId), [workspaceId, projectId]);
     const access = getDeliveryAccess(roles);
     const View = Object.hasOwn(deliverySections, section) ? deliverySections[section] : null;
     const live = session?.isReal && session.user.id === userId && workspaceId && projectId && access.allowed;
     return (
-        <main className={styles.page}>
-            {live && View ? <View key={JSON.stringify([userId, workspaceId, projectId, section, roles])}
-                api={api} access={access} userId={userId} members={members} board={section === "Board"} initialTab={section} /> :
+        <main className={styles.page} id="main-content" tabIndex={-1}>
+            {live && View ? <View key={JSON.stringify([userId, workspaceId, projectId, section, linkedTaskId, roles])}
+                api={api} access={access} userId={userId} members={members} slug={slug} linkedTaskId={linkedTaskId}
+                board={section === "Board"} initialTab={section} /> :
                 <NoRecords title="Project section unavailable" description="Open this section from an authorized project." />}
         </main>
     );

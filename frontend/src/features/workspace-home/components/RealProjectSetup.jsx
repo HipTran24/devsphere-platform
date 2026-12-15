@@ -43,7 +43,9 @@ export default function RealProjectSetup({ slug, userId }) {
                         <dt>Status</dt><dd>{connection.project.status === "PLANNING" ? "Planning" : connection.project.status}</dd>
                         <dt>Project manager</dt><dd>{connection.setupDetails.pmAssigned ? "Assigned" : "Pending assignment"}</dd>
                     </dl>
-                    {connection.roles.length > 0 && <Link href={projectHref} className="devsphere-button">Open project</Link>}
+                    {connection.roles.length > 0
+                        ? <Link href={projectHref} className="devsphere-button">Open project</Link>
+                        : <Link href={`${projectHref}?section=settings`} className="devsphere-button">Open project settings</Link>}
                 </section>
             );
         }

@@ -1002,3 +1002,13 @@ a.workspaceAction {
         border-block-start: 1px solid light-dark(#c4d3cf, #30302e);
     }
 }
+
+:global(html[data-theme="light"]) .menuLink[aria-current="location"] {
+    background: var(--surface-selected);
+    box-shadow: inset 3px 0 0 var(--action-accent);
+    color: var(--action-accent);
+}
+
+:global(html[data-theme="light"]) .inviteSearchFilters :is(input, select) {
+    border-color: var(--line-control);
+}

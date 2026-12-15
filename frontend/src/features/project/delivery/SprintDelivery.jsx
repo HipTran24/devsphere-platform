@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useState } from "react";
+import Link from "next/link";
+import { projectHref } from "../project-routes";
 import {
     ActionFeedback, Choice, DataView, Field, formValues, NoRecords, SectionHeader, Status, Submit,
     TextField, useDeliveryAction, useDeliveryData,
@@ -8,7 +10,7 @@ import {
 import { displayDate } from "./delivery-model";
 import styles from "./Delivery.module.css";
 
-export default function SprintDelivery({ api, access }) {
+export default function SprintDelivery({ api, access, slug }) {
     const action = useDeliveryAction();
     const data = useDeliveryData(api.sprints, action.revision);
     const [selectedId, setSelectedId] = useState(null);
@@ -48,7 +50,7 @@ export default function SprintDelivery({ api, access }) {
                                     setSelectedId(sprint.id);
                                     setCreating(false);
                                 }} />
-                            ) : selected && <SprintDetail key={selected.id} sprint={selected} active={active} api={api} access={access} action={action} />}
+                            ) : selected && <SprintDetail key={selected.id} sprint={selected} active={active} api={api} access={access} action={action} slug={slug} />}
                         </div>
                     );
                 }}
@@ -84,7 +86,7 @@ function CreateSprint({ api, action, onCancel, onSaved }) {
     );
 }
 
-function SprintDetail({ sprint, active, api, access, action }) {
+function SprintDetail({ sprint, active, api, access, action, slug }) {
     const [closing, setClosing] = useState(false);
     const load = useCallback(() => api.sprintProgress(sprint.id), [api, sprint.id]);
     const progress = useDeliveryData(load, action.revision);
@@ -93,6 +95,7 @@ function SprintDetail({ sprint, active, api, access, action }) {
             <h2>{sprint.name}</h2>
             <div className={styles.toolbar}><Status value={sprint.status} />
                 <span className={styles.subtle}>{displayDate(sprint.startDate)} – {displayDate(sprint.endDate)}</span>
+                {sprint.status === "ACTIVE" && <Link className={styles.button} href={projectHref(slug, "board")}>Open sprint board</Link>}
             </div>
             {sprint.goal && <p className={styles.text}>{sprint.goal}</p>}
             <DataView result={progress} noun="sprint progress">
@@ -129,12 +132,12 @@ function SprintDetail({ sprint, active, api, access, action }) {
                 {sprint.reviewNotes && <><h3>Review notes</h3><p className={styles.text}>{sprint.reviewNotes}</p></>}
                 {sprint.retrospectiveNotes && <><h3>Retrospective notes</h3><p className={styles.text}>{sprint.retrospectiveNotes}</p></>}
             </>}
-            <SprintItems api={api} sprint={sprint} access={access} action={action} />
+            <SprintItems api={api} sprint={sprint} access={access} action={action} slug={slug} />
         </section>
     );
 }
 
-function SprintItems({ api, sprint, access, action }) {
+function SprintItems({ api, sprint, access, action, slug }) {
     const data = useDeliveryData(api.workItems, action.revision);
     const canPlan = (access.pm || access.developer) && sprint.status !== "CLOSED";
     return (
@@ -150,7 +153,9 @@ function SprintItems({ api, sprint, access, action }) {
                                 <ul className={styles.list}>
                                     {sprintItems.map((item) => (
                                         <li key={item.id} className={styles.toolbar}>
-                                            <span><span className={styles.identity}>{item.itemKey}</span>{item.title}</span>
+                                            <span><span className={styles.identity}>{item.itemKey}</span>
+                                                <Link href={projectHref(slug, "backlog", { task: item.id })}>{item.title}</Link>
+                                            </span>
                                             <Status value={item.status} />
                                             {canPlan && item.status !== "DONE" && <button type="button" className={styles.button} disabled={action.pending}
                                                 aria-label={`Remove ${item.itemKey} from sprint`}

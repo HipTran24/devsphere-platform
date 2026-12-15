@@ -7,7 +7,7 @@ import useResource from "./useResource";
 import { ActionResult, displayStatus, projectPath, ResourceState } from "./WorkflowState";
 import styles from "./Governance.module.css";
 
-function SettingsContent({ data, path, workspace, userId, roles, reload }) {
+function SettingsContent({ data, path, workspace, userId, roles, reload, onAccepted }) {
     const isPm = roles.includes("PM");
     const isOwner = workspace?.ownerId === userId;
     const canEdit = isPm && ["PLANNING", "ACTIVE", "ON_HOLD"].includes(data.status);
@@ -67,6 +67,7 @@ function SettingsContent({ data, path, workspace, userId, roles, reload }) {
                 { method: "POST", body: { expectedVersion: data.version } });
             assignment.reload();
             reload();
+            if (accept) onAccepted?.();
         }, accept ? "PM nomination accepted." : "PM nomination declined.");
     }
 
@@ -138,12 +139,12 @@ function SettingsContent({ data, path, workspace, userId, roles, reload }) {
     </div>;
 }
 
-export default function ProjectSettings({ workspaceId, projectId, roles, workspace, userId }) {
+export default function ProjectSettings({ workspaceId, projectId, roles, workspace, userId, onAccepted }) {
     const path = projectPath(workspaceId, projectId);
     const resource = useResource(path);
     return <main className={styles.page} id="main-content" tabIndex={-1}>
         <header className={styles.top}><h1>Project settings</h1></header>
         <ResourceState resource={resource}>{resource.data && <SettingsContent data={resource.data} path={path} roles={roles}
-            workspace={workspace} userId={userId} reload={resource.reload}/>}</ResourceState>
+            workspace={workspace} userId={userId} reload={resource.reload} onAccepted={onAccepted}/>}</ResourceState>
     </main>;
 }

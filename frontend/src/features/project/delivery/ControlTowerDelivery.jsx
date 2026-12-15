@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
+import { projectHref } from "../project-routes";
 import {
     ActionFeedback, Choice, DataView, Field, formValues, NoRecords, SectionHeader, Status, Submit,
     useDeliveryAction, useDeliveryData,
@@ -14,7 +16,7 @@ const alertActions = {
     IN_PROGRESS: [["RESOLVED", "Resolve"]],
 };
 
-export default function ControlTowerDelivery({ api, access }) {
+export default function ControlTowerDelivery({ api, access, slug }) {
     const action = useDeliveryAction();
     const graph = useDeliveryData(api.graph, action.revision);
     const alerts = useDeliveryData(api.alerts, action.revision);
@@ -37,13 +39,13 @@ export default function ControlTowerDelivery({ api, access }) {
                 <DataView result={graph} noun="project dependencies">
                     {(value) => (
                         <>
-                            <CriticalPath graph={value} criticalOnly={criticalOnly} />
+                            <CriticalPath graph={value} criticalOnly={criticalOnly} slug={slug} />
                             {access.pm && value.nodes.length > 0 && <ImpactAnalysis api={api} nodes={value.nodes} />}
                         </>
                     )}
                 </DataView>
             </section>
-            {access.pm && <RescheduleProposal api={api} />}
+            {access.pm && <RescheduleProposal api={api} slug={slug} />}
             <section className={styles.panel} aria-label="Project alerts">
                 <div className={styles.toolbar}>
                     <h2>Alerts</h2>
@@ -87,7 +89,7 @@ export default function ControlTowerDelivery({ api, access }) {
     );
 }
 
-function CriticalPath({ graph, criticalOnly }) {
+function CriticalPath({ graph, criticalOnly, slug }) {
     const nodes = graph.nodes.filter(({ critical }) => !criticalOnly || critical);
     const keyed = new Map(graph.nodes.map((node) => [node.workItemId, node.itemKey]));
     const predecessors = new Map();
@@ -113,7 +115,8 @@ function CriticalPath({ graph, criticalOnly }) {
                         <tbody>{nodes.map((node) => (
                             <tr key={node.workItemId}>
                                 <th scope="row" data-critical={node.critical}><span className={styles.identity}>{node.itemKey}</span>
-                                    {node.title}{node.critical && <span className={styles.identity}>Critical</span>}
+                                    <Link href={projectHref(slug, "backlog", { task: node.workItemId })}>{node.title}</Link>
+                                    {node.critical && <span className={styles.identity}>Critical</span>}
                                 </th>
                                 <td><Status value={node.isBlocked ? "BLOCKED" : node.status} /></td>
                                 <td>{node.earlyStartMinutes} min</td><td>{node.totalSlackMinutes} min</td>
@@ -189,7 +192,7 @@ function ImpactAnalysis({ api, nodes }) {
     );
 }
 
-function RescheduleProposal({ api }) {
+function RescheduleProposal({ api, slug }) {
     const action = useDeliveryAction();
     const [confirming, setConfirming] = useState(false);
     const [proposal, setProposal] = useState(null);
@@ -219,7 +222,7 @@ function RescheduleProposal({ api }) {
                     <div><dt>Forecast finish</dt><dd>{displayDate(proposal.forecastFinish)}</dd></div>
                     <div><dt>Frozen tasks</dt><dd>{proposal.frozenTasks} of {proposal.totalTasks}</dd></div>
                 </dl>
-                <p className={styles.identity}>Proposal ID {proposal.proposalId}</p>
+                <Link className={styles.button} href={projectHref(slug, "planning", { proposal: proposal.proposalId })}>Open schedule proposal</Link>
             </>}
         </section>
     );

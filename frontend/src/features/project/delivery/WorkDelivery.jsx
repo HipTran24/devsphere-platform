@@ -2,6 +2,8 @@
 
 import { useCallback, useState } from "react";
 import { GripVertical } from "lucide-react";
+import Link from "next/link";
+import { projectHref } from "../project-routes";
 import {
     ActionFeedback, Choice, DataView, Field, formValues, NoRecords, SectionHeader, Status, Submit,
     TextField, useDeliveryAction, useDeliveryData,
@@ -10,8 +12,8 @@ import { getWorkActions, label, workHierarchy, workPriorities, workStatuses, wor
 import styles from "./Delivery.module.css";
 import WorkEvidence from "./WorkEvidence";
 
-export default function WorkDelivery({ api, access, userId, members, board }) {
-    const [selectedId, setSelectedId] = useState(null);
+export default function WorkDelivery({ api, access, userId, members, board, linkedTaskId, slug }) {
+    const [selectedId, setSelectedId] = useState(linkedTaskId);
     const [draft, setDraft] = useState(null);
     const [editing, setEditing] = useState(false);
     const [query, setQuery] = useState("");
@@ -33,6 +35,10 @@ export default function WorkDelivery({ api, access, userId, members, board }) {
     return (
         <>
             <SectionHeader title={title}>
+                {board && <div className={styles.actions}>
+                    <Link className={styles.button} href={projectHref(slug, "sprints")}>Open Sprints</Link>
+                    <Link className={styles.button} href={projectHref(slug, "backlog")}>Open Backlog</Link>
+                </div>}
                 {!board && canCreate && <button type="button" className={styles.primary}
                     onClick={() => { setDraft({}); setEditing(false); }}>New work item</button>}
             </SectionHeader>
@@ -77,7 +83,8 @@ export default function WorkDelivery({ api, access, userId, members, board }) {
                                     ))}</ul>
                                 </section>
                             ) : <NoRecords title={match ? "No matching work items" : "No work items yet"} />}
-                            {activeDetail}
+                            {activeDetail ?? (linkedTaskId && selectedId === linkedTaskId && !item &&
+                                <NoRecords title="Work item unavailable" description="The linked item is no longer available in this backlog." />)}
                         </div>
                     );
                 }}

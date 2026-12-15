@@ -305,6 +305,7 @@ export default function ProjectMembers({ workspace, project, currentUser, canMan
 
     return (
         <main className={`${listStyles.page} ${styles.page} ${tableDimensions.dimensions}`}
+            id="main-content" tabIndex={-1}
             aria-labelledby="project-members-title"
             style={{ "--table-rows-per-page": rowsPerPage }}>
             <h1 id="project-members-title" className={styles.pageTitle}>Project Members</h1>

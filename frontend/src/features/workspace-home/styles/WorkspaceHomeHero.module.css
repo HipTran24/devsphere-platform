@@ -83,3 +83,30 @@
         font-size: 17px;
     }
 }
+
+:global(html[data-theme="light"]) .hero {
+    gap: 16px;
+}
+
+:global(html[data-theme="light"]) .title {
+    font-size: clamp(2rem, 5vw, 3.35rem);
+    font-weight: 750;
+    letter-spacing: -.045em;
+    line-height: 1.13;
+}
+
+:global(html[data-theme="light"]) .buttons {
+    flex-wrap: wrap;
+}
+
+:global(html[data-theme="light"]) .buttons > .primaryButton {
+    color: var(--action-text);
+    background: var(--action-fill);
+    box-shadow: none;
+    font-weight: 650;
+}
+
+:global(html[data-theme="light"]) .buttons > .primaryButton:hover {
+    color: var(--action-text);
+    background: #07473f;
+}

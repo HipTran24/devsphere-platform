@@ -50,13 +50,13 @@
 
 .statusOptimal {
   background-color: rgba(16, 185, 129, 0.15);
-  color: light-dark(#1d8660, #34d399);
+  color: light-dark(#155c36, #34d399);
   border: 1px solid rgba(16, 185, 129, 0.3);
 }
 
 .statusFeasible {
   background-color: rgba(245, 158, 11, 0.15);
-  color: light-dark(#99710a, #fbbf24);
+  color: light-dark(#784500, #fbbf24);
   border: 1px solid rgba(245, 158, 11, 0.3);
 }
 
@@ -175,7 +175,7 @@
   border-radius: 8px;
   padding: 12px 16px;
   margin-top: 16px;
-  color: light-dark(#178c5e, #6ee7b7);
+  color: light-dark(#155c36, #6ee7b7);
   font-size: 0.8125rem;
   font-weight: 500;
 }
@@ -228,8 +228,8 @@
 }
 
 .filterBtnActive {
-  background-color: #2563eb;
-  color: light-dark(#1c211f, #ffffff);
+  background-color: light-dark(#06594f, #2563eb);
+  color: #ffffff;
   font-weight: 600;
 }
 
@@ -296,7 +296,7 @@
 
 .shiftAdvanced {
   background-color: rgba(16, 185, 129, 0.15);
-  color: light-dark(#1d8660, #34d399);
+  color: light-dark(#155c36, #34d399);
   border: 1px solid rgba(16, 185, 129, 0.3);
 }
 
@@ -313,7 +313,7 @@
 }
 
 .assigneeChanged {
-  color: light-dark(#99710a, #fbbf24);
+  color: light-dark(#784500, #fbbf24);
   font-weight: 600;
 }
 
@@ -331,7 +331,7 @@
 
 .milestoneOnTrack {
   background-color: rgba(16, 185, 129, 0.15);
-  color: light-dark(#1d8660, #34d399);
+  color: light-dark(#155c36, #34d399);
 }
 
 .milestoneSlipping {
@@ -354,8 +354,8 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  background-color: #2563eb;
-  color: light-dark(#1c211f, #ffffff);
+  background-color: light-dark(#06594f, #2563eb);
+  color: #ffffff;
   border: none;
   font-size: 0.875rem;
   font-weight: 600;
@@ -367,7 +367,7 @@
 }
 
 .btnApprove:hover:not(:disabled) {
-  background-color: #1d4ed8;
+  background-color: light-dark(#07473f, #1d4ed8);
   transform: translateY(-1px);
 }
 

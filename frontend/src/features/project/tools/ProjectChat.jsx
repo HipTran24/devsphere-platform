@@ -1,10 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import useChatRealtime from "./useChatRealtime";
 import ChatMessageFiles from "./ChatMessageFiles";
 import { Hash, MessageSquare, Plus, RefreshCw, Send, X } from "lucide-react";
 import EmptyState from "../../../components/ui/EmptyState";
+import { projectHref } from "../project-routes";
 import {
     CHANNEL_PAGE_SIZE, displayDate, enumLabel, mergeMessages, projectToolsAccess, projectToolsPath, toolsPost,
 } from "./tools-api.js";
@@ -25,44 +27,49 @@ export default function ProjectChat(props) {
     const clientOnly = !access.read && props.roles.includes("CLIENT");
     if (!access.read && !clientOnly) return <ToolsDenied />;
     return (
-        <Chat key={access.key} scope={projectToolsPath(props.workspaceId, props.projectId)} access={access}
-            clientOnly={clientOnly} userId={props.userId} members={clientOnly ? [] : props.members ?? []} />
+        <Chat key={JSON.stringify([access.key, props.requestedChannel])} scope={projectToolsPath(props.workspaceId, props.projectId)} access={access}
+            clientOnly={clientOnly} userId={props.userId} members={clientOnly ? [] : props.members ?? []}
+            requestedChannel={props.requestedChannel} slug={props.slug} />
     );
 }
 
-function Chat({ scope, access, clientOnly, userId, members }) {
+function Chat({ scope, access, clientOnly, userId, members, requestedChannel, slug }) {
     const [selected, setSelected] = useState(null);
     const [create, setCreate] = useState(false);
     const channels = useToolsResource(scope, "/chat/channels");
     const visible = (channels.data ?? []).filter((channel) => !clientOnly || channel.type === "CLIENT_PM");
-    const current = visible.find((channel) => channel.id === selected) ?? visible[0];
+    const target = selected ?? requestedChannel;
+    const current = target ? visible.find((channel) => channel.id === target) : visible[0];
+    const Layout = clientOnly ? "section" : "main";
 
     return (
-        <section className={styles.tools}>
+        <Layout className={styles.tools} {...(!clientOnly && { id: "main-content", tabIndex: -1 })}>
             <ToolsHeading title="Project chat" actions={access.contribute && !create && channels.data && (
                 <button className={styles.primary} type="button" onClick={() => setCreate(true)}><Plus size={16} /> New channel</button>
             )} />
             {create && access.contribute && <ChannelForm scope={scope} canManage={access.manage} onCancel={() => setCreate(false)}
                 onSuccess={(result) => { setSelected(result.id); setCreate(false); channels.refresh(); }} />}
             <ToolsResource resource={channels} label="chat channels">
-                {() => current ? (
+                {() => visible.length || target ? (
                     <div className={styles.chatLayout}>
                         <aside className={styles.channels} aria-label="Chat channels">
                             <div className={styles.sectionHeading}><h2>Channels</h2><button type="button" className={styles.iconButton} onClick={channels.refresh} aria-label="Refresh channels"><RefreshCw size={16} /></button></div>
                             <ul>
                                 {visible.map((channel) => (
                                     <li key={channel.id}>
-                                        <button aria-pressed={channel.id === current.id} type="button" onClick={() => setSelected(channel.id)}>
+                                        <button aria-pressed={channel.id === current?.id} type="button" onClick={() => setSelected(channel.id)}>
                                             <Hash size={16} aria-hidden="true" /><span>{channelName(channel)}</span>
                                         </button>
                                     </li>
                                 ))}
                             </ul>
                         </aside>
-                        <Conversation key={current.id} scope={scope} channel={current} userId={userId}
+                        {current ? <Conversation key={current.id} scope={scope} channel={current} userId={userId}
                             canWrite={(clientOnly || access.contribute) && !current.archivedAt}
                             fileAccess={access.read && current.type !== "CLIENT_PM"} members={members} />
-                        {!clientOnly && current.workItemId && <TaskContext key={current.workItemId} scope={scope} workItemId={current.workItemId} />}
+                            : <EmptyState compact title="Channel unavailable" description={visible.length
+                                ? "Choose an available channel to continue." : "Your account has no available channels in this project."} />}
+                        {!clientOnly && current?.workItemId && <TaskContext key={current.workItemId} scope={scope} workItemId={current.workItemId} slug={slug} />}
                     </div>
                 ) : (
                     <EmptyState compact icon={MessageSquare} title="No channels yet" description={access.contribute
@@ -70,7 +77,7 @@ function Chat({ scope, access, clientOnly, userId, members }) {
                         : "Channels appear here when a project member adds you."} />
                 )}
             </ToolsResource>
-        </section>
+        </Layout>
     );
 }
 
@@ -309,12 +316,13 @@ function authorName(message, userId, members) {
     return member ? memberName(member) : message.senderId ? `Project member ${message.senderId.slice(0, 8)}` : "Project member";
 }
 
-function TaskContext({ scope, workItemId }) {
+function TaskContext({ scope, workItemId, slug }) {
     const task = useToolsResource(scope, `/work-items/${workItemId}`);
     return <aside className={styles.taskContext} aria-label="Channel context">
         <h2>Linked work item</h2>
         <ToolsResource resource={task} label="work item">
-            {(item) => item && <><p>{item.title}</p><p>{enumLabel(item.status)}</p></>}
+            {(item) => item && <><p>{item.title}</p><p>{enumLabel(item.status)}</p>
+                {slug && <Link href={projectHref(slug, "backlog", { task: workItemId })}>Open in Backlog</Link>}</>}
         </ToolsResource>
     </aside>;
 }

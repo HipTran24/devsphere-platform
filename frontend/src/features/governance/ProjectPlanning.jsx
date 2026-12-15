@@ -104,14 +104,14 @@ function DeadlineConsentSummary({ consent, slug, canShare }) {
     </section>;
 }
 
-export default function ProjectPlanning({ workspaceId, projectId, workspace, roles }) {
+export default function ProjectPlanning({ workspaceId, projectId, workspace, roles, requestedProposal }) {
     const path = projectPath(workspaceId, projectId);
     const access = roles.includes("PM");
     const plans = useResource(access ? path + "/plan-proposals" : null);
     const project = useResource(access ? path : null);
     const action = useAction();
-    const [selected, setSelected] = useState("");
-    const proposal = plans.data?.find((row) => row.id === selected) || plans.data?.[0];
+    const [selected, setSelected] = useState(requestedProposal);
+    const proposal = selected ? plans.data?.find((row) => row.id === selected) : plans.data?.[0];
 
     function refresh() {
         plans.reload();
@@ -142,6 +142,7 @@ export default function ProjectPlanning({ workspaceId, projectId, workspace, rol
         {!access ? <p>Planning access is restricted.</p> : <div className={styles.split}>
             <div className={styles.stack}>
                 <ActionResult action={action} className={styles.status} errorClassName={styles.error}/>
+                {selected && plans.data && !proposal && <p role="status">This proposal is no longer available. Choose a proposal from history.</p>}
                 <ResourceState resource={plans} empty={plans.data?.length === 0} emptyTitle="No proposals yet">
                     <ResourceState resource={project}>{proposal && project.data && <PlanDetail key={`${proposal.id}-${proposal.version}`} path={path + "/plan-proposals/" + encodeURIComponent(proposal.id)}
                         proposal={proposal} project={project.data} roles={roles} refresh={refresh} slug={workspace?.slug}/>}</ResourceState>

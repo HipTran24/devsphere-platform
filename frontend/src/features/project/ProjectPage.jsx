@@ -35,6 +35,7 @@ import ProjectSettings from "../governance/ProjectSettings";
 import WorkspaceGovernance from "../governance/WorkspaceGovernance";
 import ProjectCapacity from "../governance/ProjectCapacity";
 import ClientPortal from "../governance/ClientPortal";
+import { availableProjectLinks, projectHref as routeToProject } from "./project-routes";
 import styles from "./ProjectPage.module.css";
 
 export default function ProjectPage(props) {
@@ -48,9 +49,9 @@ export default function ProjectPage(props) {
     return <DemoProjectPage key={scope} {...props} session={session} />;
 }
 
-function RealProjectPage({ slug, section, user }) {
+function RealProjectPage({ slug, section, user, projectSelection }) {
     const { connection, loading, error, retry } = useWorkspaceProject(slug, user.id);
-    const projectHref = `/w/${encodeURIComponent(slug)}/projects`;
+    const projectHref = routeToProject(slug);
     const setupHref = `/w/${encodeURIComponent(slug)}/setup`;
 
     if (loading) return <ProjectLanding><LoadingState label="Loading project…" /></ProjectLanding>;
@@ -67,6 +68,10 @@ function RealProjectPage({ slug, section, user }) {
             description="This address does not match a workspace on your account." /></ProjectLanding>;
     }
     const { workspace, workspaces, project, isOwner, roles, isClientOnly, activeMembers } = connection;
+    if (projectSelection?.project && project?.id !== projectSelection.project) {
+        return <ProjectLanding><EmptyState title="Project unavailable"
+            description="This link is no longer associated with a project in this workspace." /></ProjectLanding>;
+    }
     if (!project) {
         return (
             <ProjectLanding setupHref={isOwner ? setupHref : undefined}>
@@ -76,45 +81,22 @@ function RealProjectPage({ slug, section, user }) {
         );
     }
     if (roles.length === 0) {
-        return (
-            <ProjectLanding setupHref={isOwner ? setupHref : undefined}>
-                <EmptyState title="Project access required" description="An active project role is required to open this project." />
-            </ProjectLanding>
-        );
+        return <ProjectAssignmentEntry connection={connection} userId={user.id} section={section} onAccepted={retry} />;
     }
     const tools = { workspaceId: workspace.id, projectId: project.id, workspace,
-        userId: user.id, roles, project, members: activeMembers };
+        userId: user.id, roles, project, members: activeMembers, slug };
     if (isClientOnly) {
-        if (["Overview", "Client portal"].includes(section)) return <ClientPortal {...tools} chatHref={`${projectHref}?section=chat`} />;
+        if (["Overview", "Client portal"].includes(section)) return <ClientPortal {...tools} chatHref={routeToProject(slug, "chat")} />;
         if (section === "Chat") return <main className={styles.page} id="main-content" tabIndex={-1}>
             <Link className={`devsphere-button ${styles.workspaceHomeLink}`} href={`${projectHref}?section=client`}>Client portal</Link>
-            <ProjectChat workspaceId={workspace.id} projectId={project.id} userId={user.id} roles={roles} />
+            <ProjectChat workspaceId={workspace.id} projectId={project.id} userId={user.id}
+                roles={roles} requestedChannel={projectSelection?.channel} />
         </main>;
         return <ProjectLanding><EmptyState title="Project access required"
             description="This page is reserved for internal project members."
             actionLabel="Open client portal" actionHref={`${projectHref}?section=client`} /></ProjectLanding>;
     }
-    if (section === "Client portal") return <ClientPortal {...tools} />;
-
-    const sectionLinks = {
-        Overview: projectHref,
-        Members: `${projectHref}?section=members`,
-        ...(roles.includes("PM") ? { "AI Planning": `${projectHref}?section=planning` } : {}),
-        Settings: `${projectHref}?section=settings`,
-        Requirements: `${projectHref}?section=requirements`,
-        Backlog: `${projectHref}?section=backlog`,
-        Board: `${projectHref}?section=board`,
-        Sprints: `${projectHref}?section=sprints`,
-        ...(roles.some((role) => ["PM", "DEVELOPER"].includes(role)) ? { Gantt: `${projectHref}?section=gantt` } : {}),
-        ...(roles.includes("PM") ? { Milestones: `${projectHref}?section=milestones` } : {}),
-        "Control Tower": `${projectHref}?section=control-tower`,
-        GitHub: `${projectHref}?section=github`,
-        Reports: `${projectHref}?section=reports`,
-        Chat: `${projectHref}?section=chat`,
-        "Workspace members": `${projectHref}?section=workspace-members`,
-        ...(roles.some((role) => ["PM", "DEVELOPER"].includes(role)) ? { Capacity: `${projectHref}?section=capacity` } : {}),
-        "Client portal": `${projectHref}?section=client`,
-    };
+    const sectionLinks = availableProjectLinks(slug, roles);
     return (
         <ProjectNavigation workspace={workspace} project={project} workspaces={workspaces}
             section={section} sectionLinks={sectionLinks}>
@@ -124,7 +106,7 @@ function RealProjectPage({ slug, section, user }) {
             ) : section === "Members" ? (
                 <RealProjectMembers connection={connection} user={user} />
             ) : section === "AI Planning" && sectionLinks["AI Planning"] ? (
-                <ProjectPlanning {...tools} />
+                <ProjectPlanning key={projectSelection?.proposal ?? "planning"} {...tools} requestedProposal={projectSelection?.proposal} />
             ) : section === "Gantt" ? (
                 <ProjectSchedule {...tools} planningHref={sectionLinks["AI Planning"]} />
             ) : section === "Milestones" && sectionLinks.Milestones ? (
@@ -134,23 +116,46 @@ function RealProjectPage({ slug, section, user }) {
             ) : section === "Reports" ? (
                 <ProjectReports {...tools} />
             ) : section === "Chat" ? (
-                <NamedChat {...tools} />
+                <NamedChat {...tools} requestedChannel={projectSelection?.channel} />
+            ) : section === "Client portal" && sectionLinks[section] ? (
+                <ClientPortal {...tools} chatHref={sectionLinks.Chat} projectHref={projectHref} />
             ) : section === "Settings" ? (
-                <ProjectSettings {...tools} />
+                <ProjectSettings {...tools} onAccepted={retry} />
             ) : section === "Workspace members" ? (
                 <WorkspaceGovernance {...tools} />
             ) : section === "Capacity" && sectionLinks.Capacity ? (
                 <ProjectCapacity {...tools} />
             ) : ["Requirements", "Backlog", "Board", "Sprints", "Control Tower"].includes(section) ? (
-                <ProjectDelivery {...tools} section={section} />
+                <ProjectDelivery {...tools} section={section} linkedTaskId={projectSelection?.task} />
             ) : (
-                <main className={styles.page}>
+                <main className={styles.page} id="main-content" tabIndex={-1}>
                     <EmptyState title={`${section} is unavailable`}
-                        description="This section is not connected to this project yet." />
+                        description="Your project role does not provide access to this section."
+                        actionLabel="Project overview" actionHref={projectHref} />
                 </main>
             )}
         </ProjectNavigation>
     );
+}
+
+function ProjectAssignmentEntry({ connection, userId, section, onAccepted }) {
+    const { workspace, project, isOwner, roles } = connection;
+    const path = `/api/v1/workspaces/${encodeURIComponent(workspace.id)}/projects/${encodeURIComponent(project.id)}/pm-assignments/current`;
+    const assignment = useResource(isOwner ? null : path);
+    const canOpen = isOwner || (assignment.data?.candidateUserId === userId && assignment.data.status === "PENDING");
+    if (section === "Settings" && canOpen) {
+        return <div className={workspaceStyles.workspaceHome}>
+            <WorkspaceHomeNavbar onSetupPage />
+            <ProjectSettings workspaceId={workspace.id} projectId={project.id} roles={roles} userId={userId}
+                workspace={workspace} onAccepted={onAccepted} />
+        </div>;
+    }
+    return <ProjectLanding>
+        {assignment.pending ? <LoadingState label="Checking project access…" /> :
+            <EmptyState title="Project access required" description="An active project role is required to open this project."
+                actionLabel={canOpen ? "Open project settings" : undefined}
+                actionHref={canOpen ? routeToProject(workspace.slug, "settings") : undefined} />}
+    </ProjectLanding>;
 }
 
 function NamedChat(props) {
@@ -183,6 +188,7 @@ function RealProjectMembers({ connection, user }) {
 
 function PersonalProjectPreview({ slug, section, user }) {
     useWorkspaceUpdates();
+    const { connection } = useWorkspaceProject(slug, user.id);
     const preview = listPersonalProjectPreviews(user).find(({ workspace }) => workspace.slug === slug);
     if (!preview) {
         return <ProjectLanding><EmptyState title="Personal preview unavailable"
@@ -195,7 +201,13 @@ function PersonalProjectPreview({ slug, section, user }) {
     return (
         <ProjectNavigation workspace={workspace} project={project} workspaces={[workspace]}
             section={currentSection} sectionLinks={sectionLinks}>
-            <p role="status" className={styles.page}>Personal preview</p>
+            <div className={styles.page}>
+                <p role="status">Personal preview</p>
+                <Link className="devsphere-button" href={connection?.roles.length
+                    ? routeToProject(slug) : "/workspace-home#my-workspaces"}>
+                    {connection?.roles.length ? "Open live project" : "Open your workspaces"}
+                </Link>
+            </div>
             {currentSection === "Members" ? (
                 <ProjectMembers workspace={workspace} project={project} currentUser={user}
                     canManage previewInvitesSlug={slug}
@@ -209,7 +221,7 @@ function ProjectLanding({ children, setupHref }) {
     return (
         <div className={workspaceStyles.workspaceHome}>
             <WorkspaceHomeNavbar onSetupPage />
-            <main className={styles.page}>
+            <main className={styles.page} id="main-content" tabIndex={-1}>
                 <section className={styles.panel} aria-label="Project access">
                     {children}
                     <div className={styles.actions}>

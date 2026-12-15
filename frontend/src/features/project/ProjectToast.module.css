@@ -1,5 +1,5 @@
 .toast {
-    --toast-accent: #f5ce7e;
+    --toast-accent: light-dark(#784500, #f5ce7e);
     position: fixed;
     z-index: 50;
     inset-inline-end: max(16px, env(safe-area-inset-right));

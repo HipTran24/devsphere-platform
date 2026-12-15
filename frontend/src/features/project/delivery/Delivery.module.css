@@ -21,14 +21,14 @@
 }
 
 :global([data-theme="light"]) .page {
-    --delivery-panel: var(--color-surface, #fff);
-    --delivery-raised: var(--color-surface-raised, #eef3f2);
-    --delivery-border: var(--color-border, #cbd7d4);
-    --delivery-accent: var(--color-primary, #087c70);
-    --delivery-on-accent: var(--color-on-primary, #fff);
-    --delivery-positive: #17683f;
-    --delivery-warning: #805000;
-    --delivery-danger: #a52a2a;
+    --delivery-panel: var(--surface-panel);
+    --delivery-raised: var(--surface-raised);
+    --delivery-border: var(--line-subtle);
+    --delivery-accent: var(--action-accent);
+    --delivery-on-accent: var(--action-text);
+    --delivery-positive: var(--status-good);
+    --delivery-warning: var(--status-warning);
+    --delivery-danger: var(--status-danger);
 }
 
 .heading, .toolbar, .actions {
@@ -186,3 +186,71 @@
 .status[data-state="PASSED"] { color: var(--delivery-positive); }
 .status[data-state="FAILED"] { color: var(--delivery-danger); }
 .status[data-state="PENDING_EVIDENCE"], .status[data-state="STALE_EVIDENCE"] { color: var(--delivery-warning); }
+
+:global(html[data-theme="light"]) .heading {
+    border-bottom: 1px solid var(--line-subtle);
+    padding-block-end: .85rem;
+}
+
+:global(html[data-theme="light"]) .page h1 {
+    font-size: clamp(1.65rem, 3vw, 2.25rem);
+    font-weight: 750;
+    letter-spacing: -.035em;
+}
+
+:global(html[data-theme="light"]) .field :is(input, select, textarea),
+:global(html[data-theme="light"]) :is(.button, .rowButton) {
+    border-color: var(--line-control);
+    background: var(--surface-panel);
+}
+
+:global(html[data-theme="light"]) :is(.button, .rowButton):hover:not(:disabled),
+:global(html[data-theme="light"]) :is(.button, .rowButton)[aria-pressed="true"] {
+    border-color: var(--action-accent);
+    background: var(--surface-selected);
+}
+
+:global(html[data-theme="light"]) .page :is(.primary, .button) {
+    min-height: 40px;
+}
+
+:global(html[data-theme="light"]) .page a.primary {
+    color: var(--action-text);
+}
+
+:global(html[data-theme="light"]) .status {
+    border-radius: 4px;
+    padding: .18rem .4rem;
+    font-weight: 700;
+    background: var(--status-bg, var(--surface-raised));
+}
+
+:global(html[data-theme="light"]) .status:is([data-state="ACTIVE"], [data-state="APPROVED"], [data-state="DONE"], [data-state="PASSED"], [data-state="RESOLVED"]) {
+    --status-bg: var(--surface-selected);
+}
+
+:global(html[data-theme="light"]) .status:is([data-state="BLOCKED"], [data-state="CRITICAL"], [data-state="FAILED"], [data-state="REJECTED"]) {
+    --status-bg: var(--surface-danger);
+}
+
+:global(html[data-theme="light"]) .status:is([data-state="HIGH"], [data-state="IN_REVIEW"], [data-state="PENDING"], [data-state="PENDING_EVIDENCE"], [data-state="STALE_EVIDENCE"]) {
+    --status-bg: var(--surface-warning);
+}
+
+:global(html[data-theme="light"]) .status[data-state="IN_PROGRESS"] {
+    --status-bg: var(--surface-info);
+    color: var(--status-info);
+}
+
+:global(html[data-theme="light"]) .lane {
+    border-block-start: 3px solid var(--lane-emphasis, var(--line-control));
+}
+
+:global(html[data-theme="light"]) .lane:has(.status[data-state="IN_PROGRESS"]) { --lane-emphasis: var(--status-info); }
+:global(html[data-theme="light"]) .lane:has(.status[data-state="IN_REVIEW"]) { --lane-emphasis: var(--status-warning); }
+:global(html[data-theme="light"]) .lane:has(.status[data-state="DONE"]) { --lane-emphasis: var(--status-good); }
+
+:global(html[data-theme="light"]) .table thead {
+    background: var(--surface-nav);
+    color: var(--text-main);
+}

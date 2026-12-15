@@ -314,3 +314,47 @@
 .attachForm input { max-width: 100%; }
 .attachmentName, .chatFileList li > span { overflow-wrap: anywhere; }
 .attachmentName { color: var(--tools-muted); font-size: .82rem; }
+
+:global(html[data-theme="light"]) .tools {
+    --tools-selected: var(--surface-selected);
+    --tools-good: var(--status-good);
+    --tools-good-bg: var(--surface-selected);
+    --tools-warn: var(--status-warning);
+    --tools-warn-bg: var(--surface-warning);
+    --tools-bad: var(--status-danger);
+    --tools-bad-bg: var(--surface-danger);
+}
+
+:global(html[data-theme="light"]) .tools h1 {
+    font-size: clamp(1.65rem, 3vw, 2.25rem);
+    letter-spacing: -.035em;
+}
+
+:global(html[data-theme="light"]) .tools :is(button:not(.primary, .textButton), input, select, textarea) {
+    border-color: var(--line-control);
+}
+
+:global(html[data-theme="light"]) :is(.channels, .conversation, .evidenceActivity, .reportIndex) > .sectionHeading {
+    background: var(--surface-nav);
+    border-start-start-radius: 8px;
+    border-start-end-radius: 8px;
+}
+
+:global(html[data-theme="light"]) :is(.channels, .evidenceActivity) li button:not([aria-pressed="true"]) {
+    border-color: transparent;
+}
+
+:global(html[data-theme="light"]) :is(.channels, .evidenceActivity) li button[aria-pressed="true"] {
+    border-color: var(--action-accent);
+    color: var(--action-accent);
+    font-weight: 700;
+}
+
+:global(html[data-theme="light"]) .documentHeader {
+    border-block-end: 2px solid var(--action-accent);
+}
+
+:global(html[data-theme="light"]) .table thead th {
+    color: var(--text-main);
+    font-weight: 650;
+}

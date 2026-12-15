@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { projectHref } from "../project-routes";
 import { CalendarRange, RefreshCw } from "lucide-react";
 import { apiFetch } from "../../../lib/api-client";
 import EmptyState from "../../../components/ui/EmptyState";
@@ -10,10 +11,12 @@ import LoadingState from "../../../components/ui/LoadingState";
 import { activeScheduleAxis, browserScheduleTimeZone, filterScheduleEntries, scheduleBar, scheduleDate, scheduleRole, scheduleStatus } from "./active-schedule.js";
 import styles from "./ProjectSchedule.module.css";
 
-export default function ProjectSchedule({ workspaceId, projectId, userId, roles, planningHref }) {
+export default function ProjectSchedule({ workspaceId, projectId, userId, roles, planningHref, slug }) {
     const role = scheduleRole(roles);
     if (!role || !userId || !workspaceId || !projectId) {
-        return <EmptyState compact title="Schedule access required" description="The project schedule is available to project managers and developers." />;
+        return <main className={styles.schedule} id="main-content" tabIndex={-1}>
+            <EmptyState compact title="Schedule access required" description="The project schedule is available to project managers and developers." />
+        </main>;
     }
     return (
         <ActiveSchedule
@@ -21,11 +24,12 @@ export default function ProjectSchedule({ workspaceId, projectId, userId, roles,
             path={`/api/v1/workspaces/${encodeURIComponent(workspaceId)}/projects/${encodeURIComponent(projectId)}/schedule`}
             role={role}
             planningHref={role === "PM" ? planningHref : undefined}
+            slug={slug}
         />
     );
 }
 
-function ActiveSchedule({ path, role, planningHref }) {
+function ActiveSchedule({ path, role, planningHref, slug }) {
     const [revision, setRevision] = useState(0);
     const [loaded, setLoaded] = useState(null);
     const [search, setSearch] = useState("");
@@ -51,7 +55,7 @@ function ActiveSchedule({ path, role, planningHref }) {
     const displayTimeZone = hasVersion ? browserScheduleTimeZone(result.data.timeZone) : null;
 
     return (
-        <section className={styles.schedule} aria-labelledby="active-schedule-title">
+        <main className={styles.schedule} id="main-content" tabIndex={-1} aria-labelledby="active-schedule-title">
             <header className={styles.heading}>
                 <div>
                     <h1 id="active-schedule-title">Gantt</h1>
@@ -77,13 +81,13 @@ function ActiveSchedule({ path, role, planningHref }) {
                     title={role === "PM" ? "No scheduled tasks" : "No scheduled tasks assigned to you"}
                     description={role === "PM" ? "The active schedule has no visible work items." : "Tasks appear here when they are assigned to you in the active schedule."} />
             ) : (
-                <ScheduleTable entries={result.data.entries} timeZone={displayTimeZone} search={search} setSearch={setSearch} filter={filter} setFilter={setFilter} />
+                <ScheduleTable entries={result.data.entries} timeZone={displayTimeZone} search={search} setSearch={setSearch} filter={filter} setFilter={setFilter} slug={slug} />
             )}
-        </section>
+        </main>
     );
 }
 
-function ScheduleTable({ entries, timeZone, search, setSearch, filter, setFilter }) {
+function ScheduleTable({ entries, timeZone, search, setSearch, filter, setFilter, slug }) {
     const rows = filterScheduleEntries(entries, filter, search);
     const axis = activeScheduleAxis(entries);
     const formatter = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short", timeZone });
@@ -128,7 +132,9 @@ function ScheduleTable({ entries, timeZone, search, setSearch, filter, setFilter
                         <tbody>
                             {rows.map((entry) => (
                                 <tr key={entry.workItemId} data-done={entry.status === "DONE"}>
-                                    <th scope="row"><small>{entry.itemKey}</small><strong>{entry.title}</strong></th>
+                                    <th scope="row"><small>{entry.itemKey}</small><strong>{slug
+                                        ? <Link href={projectHref(slug, "backlog", { task: entry.workItemId })}>{entry.title}</Link>
+                                        : entry.title}</strong></th>
                                     <td>{scheduleStatus(entry.status)}{entry.frozen && <small className={styles.frozen}>Dates frozen</small>}</td>
                                     <td><time dateTime={entry.startAt}>{scheduleDate(entry.startAt, formatter)}</time></td>
                                     <td><time dateTime={entry.finishAt}>{scheduleDate(entry.finishAt, formatter)}</time></td>

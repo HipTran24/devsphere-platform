@@ -2033,7 +2033,7 @@
 .dialog {
     --schedule-surface: light-dark(#f8fbfa, #121214);
     --schedule-border: color-mix(in srgb, var(--color-white) 10%, var(--schedule-surface));
-    --schedule-muted: #a1a1aa;
+    --schedule-muted: light-dark(#405451, #a1a1aa);
     max-height: calc(100dvh - 32px);
     width: min(100% - 32px, 490px);
     padding: clamp(20px, 5vw, 28px);

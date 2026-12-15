@@ -254,11 +254,11 @@ textarea.inlineTitle:is(:hover, :focus) {
 }
 
 .status[data-status="Missing evidence"] {
-    --criterion-tone: #fbbf24;
+    --criterion-tone: light-dark(#784500, #fbbf24);
 }
 
 .status[data-status="Not met"] {
-    --criterion-tone: #fca5a5;
+    --criterion-tone: light-dark(#922428, #fca5a5);
 }
 
 .evidenceList {

@@ -54,8 +54,8 @@
 }
 
 .segmentBtnActive {
-  background-color: #2563eb;
-  color: light-dark(#1c211f, #ffffff);
+  background-color: light-dark(#06594f, #2563eb);
+  color: #ffffff;
   font-weight: 600;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
 }
@@ -81,8 +81,8 @@
 }
 
 .criticalToggleActive {
-  background-color: #dc2626;
-  color: light-dark(#1c211f, #ffffff);
+  background-color: light-dark(#922428, #dc2626);
+  color: #ffffff;
   border-color: #ef4444;
   box-shadow: 0 0 12px rgba(239, 68, 68, 0.4);
 }
@@ -245,8 +245,8 @@
   position: absolute;
   top: -24px;
   left: -20px;
-  background-color: #ef4444;
-  color: light-dark(#1c211f, #ffffff);
+  background-color: light-dark(#922428, #ef4444);
+  color: #ffffff;
   font-size: 0.65rem;
   font-weight: 700;
   padding: 2px 6px;
@@ -302,7 +302,7 @@
   padding: 0 12px;
   font-size: 0.75rem;
   font-weight: 600;
-  color: light-dark(#99710a, #fbbf24);
+  color: light-dark(#784500, #fbbf24);
   background-color: light-dark(#f6f9f8, #14171d);
   border-right: 1px solid light-dark(rgb(31 57 53 / 0.08), rgba(255, 255, 255, 0.08));
   display: flex;
@@ -338,7 +338,7 @@
 .milestoneText {
   font-size: 0.75rem;
   font-weight: 600;
-  color: light-dark(#997d0a, #fef3c7);
+  color: light-dark(#784500, #fef3c7);
   white-space: nowrap;
   background-color: light-dark(rgb(252 255 254 / 0.6), rgba(0, 0, 0, 0.6));
   padding: 2px 6px;

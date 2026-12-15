@@ -30,19 +30,26 @@
 
 html[data-theme="light"] {
   --surface-panel: #ffffff;
-  --surface-raised: #eef3f2;
-  --surface-nav: #f7f9f9;
-  --text-main: #172322;
-  --text-muted: #52635f;
-  --line-subtle: #cbd7d4;
-  --action-fill: #087469;
+  --surface-raised: #edf3f2;
+  --surface-nav: #f2f7f6;
+  --surface-selected: #e1f2eb;
+  --surface-info: #e9f2ff;
+  --surface-warning: #fff0cf;
+  --surface-danger: #fce9e8;
+  --text-main: #102321;
+  --text-muted: #405451;
+  --line-subtle: #b5c8c2;
+  --line-control: #738982;
+  --focus-ring-color: #06594f;
+  --action-fill: #06594f;
   --action-text: #ffffff;
-  --action-accent: #087469;
-  --status-good: #17683f;
-  --status-warning: #805000;
-  --status-danger: #a52a2a;
+  --action-accent: #06594f;
+  --status-good: #155c36;
+  --status-info: #234e85;
+  --status-warning: #784500;
+  --status-danger: #922428;
   --color-black: #ffffff;
-  --color-white: #172322;
+  --color-white: var(--text-main);
   --color-primary: var(--action-accent);
   --color-card: var(--surface-panel);
   --color-text-secondary: var(--text-muted);
@@ -157,4 +164,16 @@ main[tabindex="-1"]:focus {
   opacity: 0.6;
   cursor: not-allowed;
   box-shadow: none;
+}
+
+html[data-theme="light"] .devsphere-button:not(.devsphere-button-primary) {
+  border-color: var(--line-control);
+  background-color: var(--surface-panel);
+  color: var(--text-main);
+}
+
+html[data-theme="light"] .devsphere-button:not(.devsphere-button-primary):hover:not(:disabled) {
+  border-color: var(--action-accent);
+  background-color: var(--surface-selected);
+  color: var(--action-accent);
 }

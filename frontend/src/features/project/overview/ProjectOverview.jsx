@@ -13,7 +13,7 @@ export default function ProjectOverview({ project, projectHref, backlogCount, se
     const requirementsHref = sectionLinks ? sectionLinks.Requirements : `${projectHref}?section=requirements`;
     const backlogHref = sectionLinks ? sectionLinks.Backlog : `${projectHref}?section=backlog`;
     return (
-        <main className={styles.page}>
+        <main className={styles.page} id="main-content" tabIndex={-1}>
             <section className={styles.block} aria-labelledby="overview-project">
                 <div className={styles.header}>
                     <h1 id="overview-project">{project.projectKey} · {project.name}</h1>

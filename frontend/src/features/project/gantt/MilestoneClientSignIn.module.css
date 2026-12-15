@@ -169,15 +169,15 @@
     padding: 9px 14px;
     border: 1px solid light-dark(#68827c, #fff);
     border-radius: 13px;
-    background: light-dark(#22302d, #f1f1f2);
+    background: light-dark(#06594f, #f1f1f2);
     box-shadow: 0 7px 27px #ffffff1a;
-    color: #111115;
+    color: light-dark(#fff, #111115);
     font: inherit;
     font-weight: 650;
     cursor: pointer;
     transition: background-color 160ms, box-shadow 160ms, transform 160ms;
 }
-.submit:hover:not(:disabled) { background: light-dark(#22302d, #fff); box-shadow: 0 7px 30px #ffffff35; }
+.submit:hover:not(:disabled) { background: light-dark(#07473f, #fff); box-shadow: 0 7px 30px #ffffff35; }
 .submit:active:not(:disabled) { transform: scale(.985); }
 .submit:disabled { cursor: wait; }
 .error {

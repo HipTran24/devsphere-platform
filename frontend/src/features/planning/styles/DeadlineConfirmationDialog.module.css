@@ -63,7 +63,7 @@
 }
 
 .titleIconCheck {
-  color: #10b981;
+  color: light-dark(#155c36, #10b981);
 }
 
 .dialogTitle {
@@ -139,7 +139,7 @@
 .successHeading {
   font-size: 0.9375rem;
   font-weight: 700;
-  color: light-dark(#178c5e, #6ee7b7);
+  color: light-dark(#155c36, #6ee7b7);
   margin: 0;
   display: flex;
   align-items: center;
@@ -148,7 +148,7 @@
 
 .successText {
   font-size: 0.8125rem;
-  color: light-dark(#109350, #d1fae5);
+  color: light-dark(#155c36, #d1fae5);
   margin: 0;
   line-height: 1.5;
 }
@@ -282,8 +282,8 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  background-color: #2563eb;
-  color: light-dark(#1c211f, #ffffff);
+  background-color: light-dark(#06594f, #2563eb);
+  color: #ffffff;
   border: none;
   font-size: 0.875rem;
   font-weight: 600;
@@ -295,7 +295,7 @@
 }
 
 .btnSubmit:hover:not(:disabled) {
-  background-color: #1d4ed8;
+  background-color: light-dark(#07473f, #1d4ed8);
   transform: translateY(-1px);
 }
 

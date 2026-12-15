@@ -78,3 +78,26 @@
 .days input { width: auto; min-height: auto; accent-color: var(--accent); }
 .deadlineConfirmation { display: flex; align-items: center; gap: 10px; }
 .deadlineConfirmation input { width: 18px; height: 18px; min-height: 0; flex: none; accent-color: var(--accent); }
+
+:global(html[data-theme="light"]) .page :is(input, select, textarea) {
+    border-color: var(--line-control);
+}
+
+:global(html[data-theme="light"]) .top {
+    border-bottom-color: var(--action-accent);
+}
+
+:global(html[data-theme="light"]) .table thead {
+    color: var(--text-main);
+    background: var(--surface-selected);
+}
+
+:global(html[data-theme="light"]) .navigation [aria-current] {
+    color: var(--action-accent);
+    background: var(--surface-selected);
+    border-color: var(--action-accent);
+}
+
+:global(html[data-theme="light"]) .timeline > li {
+    border-left-color: var(--line-control);
+}

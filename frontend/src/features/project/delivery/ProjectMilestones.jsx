@@ -16,7 +16,7 @@ export default function ProjectMilestones({ workspaceId, projectId, userId, role
     const allowed = session?.isReal && session.user.id === userId && workspaceId && projectId && roles.includes("PM");
 
     return (
-        <main className={styles.page}>
+        <main className={styles.page} id="main-content" tabIndex={-1}>
             <SectionHeader title="Milestones" />
             {allowed ? <MilestoneWorkspace key={JSON.stringify([userId, workspaceId, projectId])} api={api} />
                 : <NoRecords title="Milestone preparation is unavailable" description="An active project manager can prepare and publish milestones." />}

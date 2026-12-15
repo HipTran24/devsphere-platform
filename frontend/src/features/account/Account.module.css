@@ -115,3 +115,17 @@
     .notificationTitle { flex-direction: column; }
     .notifications li { padding: 22px 4px; gap: 10px; }
 }
+
+:global(html[data-theme="light"]) .sidebar a[aria-current="page"] {
+    box-shadow: inset 3px 0 0 var(--action-accent);
+    font-weight: 700;
+}
+
+:global(html[data-theme="light"]) .form input,
+:global(html[data-theme="light"]) .main button:not(.primary, .danger) {
+    border-color: var(--line-control);
+}
+
+:global(html[data-theme="light"]) .notifications .unread {
+    background: var(--surface-selected);
+}

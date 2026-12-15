@@ -105,7 +105,7 @@ dialog.workDetailDrawer {
 }
 
 .workDetailStatus {
-    --work-status-color: #a1a1aa;
+    --work-status-color: light-dark(#405451, #a1a1aa);
     position: relative;
     gap: 8px;
     padding: 5px 10px 5px 24px;
@@ -126,11 +126,11 @@ dialog.workDetailDrawer {
 }
 
 .workDetailStatus[data-status="In progress"] {
-    --work-status-color: #60a5fa;
+    --work-status-color: light-dark(#234e85, #60a5fa);
 }
 
 .workDetailStatus[data-status="In review"] {
-    --work-status-color: #fbbf24;
+    --work-status-color: light-dark(#784500, #fbbf24);
 }
 
 .workDetailStatus[data-status="Done"] {
@@ -213,11 +213,11 @@ dialog.workDetailDrawer {
 }
 
 .workDetailPanel [data-tone="blue"] {
-    --work-detail-tone: #83c9ff;
+    --work-detail-tone: light-dark(#234e85, #83c9ff);
 }
 
 .workDetailPanel [data-tone="violet"] {
-    --work-detail-tone: #c6a7f8;
+    --work-detail-tone: light-dark(#5a377f, #c6a7f8);
 }
 
 .workDetailPanel [data-tone="teal"] {
@@ -225,7 +225,7 @@ dialog.workDetailDrawer {
 }
 
 .workDetailPanel [data-tone="amber"] {
-    --work-detail-tone: #fbbf24;
+    --work-detail-tone: light-dark(#784500, #fbbf24);
 }
 
 .workDetailSection > :is(h3, summary) svg,
@@ -1143,11 +1143,11 @@ dl.progressValues {
 }
 
 :is(.status, .workItemStatusCounts > span)[data-status="In progress"] {
-    --status-color: #9cc9f5;
+    --status-color: light-dark(#234e85, #9cc9f5);
 }
 
 :is(.status, .workItemStatusCounts > span)[data-status="In review"] {
-    --status-color: #fbbf24;
+    --status-color: light-dark(#784500, #fbbf24);
 }
 
 :is(.status, .workItemStatusCounts > span)[data-status="Done"] {
@@ -1306,7 +1306,7 @@ dl.progressValues {
 .workTypeIcon[data-type="Subtask"] { color: light-dark(#410c97, #c6a7f8); }
 
 .bugBadge {
-    --bug-color: #ffb071;
+    --bug-color: light-dark(#8b4015, #ffb071);
     flex: none;
     padding: 1px 6px;
     border: 1px solid color-mix(in srgb, var(--bug-color) 36%, transparent);
