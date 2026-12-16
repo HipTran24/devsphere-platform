@@ -156,7 +156,7 @@ function ReportBlockerForm({ formRef, item, items, keyFor, pending, notifiesPm, 
 }
 
 export function TaskReviewControls({ item, items, keyFor, permissions, initialAction, onAction, onOpenCriterion, onOpenWorkItem, onOpenDependencies,
-    notifiesPm, githubDemo, blockerLabel = "Blocked", dependencyWaitLabel = "Blocked · Waiting for dependencies to finish." }) {
+    notifiesPm, githubDemo, liveGitHub, blockerLabel = "Blocked", dependencyWaitLabel = "Blocked · Waiting for dependencies to finish." }) {
     const actions = taskReviewActions(item, permissions);
     const waiting = permissions.hasUnfinishedDependencies;
     const blockedAction = waiting && (
@@ -351,9 +351,11 @@ export function TaskReviewControls({ item, items, keyFor, permissions, initialAc
                             ) : (
                                 <>
                                     <PullRequestField criteria={criteria} />
-                                    <p className={styles.hint}>In this demo, confirm the PR and checks manually.</p>
-                                    <label className={styles.check}><input name="merged" type="checkbox" required /> PR merged</label>
-                                    <label className={styles.check}><input name="checksPassed" type="checkbox" required /> Required checks passed</label>
+                                    {liveGitHub ? <p className={styles.hint}>GitHub verifies the linked PR merge and required workflow when you submit.</p> : <>
+                                        <p className={styles.hint}>In this demo, confirm the PR and checks manually.</p>
+                                        <label className={styles.check}><input name="merged" type="checkbox" required /> PR merged</label>
+                                        <label className={styles.check}><input name="checksPassed" type="checkbox" required /> Required checks passed</label>
+                                    </>}
                                 </>
                             )) : criteria.length > 0 && requiredKind !== "manual"
                                 ? <label>Note for PM (optional)<textarea name="evidence" rows={2} /></label>
@@ -411,8 +413,8 @@ function GitHubSubmissionSummary({ github }) {
 export function TaskReviewEvidence({ evidence, isSubmission, shownInCriterion }) {
     if (!evidence || (evidence.kind !== "code" && !evidence.note)) return null;
     const isCode = evidence.kind === "code";
-    const showManualChecks = isCode && evidence.githubDemo?.state !== "ready";
-    if (shownInCriterion && !showManualChecks) return null;
+    const showManualChecks = isCode && !evidence.githubVerified && evidence.githubDemo?.state !== "ready";
+    if (shownInCriterion && !showManualChecks && !evidence.githubVerified) return null;
 
     return (
         <div className={shownInCriterion ? styles.submissionChecks : styles.evidence}>
@@ -427,6 +429,7 @@ export function TaskReviewEvidence({ evidence, isSubmission, shownInCriterion })
                 </>
             )}
             {showManualChecks && <span className={styles.hint}>Merge and checks were reported by the Developer.</span>}
+            {evidence.githubVerified && <span className={styles.hint}>GitHub verified {evidence.githubVerified.workflow} on {evidence.githubVerified.sha.slice(0, 7)}.</span>}
         </div>
     );
 }

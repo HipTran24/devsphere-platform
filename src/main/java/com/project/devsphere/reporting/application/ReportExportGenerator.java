@@ -20,6 +20,10 @@ public final class ReportExportGenerator {
     public record ContentRow(String label, String value) {}
 
     public static byte[] generatePdf(Report report, String projectName) {
+        return generatePdf(report, projectName, report.getContent());
+    }
+
+    static byte[] generatePdf(Report report, String projectName, Map<String, Object> content) {
         String title = "DevSphere Report: " + (report.getType() != null ? report.getType().name() : "SUMMARY");
         String proj = projectName != null ? projectName : "Project";
         String type = report.getType() != null ? report.getType().name() : "";
@@ -44,7 +48,7 @@ public final class ReportExportGenerator {
         textStream.append("0 -16 Td\n");
         textStream.append("(").append(escapePdf(sanitizePdfAscii("Published: " + pub))).append(") Tj\n");
 
-        List<String> contentLines = buildPdfContentLines(report.getContent());
+        List<String> contentLines = buildPdfContentLines(content);
         if (!contentLines.isEmpty()) {
             textStream.append("0 -10 Td\n");
             textStream.append("/F1 10 Tf\n");
@@ -95,6 +99,10 @@ public final class ReportExportGenerator {
     }
 
     public static byte[] generateXlsx(Report report, String projectName) {
+        return generateXlsx(report, projectName, report.getContent());
+    }
+
+    static byte[] generateXlsx(Report report, String projectName, Map<String, Object> content) {
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         try (ZipOutputStream zos = new ZipOutputStream(baos, StandardCharsets.UTF_8)) {
 
@@ -151,7 +159,7 @@ public final class ReportExportGenerator {
             rows.add(new ContentRow("Period Start", report.getPeriodStart() != null ? report.getPeriodStart().toString() : ""));
             rows.add(new ContentRow("Period End", report.getPeriodEnd() != null ? report.getPeriodEnd().toString() : ""));
             rows.add(new ContentRow("Published At", report.getPublishedAt() != null ? report.getPublishedAt().toString() : "N/A"));
-            rows.addAll(extractContentRows(report.getContent()));
+            rows.addAll(extractContentRows(content));
 
             StringBuilder sheetXml = new StringBuilder();
             sheetXml.append("""

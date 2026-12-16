@@ -13,6 +13,7 @@ public class GitHubAppProperties {
     private String privateKeyPem;
     private String apiBaseUrl = "https://api.github.com";
     private boolean allowLoopbackApi = false;
+    private String repositoryGrants = "";
     private long connectTimeoutMs = 5000L;
     private long requestTimeoutMs = 30000L;
 
@@ -54,6 +55,14 @@ public class GitHubAppProperties {
 
     public void setAllowLoopbackApi(boolean allowLoopbackApi) {
         this.allowLoopbackApi = allowLoopbackApi;
+    }
+
+    public String getRepositoryGrants() {
+        return repositoryGrants;
+    }
+
+    public void setRepositoryGrants(String repositoryGrants) {
+        this.repositoryGrants = repositoryGrants;
     }
 
     public long getConnectTimeoutMs() {

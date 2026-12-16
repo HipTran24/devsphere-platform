@@ -4,6 +4,8 @@ import AuthProvider from "../features/auth/components/AuthProvider";
 import SkipLink from "../components/ui/SkipLink";
 import { themeBootstrap } from "../features/appearance/theme";
 import ThemeControl from "../features/appearance/ThemeControl";
+import { LocaleProvider } from "../features/appearance/LocaleProvider";
+import { localeBootstrap } from "../features/appearance/locale";
 import AppErrorBoundary from "../components/ui/AppErrorBoundary";
 
 const plusJakartaSans = Plus_Jakarta_Sans({
@@ -15,6 +17,7 @@ const plusJakartaSans = Plus_Jakarta_Sans({
 export const metadata = {
     title: "DevSphere",
     description: "Software project management platform",
+    icons: { icon: { url: "/devsphere-logo.png", type: "image/png", sizes: "512x512" } },
 };
 
 export default function RootLayout({ children }) {
@@ -22,14 +25,16 @@ export default function RootLayout({ children }) {
     return (
         <html lang="en" className={plusJakartaSans.variable} suppressHydrationWarning>
             <head>
-                <script dangerouslySetInnerHTML={{ __html: themeBootstrap }} />
+                <script dangerouslySetInnerHTML={{ __html: themeBootstrap + ";\n" + localeBootstrap }} />
             </head>
             <body>
-                <SkipLink />
-                <ThemeControl />
-                <AuthProvider>
-                    <AppErrorBoundary>{children}</AppErrorBoundary>
-                </AuthProvider>
+                <LocaleProvider>
+                    <SkipLink />
+                    <ThemeControl />
+                    <AuthProvider>
+                        <AppErrorBoundary>{children}</AppErrorBoundary>
+                    </AuthProvider>
+                </LocaleProvider>
             </body>
         </html>
     );

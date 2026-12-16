@@ -18,10 +18,10 @@ export function displayStatus(value) {
     return typeof value === "string" && value ? value.toLowerCase().replaceAll("_", " ").replace(/^./, (char) => char.toUpperCase()) : "Not set";
 }
 
-export function displayDate(value) {
+export function displayDate(value, locale = "en-GB") {
     const time = Date.parse(value);
     return Number.isFinite(time)
-        ? new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: "UTC" }).format(time) : "Not set";
+        ? new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" }).format(time) : "Not set";
 }
 
 export function ActionResult({ action, className, errorClassName }) {

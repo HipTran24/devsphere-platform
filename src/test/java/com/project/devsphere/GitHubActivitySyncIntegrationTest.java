@@ -3,6 +3,7 @@ package com.project.devsphere;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import com.project.devsphere.gitintegration.application.GitHubActivitySyncService;
 import com.project.devsphere.identity.domain.SessionTokens;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -20,6 +21,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import javax.crypto.Mac;
@@ -34,6 +36,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.StreamSupport;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -59,6 +62,7 @@ public class GitHubActivitySyncIntegrationTest {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private TransactionTemplate tx;
     @Autowired private SessionTokens sessionTokens;
+    @Autowired private GitHubActivitySyncService syncService;
     @MockitoBean private JavaMailSender mailSender;
 
     private final ObjectMapper json = new ObjectMapper().registerModule(new JavaTimeModule());
@@ -226,6 +230,110 @@ public class GitHubActivitySyncIntegrationTest {
                 repoId, workspaceId, projectId, githubRepoId, fullName, now, now
         );
         return repoId;
+    }
+
+    @Test
+    void linksOnlyAnUnmatchedPullRequestAndPreservesItsManualLinkDuringSync() throws Exception {
+        UUID manager = createUser("pm-link@example.test", "Project manager", "ACTIVE", "USER", true);
+        UUID developer = createUser("dev-link@example.test", "Assigned developer", "ACTIVE", "USER", true);
+        UUID client = createUser("client-link@example.test", "Project client", "ACTIVE", "USER", true);
+        String pmToken = issueAccessToken(manager);
+        String developerToken = issueAccessToken(developer);
+        String clientToken = issueAccessToken(client);
+        UUID workspace = createWorkspace(manager, "ws-link", "Link workspace");
+        UUID project = createProject(workspace, "LINK", "Link project", manager);
+        addWorkspaceMember(workspace, developer, "MEMBER");
+        addWorkspaceMember(workspace, client, "MEMBER");
+        addProjectMemberWithRole(project, workspace, developer, "DEVELOPER", manager);
+        addProjectMemberWithRole(project, workspace, client, "CLIENT", manager);
+        UUID repository = connectRepositoryDirectly(workspace, project, 10009L, "devsphere-org/link-repo");
+        UUID assigned = jdbc.queryForObject("""
+                INSERT INTO work_items (project_id, title, type, assignee_id)
+                VALUES (?, 'Assigned integration work', 'TASK', ?) RETURNING id
+                """, UUID.class, project, developer);
+        UUID unassigned = jdbc.queryForObject("""
+                INSERT INTO work_items (project_id, title, type)
+                VALUES (?, 'Unassigned integration work', 'TASK') RETURNING id
+                """, UUID.class, project);
+
+        final int pullNumber = 40;
+        String currentHead = "a".repeat(40);
+        String previousHead = "b".repeat(40);
+        syncService.syncPullRequestMap(project, repository, Map.of("number", pullNumber, "title", "Unmatched pull",
+                "head", Map.of("sha", currentHead), "devsphereManualWorkItemLink", true), null, null, Instant.now());
+        UUID activity = jdbc.queryForObject("""
+                SELECT id FROM github_activities WHERE repository_id = ? AND kind = 'PULL_REQUEST' AND pr_number = ?
+                """, UUID.class, repository, pullNumber);
+        assertThat(jdbc.queryForObject("SELECT payload ->> 'devsphereManualWorkItemLink' FROM github_activities WHERE id = ?",
+                String.class, activity)).isNull();
+
+        EvidenceIds unlinked = seedEvidence(project, repository, null, currentHead, pullNumber, 3001);
+        seedEvidence(project, repository, null, previousHead, pullNumber, 3002);
+        EvidenceIds direct = seedEvidence(project, repository, assigned, previousHead, pullNumber, 3003);
+        EvidenceIds otherTask = seedEvidence(project, repository, unassigned, currentHead, pullNumber, 3004);
+        String scope = "/api/v1/workspaces/" + workspace + "/projects/" + project;
+        String activities = scope + "/github/activities";
+        String path = activities + "/" + activity + "/work-item";
+        assertThat(workItemEvidence(scope + "/ci-runs", pmToken, assigned)).containsExactly(direct.ciRun());
+        assertThat(workItemEvidence(scope + "/code-reviews", pmToken, assigned)).containsExactly(direct.review());
+        mvc.perform(link(path, clientToken, assigned)).andExpect(status().isForbidden());
+        mvc.perform(link(path, developerToken, unassigned)).andExpect(status().isForbidden());
+        mvc.perform(link(path, pmToken, UUID.randomUUID())).andExpect(status().isNotFound());
+        mvc.perform(link(path, developerToken, assigned)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.workItemId").value(assigned.toString()));
+        assertThat(workItemEvidence(scope + "/ci-runs", pmToken, assigned))
+                .containsExactlyInAnyOrder(direct.ciRun(), unlinked.ciRun());
+        assertThat(workItemEvidence(scope + "/code-reviews", pmToken, assigned))
+                .containsExactlyInAnyOrder(direct.review(), unlinked.review());
+        assertThat(workItemEvidence(scope + "/ci-runs", pmToken, unassigned)).containsExactly(otherTask.ciRun());
+        assertThat(workItemEvidence(scope + "/code-reviews", pmToken, unassigned)).containsExactly(otherTask.review());
+        assertThat(jdbc.queryForObject("SELECT work_item_id FROM ci_runs WHERE id = ?", UUID.class, unlinked.ciRun())).isNull();
+        assertThat(jdbc.queryForObject("SELECT work_item_id FROM code_reviews WHERE id = ?", UUID.class, unlinked.review())).isNull();
+        mvc.perform(link(path, developerToken, assigned)).andExpect(status().isOk());
+        mvc.perform(link(path, pmToken, unassigned)).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("GITHUB_ACTIVITY_ALREADY_LINKED"));
+
+        String differentKey = jdbc.queryForObject("SELECT item_key FROM work_items WHERE id = ?", String.class, unassigned);
+        syncService.syncPullRequestMap(project, repository,
+                Map.of("number", pullNumber, "title", differentKey + ": renamed pull"), null, null, Instant.now());
+        mvc.perform(get(activities).param("workItemId", assigned.toString())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + pmToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(activity.toString()))
+                .andExpect(jsonPath("$[0].title").value(differentKey + ": renamed pull"));
+        assertThat(jdbc.queryForList("""
+                SELECT actor_id FROM audit_logs WHERE entity_id = ? AND action = 'GITHUB_PULL_REQUEST_LINKED'
+                """, UUID.class, activity)).containsExactly(developer);
+
+        jdbc.update("UPDATE github_repositories SET active = false WHERE id = ?", repository);
+        mvc.perform(link(path, pmToken, assigned)).andExpect(status().isNotFound());
+    }
+
+    private MockHttpServletRequestBuilder link(String path, String token, UUID workItemId) {
+        return patch(path).header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"workItemId\":\"" + workItemId + "\"}");
+    }
+
+    private record EvidenceIds(UUID ciRun, UUID review) {}
+
+    private EvidenceIds seedEvidence(UUID project, UUID repository, UUID workItem, String head, int pullNumber, long runId) {
+        UUID ciRun = jdbc.queryForObject("""
+                INSERT INTO ci_runs (project_id, repository_id, work_item_id, head_sha, pr_number, github_run_id)
+                VALUES (?, ?, ?, ?, ?, ?) RETURNING id
+                """, UUID.class, project, repository, workItem, head, pullNumber, runId);
+        UUID review = jdbc.queryForObject("""
+                INSERT INTO code_reviews (project_id, repository_id, work_item_id, head_sha, pr_number, scope, reviewer_kind)
+                VALUES (?, ?, ?, ?, ?, 'PR', 'AI') RETURNING id
+                """, UUID.class, project, repository, workItem, head, pullNumber);
+        return new EvidenceIds(ciRun, review);
+    }
+
+    private List<UUID> workItemEvidence(String path, String token, UUID workItemId) throws Exception {
+        var result = mvc.perform(get(path).header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .param("workItemId", workItemId.toString()))
+                .andExpect(status().isOk()).andReturn();
+        return StreamSupport.stream(json.readTree(result.getResponse().getContentAsString()).spliterator(), false)
+                .map(node -> UUID.fromString(node.path("id").asText())).toList();
     }
 
     // =========================================================================

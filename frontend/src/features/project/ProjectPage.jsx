@@ -36,6 +36,8 @@ import WorkspaceGovernance from "../governance/WorkspaceGovernance";
 import ProjectCapacity from "../governance/ProjectCapacity";
 import ClientPortal from "../governance/ClientPortal";
 import { availableProjectLinks, projectHref as routeToProject } from "./project-routes";
+import DemoGitHub from "./github/ProjectGitHub";
+import DemoReports, { LiveProjectReports } from "./reports/ProjectReports";
 import styles from "./ProjectPage.module.css";
 
 export default function ProjectPage(props) {
@@ -114,7 +116,7 @@ function RealProjectPage({ slug, section, user, projectSelection }) {
             ) : section === "GitHub" ? (
                 <ProjectGitHub {...tools} />
             ) : section === "Reports" ? (
-                <ProjectReports {...tools} />
+                roles.includes("PM") ? <LiveProjectReports {...tools} userEmail={user.email} /> : <ProjectReports {...tools} />
             ) : section === "Chat" ? (
                 <NamedChat {...tools} requestedChannel={projectSelection?.channel} />
             ) : section === "Client portal" && sectionLinks[section] ? (
@@ -238,7 +240,7 @@ function ProjectLanding({ children, setupHref }) {
     );
 }
 
-function DemoProjectPage({ slug, section: requestedSection, linkedTaskId, focusLinkedComments, localGanttSubject, openScheduleProposals, session }) {
+function DemoProjectPage({ slug, section: requestedSection, linkedTaskId, focusLinkedComments, localGanttSubject, openScheduleProposals, reportsPreview, githubAccountResult, session }) {
     const email = session.user.email || "";
     useWorkspaceUpdates();
     const workspaces = workspaceList(email);
@@ -253,10 +255,26 @@ function DemoProjectPage({ slug, section: requestedSection, linkedTaskId, focusL
     const canEdit = isProjectManager(project, workspace, session.user);
     const localGantt = canEdit && localGanttSubject === email;
     const member = workspace?.members?.find((entry) => entry.status === "ACTIVE" && entry.email?.toLowerCase() === email.toLowerCase());
-    const canViewBoard = canEdit || Boolean(member && project && projectMemberRole(project, member) === "Developer");
-    const sectionAllowed = requestedSection === "Control Tower" ? canEdit
-        : !["Board", "Gantt"].includes(requestedSection) || canViewBoard;
+    const memberRole = member && projectMemberRole(project, member);
+    const canViewBoard = canEdit || Boolean(project && memberRole === "Developer");
+    const sectionAllowed = ["Control Tower", "Reports"].includes(requestedSection) ? canEdit
+        : !["Board", "Gantt", "GitHub"].includes(requestedSection) || canViewBoard;
     const section = sectionAllowed ? requestedSection : "Overview";
+
+    if (project && memberRole === "Client" && !canEdit) {
+        return <main className={styles.page}>
+            <section className={styles.panel} aria-labelledby="client-access-title">
+                <header className={styles.detailsHeader}>
+                    <div className={styles.projectHeading}>
+                        <h1 id="client-access-title">Client access</h1>
+                        <p>Open the Client Portal to view published milestones and submit your review.</p>
+                    </div>
+                </header>
+                <Link className="devsphere-button" href={`/w/${encodeURIComponent(slug)}/client`}>Open Client Portal</Link>
+            </section>
+        </main>;
+    }
+
     const content = (
         <main className={styles.page}>
             <section className={styles.panel} aria-labelledby="project-title">
@@ -294,7 +312,7 @@ function DemoProjectPage({ slug, section: requestedSection, linkedTaskId, focusL
     if (workspace?.status === "ACTIVE" && project) {
         return (
             <ProjectNavigation key={slug} workspace={workspace} project={project} workspaces={workspaces}
-                section={section} canViewBoard={canViewBoard} canViewControlTower={canEdit}>
+                section={section} canViewBoard={canViewBoard} canManageProject={canEdit}>
                 {section === "Overview" ? (
                     <ProjectOverview project={project} projectHref={`/w/${encodeURIComponent(slug)}/projects`} backlogCount={readDemoBacklog(storageEmail, slug, isSampleProject, shared).length} />
                 ) : section === "Members" ? (
@@ -308,6 +326,12 @@ function DemoProjectPage({ slug, section: requestedSection, linkedTaskId, focusL
                         isSampleProject={isSampleProject}
                         canEdit={canEdit}
                     />
+                ) : section === "GitHub" ? (
+                    <DemoGitHub slug={slug} canManage={canEdit} accountResult={githubAccountResult} />
+                ) : section === "Reports" ? (
+                    <DemoReports key={JSON.stringify([slug, email, storageEmail, shared, reportsPreview])} project={project}
+                        email={email} storageEmail={storageEmail} slug={slug} shared={shared}
+                        isSampleProject={isSampleProject} localBackend={localGantt} reportsPreview={reportsPreview} />
                 ) : section === "Control Tower" ? (
                     <ProjectControlTower key={JSON.stringify([slug, storageEmail, shared])} project={project} storageEmail={storageEmail}
                         currentUser={session.user} members={workspace.members ?? []} slug={slug} shared={shared} isSampleProject={isSampleProject}

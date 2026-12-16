@@ -1,6 +1,8 @@
 package com.project.devsphere.gitintegration.application;
 
 import com.project.devsphere.gitintegration.domain.GitHubRepository;
+import com.project.devsphere.gitintegration.infrastructure.GitHubAppProperties;
+import com.project.devsphere.gitintegration.infrastructure.GitHubRepositoryGrant;
 import com.project.devsphere.gitintegration.infrastructure.persistence.GitHubRepositoryRepository;
 import com.project.devsphere.identity.application.AccessPolicy;
 import com.project.devsphere.identity.application.ProjectScope;
@@ -16,6 +18,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.env.MockEnvironment;
 import org.springframework.security.access.AccessDeniedException;
 
 import java.util.List;
@@ -39,6 +42,7 @@ class GitHubRepositoryServiceTest {
     @Mock private JdbcTemplate jdbcTemplate;
 
     private GitHubRepositoryService service;
+    private GitHubAppProperties appProperties;
 
     private final UUID userId = UUID.randomUUID();
     private final UUID sessionId = UUID.randomUUID();
@@ -49,8 +53,22 @@ class GitHubRepositoryServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new GitHubRepositoryService(repositoryRepository, accessPolicy, jdbcTemplate);
+        appProperties = new GitHubAppProperties();
+        service = new GitHubRepositoryService(repositoryRepository, accessPolicy, jdbcTemplate,
+                new GitHubRepositoryGrant(appProperties, new MockEnvironment()));
         principal = new SessionService.Principal(userId, sessionId, "Developer", "USER");
+    }
+
+    @Test
+    void rejectsRepositoryGrantedToAnotherProjectBeforeWritingAnything() {
+        appProperties.setEnabled(true);
+        appProperties.setRepositoryGrants(UUID.randomUUID() + "=12345:67890:devsphere-org/backend-core");
+        var command = new ConnectRepositoryCommand(12345L, 67890L, "devsphere-org/backend-core", "main", true);
+
+        assertThatThrownBy(() -> service.connectRepository(principal, workspaceId, projectId, command))
+                .isInstanceOf(GitHubException.class)
+                .hasMessage("This GitHub repository is not authorized for the project");
+        verify(repositoryRepository, never()).save(any());
     }
 
     @Test
@@ -63,6 +81,8 @@ class GitHubRepositoryServiceTest {
                 "main",
                 true
         );
+        appProperties.setEnabled(true);
+        appProperties.setRepositoryGrants(projectId + "=12345:67890:DevSphere-Org/Backend-Core");
 
         when(repositoryRepository.existsByProjectIdAndActiveTrue(projectId)).thenReturn(false);
         when(repositoryRepository.existsByGithubRepoId(67890L)).thenReturn(false);

@@ -1,4 +1,5 @@
 export const alertTypes = { overdue: "Overdue", blocked: "Blocked" };
+export const alertSeverities = { overdue: "Medium", blocked: "High" };
 export const alertStatuses = ["New", "Acknowledged", "In progress", "Resolved"];
 
 export function alertRows(items, alerts) {
@@ -11,7 +12,7 @@ export function alertRows(items, alerts) {
                 id: JSON.stringify([item.id, type]),
                 item, type, label,
                 overdueDays: type === "overdue" ? alert.overdue : null,
-                severity: type === "blocked" ? "High" : "Medium",
+                severity: alertSeverities[type],
                 evidence: type === "blocked" ? [...new Set(alert.reasons)] : [`Overdue by ${alert.overdue} ${alert.overdue === 1 ? "day" : "days"}`],
             }];
         });

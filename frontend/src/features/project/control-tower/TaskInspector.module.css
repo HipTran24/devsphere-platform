@@ -226,6 +226,7 @@
 }
 @keyframes criteria-fill { from { transform: scaleX(0); } }
 .evidenceList { display: grid; gap: 7px; margin: 0; padding: 11px 0 0; border-top: 1px solid var(--inspector-border); list-style: none; }
+.scoreReasons { display: grid; gap: 3px; margin: 0; padding-inline-start: 16px; color: var(--color-text-secondary); font-size: 11px; }
 .evidenceList li {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;

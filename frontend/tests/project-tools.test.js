@@ -4,6 +4,8 @@ import { clearAccessToken, setAccessToken } from "../src/lib/api-client.js";
 import {
     downloadReport, mergeMessages, projectToolsAccess, projectToolsPath, reportTitle, selectHeadEvidence,
 } from "../src/features/project/tools/tools-api.js";
+import { buildActivityPage, evidenceUrl, repositoryUrl } from "../src/features/project/github/live-activity.js";
+
 
 test("project tool access requires internal membership and complete scope", () => {
     assert.equal(projectToolsAccess(["PM"], "ws", "project", undefined).read, false);
@@ -81,4 +83,26 @@ test("report export rejects wrong media types and unsupported formats", async (t
     await assert.rejects(downloadReport(scope, reportId, "HTML"), { status: 400 });
     await assert.rejects(downloadReport(scope, "../reports", "PDF"), { status: 400 });
     assert.equal(request.mock.callCount(), 1);
+});
+
+test("the live repository tabs preserve project linkage and use canonical evidence", () => {
+    const evidence = {
+        activities: [
+            { id: "pr", repositoryId: "repo", kind: "PULL_REQUEST", prNumber: 7, workItemId: "task", state: "OPEN" },
+            { id: "commit", repositoryId: "repo", kind: "COMMIT", state: "PUSHED" },
+            { id: "other", repositoryId: "other-repo", kind: "PULL_REQUEST", prNumber: 9 },
+        ],
+        ciRuns: [{ id: "run", repositoryId: "repo", githubRunId: 123, status: "COMPLETED", conclusion: "FAILURE" }],
+        workItems: [{ id: "task", key: "DEV-7", title: "Scoped evidence" }],
+    };
+    const view = (tab, search = "", status = "") => buildActivityPage("repo", evidence, { tab, search, status, page: 1 });
+    assert.deepEqual(view("activity").counts, { activity: 2, pulls: 1, ci: 1, unlinked: 2 });
+    assert.deepEqual(view("pulls", "dev-7").items.map(({ id }) => id), ["pr"]);
+    assert.deepEqual(view("ci", "", "FAILURE").items.map(({ id }) => id), ["run"]);
+    assert.deepEqual(view("unlinked").items.map(({ id }) => id), ["commit", "run"]);
+    assert.equal(repositoryUrl("company/project"), "https://github.com/company/project");
+    assert.equal(repositoryUrl("company/.."), null);
+    assert.equal(repositoryUrl("https://example.test"), null);
+    assert.equal(evidenceUrl({ fullName: "company/project" }, view("ci").items[0]), "https://github.com/company/project/actions/runs/123");
+    assert.equal(evidenceUrl({ fullName: "company/project" }, { kind: "COMMIT", commitSha: "missing" }), null);
 });

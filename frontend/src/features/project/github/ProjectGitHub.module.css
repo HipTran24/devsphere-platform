@@ -1,0 +1,150 @@
+.page {
+    display: grid;
+    gap: 18px;
+    min-width: 0;
+    padding: clamp(14px, 3vw, 34px);
+    color: var(--color-text);
+}
+.page :is(h1, h2, p), .list { margin: 0; }
+.page h1 { font-size: clamp(26px, 3vw, 38px); line-height: 1.15; letter-spacing: -.045em; }
+.page h2 { display: flex; align-items: center; gap: 8px; font-size: 16px; }
+.heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.heading p { margin-top: 6px; }
+.heading p, .panel > p, .meta, .repoFacts span, .empty { color: var(--github-muted, #a3a5b0); font-size: 13px; }
+.panel { display: grid; gap: 14px; min-width: 0; padding: clamp(12px, 2vw, 20px); border: 1px solid var(--github-line, #36363f); border-radius: 16px; background: var(--github-panel, #101015); }
+.repoFacts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.repoFacts > div { display: grid; gap: 5px; min-width: 0; padding: 12px; border: 1px solid var(--github-border, #2b2b34); border-radius: 10px; background: var(--github-inner, #0b0b0e); }
+.repoFacts a { display: inline-flex; align-items: center; gap: 5px; width: fit-content; overflow-wrap: anywhere; }
+.setup, .linkForm { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.setup label { display: grid; gap: 5px; min-width: 0; font-size: 12px; }
+.setup select, .linkForm select { min-width: 0; max-width: 100%; min-height: 36px; padding: 5px 8px; font: inherit; color: inherit; color-scheme: var(--github-scheme, dark); background: var(--github-panel, #101015); border: 1px solid var(--github-line, #36363f); border-radius: 8px; }
+.setup .error, .linkForm .error { flex-basis: 100%; }
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.tabs button { display: flex; align-items: center; gap: 6px; min-height: 37px; padding-inline: 10px; border: 1px solid var(--github-line, #36363f); border-radius: 8px; background: var(--github-raised, #16161d); color: inherit; font: inherit; font-size: 12px; cursor: pointer; }
+.tabs button[aria-pressed="true"] { background: var(--github-selection, #fafafa); color: var(--github-selection-text, #101015); font-weight: 650; }
+.tabs button span { opacity: .72; font-variant-numeric: tabular-nums; }
+.empty { display: grid; gap: 8px; min-height: 96px; place-content: center; justify-items: center; text-align: center; }
+.list { display: grid; padding: 0; min-width: 0; list-style: none; border: 1px solid var(--github-border, #2b2b34); border-radius: 10px; background: var(--github-inner, #0b0b0e); }
+.list li { display: grid; gap: 7px; padding: 10px 12px; min-width: 0; }
+.list li + li { border-top: 1px solid var(--github-border, #2b2b34); }
+.activity { display: flex; align-items: flex-start; justify-content: space-between; gap: 5px 9px; }
+.activity > div { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.activityTitle { font-weight: 650; }
+.activityTitle svg { display: inline; vertical-align: middle; margin-inline-start: 4px; }
+.activityTitle:hover, .task:hover, .repoFacts a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.badge { display: inline-flex; align-self: flex-start; padding: 3px 7px; border-radius: 18px; border: 1px solid var(--github-status-border, #3d3d46); color: var(--github-neutral, #b3b3bc); font-size: 11px; text-transform: capitalize; white-space: nowrap; }
+.badge[data-status="success"], .badge[data-status="merged"] { color: var(--github-good, #a4dbba); border-color: var(--github-good-border, #37614a); }
+.badge[data-status="failure"], .badge[data-status="failed"], .badge[data-status="cancelled"] { color: var(--github-danger, #ffa4ad); border-color: var(--github-danger-border, #783f49); }
+.badge[data-status="in_progress"], .badge[data-status="pending"], .badge[data-status="queued"] { color: var(--github-warning, #ffd675); border-color: var(--github-warning-border, #685123); }
+.task { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 5px; width: fit-content; font-size: 12px; color: var(--github-link, #d1d1d8); }
+.task small { color: var(--github-muted, #a3a5b0); }
+.taskPanel { display: grid; gap: 8px; }
+.error { color: var(--github-danger, #ffa4ad); font-size: 13px; }
+.health, .filters, .filters form, .pagination, .rowActions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.health { padding-block-start: 11px; border-top: 1px solid var(--github-border, #2b2b34); gap: 10px 20px; }
+.health > div { display: grid; gap: 3px; min-width: 0; font-size: 12px; }
+.health > div span, .pagination span { color: var(--github-muted, #a3a5b0); font-size: 12px; }
+.health > button { margin-inline-start: auto; }
+.health > .error { flex-basis: 100%; }
+.filters { justify-content: space-between; }
+.filters input, .filters select {
+    min-width: 0; min-height: 36px; padding-inline: 10px; border: 1px solid var(--github-line, #36363f); border-radius: 8px;
+    background: var(--github-inner, #0b0b0e); color: inherit; color-scheme: var(--github-scheme, dark); font: inherit; font-size: 13px;
+}
+.filters label { font-size: 12px; }
+.filters input { inline-size: clamp(170px, 26vw, 280px); }
+.pagination { justify-content: flex-end; }
+.pagination span { margin-inline-end: auto; }
+.activity > .rowActions { display: flex; justify-content: flex-end; flex-shrink: 0; }
+.smallAction { min-height: 29px; justify-self: start; font-size: 12px; }
+.details {
+    inline-size: min(680px, calc(100vw - 24px)); max-block-size: min(820px, calc(100dvh - 24px));
+    padding: 0; border: 1px solid var(--github-line, #36363f); border-radius: 16px; background: var(--github-panel, #101015); color: var(--color-text);
+}
+.details::backdrop { background: #000a; }
+.detailFrame { display: flex; flex-direction: column; max-block-size: inherit; }
+.detailHeader { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--github-line, #36363f); }
+.detailHeader h2 { font-size: 17px; overflow-wrap: anywhere; }
+.detailBody { display: grid; gap: 14px; min-block-size: 0; overflow-y: auto; padding: 14px 18px; }
+.detailBody h3 { font-size: 14px; }
+.detailGroup { display: grid; gap: 8px; min-width: 0; }
+.detailGroup :is(code, strong) { overflow-wrap: anywhere; min-width: 0; }
+.detailGroup :global(.devsphere-button) { justify-self: start; }
+.detailFacts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; margin: 0; }
+.detailFacts > div { min-width: 0; display: grid; gap: 3px; padding: 9px; background: var(--github-fact, #15151a); border-radius: 8px; }
+.detailFacts dt { color: var(--github-muted, #a3a5b0); font-size: 11px; }
+.detailFacts dd { margin: 0; overflow-wrap: anywhere; font-size: 13px; }
+.detailLink { display: inline-flex; align-items: center; gap: 5px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; text-align: start; text-decoration: underline; text-underline-offset: 3px; }
+.reviewHeading { display: flex; flex-wrap: wrap; gap: 7px 12px; align-items: center; justify-content: space-between; }
+.reviewNote { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
+.reviewHistory { display: grid; gap: 7px; min-width: 0; }
+.reviewHistory summary { margin-bottom: 6px; font-size: 13px; color: var(--github-muted, #a3a5b0); cursor: pointer; }
+@media (max-width: 600px) {
+    .repoFacts { grid-template-columns: minmax(0, 1fr); }
+    .setup, .linkForm { align-items: stretch; flex-direction: column; }
+    .filters form { width: 100%; }
+    .filters input { flex: 1; }
+    .activity > .rowActions { flex-direction: column; align-items: flex-end; }
+    .detailFacts { grid-template-columns: minmax(0, 1fr); }
+}
+.gateForm {
+    display: grid;
+    gap: 12px;
+    margin: 12px 0;
+}
+
+.gateForm label {
+    display: grid;
+    gap: 6px;
+}
+
+.gateForm input,
+.gateForm textarea {
+    min-width: 0;
+    padding: 8px 10px;
+    color: inherit;
+    background: var(--github-field, #111114);
+    border: 1px solid var(--github-field-border, #414149);
+    border-radius: 8px;
+    font: inherit;
+}
+
+.gateForm button {
+    justify-self: start;
+}
+
+.gateForm .gateCheckbox {
+    display: flex;
+    align-items: center;
+}
+
+:global(html[data-theme="light"]) .page,
+:global(html[data-theme="light"]) .details {
+    --github-muted: var(--text-muted);
+    --github-line: var(--line-subtle);
+    --github-panel: var(--surface-panel);
+    --github-border: var(--line-subtle);
+    --github-inner: var(--surface-nav);
+    --github-raised: var(--surface-raised);
+    --github-selection: var(--action-fill);
+    --github-status-border: var(--line-control);
+    --github-neutral: var(--text-muted);
+    --github-good: var(--status-good);
+    --github-good-border: var(--status-good);
+    --github-danger: var(--status-danger);
+    --github-danger-border: var(--status-danger);
+    --github-warning: var(--status-warning);
+    --github-warning-border: var(--status-warning);
+    --github-link: var(--action-accent);
+    --github-fact: var(--surface-raised);
+    --github-field: var(--surface-panel);
+    --github-field-border: var(--line-control);
+    --github-selection-text: var(--action-text);
+    --github-scheme: light;
+}
+
+.health > .rowActions {
+    display: flex;
+    flex-wrap: wrap;
+    margin-inline-start: auto;
+}

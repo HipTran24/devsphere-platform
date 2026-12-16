@@ -23,8 +23,18 @@ public record ReportResponse(
         Instant publishedAt,
         Instant createdAt,
         Instant updatedAt,
-        Long version
+        Long version,
+        Map<String, Object> clientPublication
 ) {
+    public ReportResponse forClient() {
+        if (clientPublication == null) {
+            return this;
+        }
+        return new ReportResponse(id, projectId, type, periodStart, periodEnd, status,
+                clientPublication, visibleToClient, null, null, null, null, publishedAt,
+                createdAt, updatedAt, null, null);
+    }
+
     public static ReportResponse from(Report r) {
         return new ReportResponse(
                 r.getId(),
@@ -42,7 +52,8 @@ public record ReportResponse(
                 r.getPublishedAt(),
                 r.getCreatedAt(),
                 r.getUpdatedAt(),
-                r.getVersion()
+                r.getVersion(),
+                r.getClientPublication()
         );
     }
 }

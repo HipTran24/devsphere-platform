@@ -1,5 +1,9 @@
 package com.project.devsphere.clientportal.application;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
 import com.project.devsphere.clientportal.api.dto.ClientProjectOverviewResponse;
 import com.project.devsphere.clientportal.api.dto.CreateProjectMilestoneRequest;
 import com.project.devsphere.clientportal.api.dto.UpdateProjectMilestoneRequest;
@@ -31,6 +35,9 @@ import java.util.*;
 @Service
 @Transactional
 public class ClientPortalService {
+
+    private static final ObjectMapper PUBLICATION_JSON = new ObjectMapper();
+    private static final Map<String, Object> LEGACY_PUBLICATION = Map.of("summary", "Published Report");
 
     private final MilestoneRepository milestoneRepository;
     private final ReportRepository reportRepository;
@@ -129,7 +136,7 @@ public class ClientPortalService {
 
         // Fetch published reports visible to client
         List<PublishedReportResponse> publishedReports = jdbcTemplate.query("""
-                SELECT id, project_id, type, period_start, period_end, status, published_at, content
+                SELECT id, project_id, type, period_start, period_end, status, published_at, client_publication
                 FROM reports
                 WHERE project_id = ? AND visible_to_client = true AND status = 'PUBLISHED'
                 ORDER BY period_end DESC
@@ -142,7 +149,7 @@ public class ClientPortalService {
                         rs.getDate("period_end") != null ? rs.getDate("period_end").toLocalDate() : null,
                         rs.getString("status"),
                         rs.getTimestamp("published_at") != null ? rs.getTimestamp("published_at").toInstant() : null,
-                        Map.of("summary", "Published Report")
+                        parsePublication(rs.getString("client_publication"))
                 ),
                 projectId
         );
@@ -340,6 +347,17 @@ public class ClientPortalService {
         }
         evictProjectCaches(projectId);
         return PublishedMilestoneResponse.from(milestone);
+    }
+
+    private Map<String, Object> parsePublication(String publication) {
+        if (publication == null) {
+            return LEGACY_PUBLICATION;
+        }
+        try {
+            return PUBLICATION_JSON.readValue(publication, new TypeReference<>() {});
+        } catch (JsonProcessingException ex) {
+            return LEGACY_PUBLICATION;
+        }
     }
 
     private void evictProjectCaches(UUID projectId) {

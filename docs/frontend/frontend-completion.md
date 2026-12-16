@@ -25,12 +25,22 @@ Nút hình mặt trời hoặc mặt trăng chuyển giao diện sáng và tối
 
 Giao diện sáng sử dụng nền trắng, chữ xanh đen, nút xanh teal đậm và màu trạng thái riêng. Mục đang mở trên sidebar có nền mint, thanh đánh dấu và chữ đậm. Các đường viền trường nhập và nút phụ vẫn nhìn rõ khi giao diện đặt cạnh nền trắng.
 
+Trong Account, chọn **Language** để dùng **English** hoặc **Tiếng Việt**. Trình duyệt lưu lựa chọn và cập nhật ngôn ngữ tài liệu khi điều hướng hoặc tải lại. Giao diện giữ nguyên tên dự án, mã công việc và nội dung người dùng nhập. Màn hình đăng nhập, đăng ký, thanh điều hướng và cài đặt tài khoản dùng cùng logo DevSphere với biểu tượng tab.
+
 ## Đường dẫn giữa các màn hình
 
 - Tên workspace trong bảng mở trang dự án hoặc tiếp tục cài đặt. Mục Notifications mở inbox tài khoản. Trang lời mời hỗ trợ nhập mã workspace.
 - Mục lịch trong Gantt, đường găng, danh sách Sprint và ngữ cảnh Task Chat dẫn tới công việc tương ứng trong Backlog. Board có lối sang Sprint và Backlog. Từ Control Tower có thể mở đúng đề xuất lập lịch lại.
 - Liên kết từ thông báo Chat và quá hạn giải quyết theo workspace, dự án và bản ghi của tài khoản đang đăng nhập. Khi quyền hoặc bản ghi thay đổi, trang hiển thị trạng thái không khả dụng. Các URL Backlog, Gantt, Sprints và Plan Approval cũ đưa phiên thật về trang dự án tương ứng.
 - PM và các vai trò nội bộ giữ sidebar khi xem Client Portal. Client chỉ thấy cổng công bố và kênh Chat được cấp quyền. Liên kết Milestone cũ mở Client Portal khi chạy bản production. Workspace Owner và ứng viên PM có thể đi tới Settings để hoàn tất đề cử.
+
+### Giao diện dự án từ KieuTien
+
+- Backlog hiển thị cây công việc dạng bảng, lọc trạng thái và loại, mở chi tiết và bằng chứng theo quyền. Gantt giữ cột công việc khi cuộn timeline và dẫn PM tới màn hình so sánh lịch. Control Tower dùng cùng API đường găng, cảnh báo và đề xuất lập lịch lại.
+- PM chọn kỳ báo cáo, lưu hoặc sửa nháp trên máy chủ, so sánh lịch đã lưu, duyệt phiên bản và công bố. Lịch sử lấy tối đa 20 phiên bản, bao gồm baseline hiện tại. PM có thể chia sẻ một bản tóm tắt và hai mốc forecast với Client. Client Portal có Roadmap và Reports, tải bản công bố dạng PDF hoặc Excel.
+- GitHub & CI kết nối bằng thông tin repository đã được cấp cho dự án. Đọc [GitHub & CI](../github-ci.md) để biết cấu hình workspace thật và các tính năng riêng của profile thử nghiệm.
+
+Bản phát hành lưu nội dung Client dưới trường `client_publication` từ migration V013. Client Portal giữ tiêu đề cho các báo cáo cũ chưa có bản công bố riêng. Các API legacy tiếp tục phục vụ hợp đồng báo cáo đã công bố trước đây. Migration mới trong các nhánh chưa hợp nhất phải có phiên bản cao hơn migration đã chạy trên môi trường triển khai.
 
 ## Google OAuth và GitHub Identity
 
@@ -56,3 +66,15 @@ Chạy các lệnh kiểm tra trong [README](../../README.md). Bộ Playwright m
 Các luồng có nhà cung cấp bên ngoài cần môi trường tương ứng để nghiệm thu OAuth, GitHub App, S3, SMTP và AI. Danh sách giao diện này ghi nhận các màn hình và thao tác được nối vào ứng dụng.
 
 Để kiểm tra bản render production tại máy, khởi động backend và PostgreSQL, sau đó chạy `npm --prefix frontend run build` với `NEXT_PUBLIC_AUTH_MOCK=false`, rồi `npm --prefix frontend run start`. Có thể chạy `node frontend/tests/project-navigation-browser.mjs` trên frontend bản production để kiểm tra điều hướng và phân quyền UI bằng dữ liệu HTTP kiểm thử. Bộ này không thay đổi dữ liệu trong backend.
+
+### Nghiệm thu bản hợp nhất KieuTien ngày 16/12/2026
+
+| Chốt | Kết quả |
+| --- | --- |
+| Maven verify, JDK 27 và PostgreSQL 18.7 | 1.089 ca đạt, 0 ca bỏ qua |
+| Frontend unit, ESLint và production build | 124 ca đạt, ESLint và build đạt |
+| Playwright desktop và mobile | 192 ca đạt, 0 ca bỏ qua |
+| Kiểm thử bản production với API thật | Qua đăng nhập PM và Client, điều hướng, đối chiếu lịch, liên kết PR và truy xuất CI, công bố báo cáo, quyền Client và nội dung PDF/Excel |
+| Kiểm thử cấu hình hạ tầng và khôi phục | 24 ca đạt. Khôi phục thành công bản sao lưu PostgreSQL V013 trong môi trường thử nghiệm độc lập |
+
+Kiểm thử trình duyệt với backend thật dùng tài khoản và dữ liệu riêng. Ca GitHub kiểm tra luồng trong DevSphere với dữ liệu kiểm thử. Tài khoản GitHub App bên ngoài cần được cấu hình và kiểm chứng tại môi trường triển khai.

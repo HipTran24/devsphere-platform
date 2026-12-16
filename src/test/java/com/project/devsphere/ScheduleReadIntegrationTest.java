@@ -96,6 +96,21 @@ class ScheduleReadIntegrationTest {
                 .andExpect(jsonPath("$.entries.length()").value(1))
                 .andExpect(jsonPath("$.entries[0].workItemId").value(assignedItem.toString()))
                 .andExpect(jsonPath("$.entries[0].assigneeId").doesNotExist());
+
+        String historyUrl = url(project) + "/versions";
+        mvc.perform(get(historyUrl).header(HttpHeaders.AUTHORIZATION, "Bearer " + token(project.manager())))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(jsonPath("$.baselineVersion").value(2))
+                .andExpect(jsonPath("$.versions.length()").value(2))
+                .andExpect(jsonPath("$.versions[0].number").value(1))
+                .andExpect(jsonPath("$.versions[0].forecastFinish").value("2026-12-10"))
+                .andExpect(jsonPath("$.versions[0].entries[0].workItemId").value(historicalItem.toString()))
+                .andExpect(jsonPath("$.versions[1].entries.length()").value(3));
+        for (UUID member : new UUID[]{project.developer(), project.viewer(), project.client()}) {
+            mvc.perform(get(historyUrl).header(HttpHeaders.AUTHORIZATION, "Bearer " + token(member)))
+                    .andExpect(status().isForbidden());
+        }
     }
 
     @Test
@@ -157,8 +172,8 @@ class ScheduleReadIntegrationTest {
 
     private UUID version(Fixture fixture, int version) {
         return jdbc.queryForObject("""
-                INSERT INTO schedule_versions (project_id, version_no, source, approved_by, approved_at)
-                VALUES (?, ?, 'MANUAL', ?, now()) RETURNING id
+                INSERT INTO schedule_versions (project_id, version_no, source, approved_by, approved_at, forecast_finish)
+                VALUES (?, ?, 'MANUAL', ?, now(), DATE '2026-12-10') RETURNING id
                 """, UUID.class, fixture.projectId(), version, fixture.manager());
     }
 

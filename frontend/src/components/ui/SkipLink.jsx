@@ -1,11 +1,13 @@
 "use client";
 
+import { useLocale } from "../../features/appearance/LocaleProvider";
 import styles from "./SkipLink.module.css";
 
 export default function SkipLink({
     targetId = "main-content",
     label = "Skip to main content",
 }) {
+    const { t } = useLocale();
     function handleActivate(event) {
         const target = document.getElementById(targetId);
         if (!target) return;
@@ -25,7 +27,7 @@ export default function SkipLink({
             className={styles.skipLink}
             onClick={handleActivate}
         >
-            {label}
+            {t(label)}
         </a>
     );
 }

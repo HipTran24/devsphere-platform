@@ -1,0 +1,154 @@
+.tower {
+    display: grid;
+    container-type: inline-size;
+    gap: .85rem;
+    min-width: 0;
+}
+
+.heading, .panelHeading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: .65rem;
+}
+
+.heading h1, .panelHeading h2, .iconAction, .workLink {
+    display: inline-flex;
+    align-items: center;
+    gap: .5rem;
+}
+
+.heading h1 svg, .panelHeading h2 svg {
+    color: var(--delivery-accent);
+    flex: none;
+}
+
+.metrics {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    border: 1px solid var(--delivery-border);
+    border-radius: .75rem;
+    background: var(--delivery-border);
+    gap: 1px;
+}
+
+.metrics > div {
+    display: grid;
+    align-content: start;
+    gap: .25rem;
+    min-width: 0;
+    padding: .8rem clamp(.75rem, 2cqi, 1.1rem);
+    background: var(--delivery-panel);
+}
+
+.metrics dt, .alertTotal {
+    color: var(--delivery-muted);
+    font-size: .78rem;
+}
+
+.metrics dd {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: .2rem .5rem;
+    margin: 0;
+    font-size: 1.2rem;
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+}
+
+.metrics small {
+    color: var(--delivery-warning);
+    font-size: .75rem;
+    font-weight: 650;
+}
+
+.riskMetric[data-urgent="true"] {
+    background: color-mix(in srgb, var(--delivery-warning) 7%, var(--delivery-panel));
+}
+
+.workspace, .analysis {
+    display: grid;
+    align-items: start;
+    gap: .85rem;
+    min-width: 0;
+}
+
+.dependencies {
+    align-content: start;
+}
+
+.queue {
+    align-content: start;
+}
+
+.filters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .6rem;
+}
+
+.filters > :first-child { grid-column: 1 / -1; }
+
+.alertList {
+    display: grid;
+    gap: .55rem;
+    padding: 0;
+    list-style: none;
+}
+
+.alertCard {
+    --alert-stripe: var(--delivery-border);
+    display: grid;
+    gap: .45rem;
+    padding: .75rem;
+    border: 1px solid var(--delivery-border);
+    border-inline-start: 3px solid var(--alert-stripe);
+    border-radius: .65rem;
+    background: var(--delivery-raised);
+    overflow-wrap: anywhere;
+}
+
+.alertCard[data-severity="CRITICAL"] { --alert-stripe: var(--delivery-danger); }
+.alertCard[data-severity="HIGH"] { --alert-stripe: var(--delivery-warning); }
+
+.alertHeader {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: .5rem;
+}
+
+.alertHeader svg { color: var(--delivery-muted); }
+.alertCard:is([data-severity="CRITICAL"], [data-severity="HIGH"]) .alertHeader svg { color: var(--alert-stripe); }
+
+.alertContext {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .45rem;
+}
+
+.alertContext span {
+    padding: .14rem .45rem;
+    border-radius: .35rem;
+    background: var(--delivery-panel);
+}
+
+.workLink {
+    width: fit-content;
+    font-size: .82rem;
+    font-weight: 650;
+}
+
+@container (min-width: 37rem) {
+    .metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+@container (min-width: 65rem) {
+    .workspace { grid-template-columns: minmax(0, 1fr) minmax(18rem, .45fr); }
+}

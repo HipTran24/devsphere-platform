@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useLocale } from "../../appearance/LocaleProvider";
+import BrandMark from "../../../components/ui/BrandMark";
 import ArrowIcon from "./ArrowIcon";
 import RegisterForm from "./RegisterForm";
 import LoginForm from "./LoginForm";
@@ -10,25 +12,27 @@ import { useAuth } from "./AuthProvider";
 import styles from "../styles/auth.module.css";
 
 function WelcomeContent({ isLogin }) {
+    const { t } = useLocale();
     return (
         <>
             <h2 className={styles.welcome}>
-                {isLogin ? "WELCOME TO" : "WELCOME"}
-                <span>{isLogin ? "DEVSPHERE!" : "BACK!"}</span>
+                {t(isLogin ? "WELCOME TO" : "WELCOME")}
+                <span>{isLogin ? "DEVSPHERE!" : t("BACK!")}</span>
             </h2>
             <p className={styles.description}>
                 {isLogin
-                    ? "Sign In to keep your projects moving and your team connected. New to DevSphere?"
-                    : "Already have an account? Sign In to plan, build, and deliver with your team."}
+                    ? t("Sign In to keep your projects moving and your team connected. New to DevSphere?")
+                    : t("Already have an account? Sign In to plan, build, and deliver with your team.")}
             </p>
             <Link className={styles.switchButton} href={isLogin ? "/register" : "/login"}>
-                <span>{isLogin ? "Sign Up" : "Sign In"}</span><ArrowIcon />
+                <span>{t(isLogin ? "Sign Up" : "Sign In")}</span><ArrowIcon />
             </Link>
         </>
     );
 }
 
 export default function AuthShell({ mode = "register", children, returnTo = "/workspace-home" }) {
+    const { t } = useLocale();
     const [activeMode, setActiveMode] = useState(mode);
     const [transitioning, setTransitioning] = useState(false);
     const navigationTimer = useRef(null);
@@ -68,7 +72,7 @@ export default function AuthShell({ mode = "register", children, returnTo = "/wo
                 <aside className={styles.introPanel}>
                     <span className={`${styles.borderBeam} ${transitioning ? styles.borderBeamPaused : ""}`} aria-hidden="true" />
                     <div className={styles.brand}>
-                        <span className={styles.logoFrame} aria-hidden="true" />
+                        <BrandMark />
                         <span>DEVSPHERE</span>
                     </div>
                     <div className={styles.introContent}>
@@ -80,7 +84,7 @@ export default function AuthShell({ mode = "register", children, returnTo = "/wo
                         </div>
                     </div>
                     <p className={styles.manifest}>
-                        <span>PLAN</span><i>/</i><span>BUILD</span><i>/</i><span>VERIFY</span><i>/</i><span>OPTIMIZE</span>
+                        <span>{t("PLAN")}</span><i>/</i><span>{t("BUILD")}</span><i>/</i><span>{t("VERIFY")}</span><i>/</i><span>{t("OPTIMIZE")}</span>
                     </p>
                 </aside>
                 <section className={styles.formPanel} inert={transitioning} aria-busy={transitioning}>

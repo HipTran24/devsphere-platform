@@ -32,7 +32,7 @@ export async function requestScheduleProposal(slug, action, payload, signal) {
     const response = await fetch(`/api/gantt/${encodeURIComponent(slug)}?view=schedule-proposal`, {
         cache: "no-store", signal,
         ...(action && {
-            method: action === "preview-proposal" ? "POST" : "PATCH",
+            method: action === "preview-proposal" || action === "optimize-proposal" ? "POST" : "PATCH",
             headers: { "Content-Type": "application/json",
                 ...(action === "apply-proposal" && payload?.draftToken && { "Idempotency-Key": payload.draftToken }) },
             body: JSON.stringify({ action, ...payload }),

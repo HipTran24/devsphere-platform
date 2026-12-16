@@ -2,6 +2,7 @@
 
 import { Moon, Sun } from "lucide-react";
 import { useSyncExternalStore } from "react";
+import { useLocale } from "./LocaleProvider";
 import { normalizeTheme, themeEvent, themeKey } from "./theme";
 import styles from "./ThemeControl.module.css";
 
@@ -22,6 +23,7 @@ function subscribe(onChange) {
 }
 
 export default function ThemeControl() {
+    const { t } = useLocale();
     const theme = useSyncExternalStore(subscribe,
         () => normalizeTheme(document.documentElement.dataset.theme), () => "dark");
     const light = theme === "light";
@@ -35,7 +37,7 @@ export default function ThemeControl() {
     }
 
     return <button type="button" className={styles.control} onClick={toggle}
-        aria-label="Light appearance" aria-pressed={light} title={light ? "Switch to dark mode" : "Switch to light mode"}>
+        aria-label={t("Light appearance")} aria-pressed={light} title={t(light ? "Switch to dark mode" : "Switch to light mode")}>
         <Icon aria-hidden="true" size={17} />
     </button>;
 }

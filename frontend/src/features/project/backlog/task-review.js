@@ -217,7 +217,8 @@ export function applyCriterionAction(item, permissions, action, values, actor) {
     return { item: { ...item, acceptanceCriteria: next, reviewHistory } };
 }
 
-export function applyTaskReviewAction(item, permissions, action, values, actor, relatedWorkItem = null, { githubDemo = false } = {}) {
+export function applyTaskReviewAction(item, permissions, action, values, actor, relatedWorkItem = null,
+    { githubDemo = false, liveGitHub = false, githubVerified } = {}) {
     if (permissions.hasUnfinishedDependencies && ["start", "submit", "approve"].includes(action)) {
         return { error: "This work item is waiting for its dependencies to be completed." };
     }
@@ -253,7 +254,11 @@ export function applyTaskReviewAction(item, permissions, action, values, actor, 
             return { error: "Provide a deliverable link or describe the result." };
         }
         let evidence;
-        if (values.kind === "code" && githubDemo && usesGitHubDemo(item)) {
+        if (values.kind === "code" && liveGitHub) {
+            const pullRequest = normalizePullRequestUrl(values.pullRequest);
+            if (!githubVerified || !pullRequest) return { error: "A merged pull request and passing workflow must be verified by GitHub." };
+            evidence = { kind: "code", pullRequest, githubVerified };
+        } else if (values.kind === "code" && githubDemo && usesGitHubDemo(item)) {
             const issue = githubHandoffIssue(item);
             if (issue) return { error: issue };
             const { state, pullRequest, pullRequestStatus, checks } = readTaskGitHub(item);

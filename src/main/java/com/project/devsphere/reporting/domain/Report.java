@@ -42,6 +42,10 @@ public class Report extends UuidEntity {
     @Column(name = "content", nullable = false, columnDefinition = "jsonb")
     private Map<String, Object> content;
 
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "client_publication", columnDefinition = "jsonb")
+    private Map<String, Object> clientPublication;
+
     @Column(name = "visible_to_client", nullable = false)
     private Boolean visibleToClient = false;
 

@@ -362,6 +362,43 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
 
+  /workspaces/{workspaceId}/projects/{projectId}/schedule/versions:
+    get:
+      summary: Read recent approved schedule versions
+      description: The project PM can read up to 20 versions, including the active baseline when present.
+      operationId: getProjectScheduleHistory
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - { name: workspaceId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: projectId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Saved forecasts and visible entries for recent project versions
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  timeZone: { type: string }
+                  baselineVersion: { type: [integer, 'null'] }
+                  versions:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        number: { type: integer }
+                        savedAt: { type: string, format: date-time }
+                        plannedFinish: { type: [string, 'null'], format: date }
+                        forecastFinish: { type: [string, 'null'], format: date }
+                        entries:
+                          type: array
+                          items:
+                            $ref: '#/components/schemas/ActiveProjectScheduleEntry'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
   /workspaces/{workspaceId}/projects/{projectId}/activate:
     parameters:
       - name: workspaceId

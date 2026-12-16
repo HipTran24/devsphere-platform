@@ -35,6 +35,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -297,6 +298,78 @@ public class ReportAndExportIntegrationTest {
             var row = jdbc.queryForMap("SELECT status, approved_by FROM reports WHERE id = ?", reportId);
             assertThat(row.get("status")).isEqualTo("APPROVED");
             assertThat(row.get("approved_by")).isEqualTo(pm);
+        }
+
+        @Test
+        void publishesOnlyTheSelectedClientCopyFromAnEditedDraft() throws Exception {
+            UUID pm = createUser("pm-projection@example.test", "Project manager", "ACTIVE", "USER");
+            UUID client = createUser("client-projection@example.test", "Project client", "ACTIVE", "USER");
+            UUID workspace = createWorkspace(pm, "report-projection", "Report projection");
+            addWorkspaceMember(workspace, client, "MEMBER");
+            UUID project = createProject(workspace, "PROJ", "Projection project", pm);
+            addProjectMemberWithRole(project, workspace, client, "CLIENT", pm);
+            String pmAuth = "Bearer " + issueAccessToken(pm);
+            String clientAuth = "Bearer " + issueAccessToken(client);
+            String reports = "/api/v1/workspaces/" + workspace + "/projects/" + project + "/reports";
+            String draft = """
+                    {"type":"WEEKLY","periodStart":"2026-12-01","periodEnd":"2026-12-07",
+                     "content":{"summary":"Initial draft"}}
+                    """;
+            var created = mvc.perform(post(reports).header(HttpHeaders.AUTHORIZATION, pmAuth)
+                            .contentType(MediaType.APPLICATION_JSON).content(draft))
+                    .andExpect(status().isCreated()).andReturn();
+            var report = json.readTree(created.getResponse().getContentAsString());
+            String detail = reports + "/" + report.path("id").asText();
+            String edit = """
+                    {"expectedVersion":%d,"draft":{"type":"WEEKLY","periodStart":"2026-12-01","periodEnd":"2026-12-07",
+                     "content":{"summary":"Internal confidential note","facts":{"schedule":{"history":[
+                      {"number":1,"date":"2026-12-10"},{"number":2,"date":"2026-12-12"}]}}}}}
+                    """.formatted(report.path("version").asLong());
+            mvc.perform(patch(detail).header(HttpHeaders.AUTHORIZATION, pmAuth)
+                            .contentType(MediaType.APPLICATION_JSON).content(edit))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.content.summary").value("Internal confidential note"));
+            mvc.perform(patch(detail).header(HttpHeaders.AUTHORIZATION, pmAuth)
+                            .contentType(MediaType.APPLICATION_JSON).content(edit))
+                    .andExpect(status().isConflict());
+            mvc.perform(get(detail).header(HttpHeaders.AUTHORIZATION, clientAuth))
+                    .andExpect(status().isForbidden());
+            mvc.perform(post(detail + "/approve").header(HttpHeaders.AUTHORIZATION, pmAuth))
+                    .andExpect(status().isOk());
+            var approved = mvc.perform(get(detail).header(HttpHeaders.AUTHORIZATION, pmAuth))
+                    .andExpect(status().isOk()).andReturn();
+            long version = json.readTree(approved.getResponse().getContentAsString()).path("version").asLong();
+            mvc.perform(post(detail + "/publish").header(HttpHeaders.AUTHORIZATION, pmAuth))
+                    .andExpect(status().isBadRequest());
+            mvc.perform(post(detail + "/publish").header(HttpHeaders.AUTHORIZATION, pmAuth)
+                            .contentType(MediaType.APPLICATION_JSON).content("""
+                                    {"expectedVersion":%d,"visibleToClient":true,"clientSummary":"Public delivery update",
+                                     "forecast":{"beforeVersion":1,"afterVersion":2}}
+                                    """.formatted(version)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.clientPublication.forecast.differenceDays").value(2));
+            mvc.perform(get(detail).header(HttpHeaders.AUTHORIZATION, clientAuth))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.content.summary").value("Public delivery update"))
+                    .andExpect(jsonPath("$.content.facts").doesNotExist())
+                    .andExpect(jsonPath("$.generatedBy").doesNotExist());
+            mvc.perform(get(reports).header(HttpHeaders.AUTHORIZATION, clientAuth))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$[0].content.summary").value("Public delivery update"));
+            mvc.perform(get("/api/v1/client-portal/workspaces/{w}/projects/{p}/overview", workspace, project)
+                            .header(HttpHeaders.AUTHORIZATION, clientAuth))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.reports[0].content.summary").value("Public delivery update"))
+                    .andExpect(jsonPath("$.reports[0].content.facts").doesNotExist());
+            for (String format : new String[]{"PDF", "XLSX"}) {
+                mvc.perform(get(detail + "/export").param("format", format)
+                                .header(HttpHeaders.AUTHORIZATION, clientAuth))
+                        .andExpect(status().isOk())
+                        .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"));
+            }
+            mvc.perform(get(detail).header(HttpHeaders.AUTHORIZATION, pmAuth))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.content.summary").value("Internal confidential note"));
         }
 
         @Test

@@ -124,17 +124,6 @@
     white-space: nowrap;
 }
 
-/* Giữ khung để bổ sung logo sau, không sử dụng hình logo của bản mẫu. */
-.logoFrame {
-    flex: 0 0 30px;
-    width: 30px;
-    height: 30px;
-    border-radius: 8px;
-    border: 1px solid color-mix(in srgb, var(--color-primary) 35%, transparent);
-    background: color-mix(in srgb, var(--color-primary) 8%, var(--color-card));
-    box-shadow: 0 0 16px color-mix(in srgb, var(--color-primary) 15%, transparent);
-}
-
 .introContent { position: relative; padding-block: 16px; }
 .formStage { position: relative; width: 100%; max-width: 268px; margin-inline: auto; }
 .welcomeView, .formView {

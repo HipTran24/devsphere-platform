@@ -1,6 +1,7 @@
 package com.project.devsphere.planning.api;
 
 import com.project.devsphere.identity.application.SessionService;
+import com.project.devsphere.planning.api.dto.ProjectScheduleHistoryResponse;
 import com.project.devsphere.planning.api.dto.ProjectScheduleResponse;
 import com.project.devsphere.planning.application.ProjectScheduleService;
 import java.util.UUID;
@@ -33,6 +34,16 @@ public class ProjectScheduleController {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(service.getActiveSchedule(principal, workspaceId, projectId));
+    }
+
+    @GetMapping("/api/v1/workspaces/{workspaceId}/projects/{projectId}/schedule/versions")
+    public ResponseEntity<ProjectScheduleHistoryResponse> getScheduleHistory(
+            @AuthenticationPrincipal SessionService.Principal principal,
+            @PathVariable UUID workspaceId,
+            @PathVariable UUID projectId) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(service.getScheduleHistory(principal, workspaceId, projectId));
     }
 
     @ExceptionHandler(AccessDeniedException.class)

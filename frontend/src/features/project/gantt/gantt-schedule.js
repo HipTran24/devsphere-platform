@@ -3,6 +3,8 @@ import { sprintStatus } from "../backlog/sprint-lifecycle";
 const dayMilliseconds = 86_400_000;
 const dateFormat = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
 const fullDateFormat = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+const vietnameseDateFormat = new Intl.DateTimeFormat("vi-VN", { day: "numeric", month: "short", timeZone: "UTC" });
+const vietnameseFullDateFormat = new Intl.DateTimeFormat("vi-VN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 
 export function dateDay(value) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(value ?? "")) return NaN;
@@ -27,7 +29,8 @@ export function startOfWeek(day) {
     return day - ((new Date(day * dayMilliseconds).getUTCDay() + 6) % 7);
 }
 
-export function dayLabel(day, full = false) {
+export function dayLabel(day, full = false, locale) {
+    if (locale === "vi") return (full ? vietnameseFullDateFormat : vietnameseDateFormat).format(day * dayMilliseconds);
     return (full ? fullDateFormat : dateFormat).format(day * dayMilliseconds);
 }
 
@@ -44,10 +47,16 @@ export function scheduleDates({ start, end }) {
     };
 }
 
-export function scheduleLabel(range, full = false) {
+export function scheduleLabel(range, full = false, locale) {
     if (!range) return "Not scheduled";
-    if (range.start === range.end) return dayLabel(range.start, full);
-    return `${dayLabel(range.start, full)} – ${dayLabel(range.end, full)}`;
+    if (range.start === range.end) return dayLabel(range.start, full, locale);
+    return `${dayLabel(range.start, full, locale)} – ${dayLabel(range.end, full, locale)}`;
+}
+
+export function compactScheduleLabel(range) {
+    return range
+        ? fullDateFormat.formatRange(range.start * dayMilliseconds, range.end * dayMilliseconds)
+        : scheduleLabel(range);
 }
 
 function isScheduleEditable(item, sprints) {

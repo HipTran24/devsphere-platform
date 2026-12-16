@@ -153,7 +153,7 @@ class DevsphereApplicationTests {
                 """, String.class)).hasSize(37).contains("project_invitations");
         assertThat(em.getMetamodel().getEntities()).hasSize(36);
         assertThat(flyway.info().applied()).extracting(item -> item.getVersion())
-                .containsExactlyElementsOf(List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11").stream()
+                .containsExactlyElementsOf(List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "13").stream()
                         .map(MigrationVersion::fromVersion).toList());
         flyway.validate();
         assertThat(flyway.migrate().migrationsExecuted).isZero();

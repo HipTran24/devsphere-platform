@@ -1,5 +1,6 @@
 "use client";
 
+import { useLocale } from "../../appearance/LocaleProvider";
 import {
     ArrowDown,
     ArrowUp,
@@ -44,8 +45,6 @@ const sampleInvitations = [
     { id: "developer-hub", workspace: "Developer Hub", inviter: "Linh Pham", role: "Developer", expiresAt: "2026-12-08T18:00:00Z" },
 ];
 
-const invitationDateFormat = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: "UTC" });
-
 export default function WorkspaceHomeContent({
     workspaces = sampleWorkspaces,
     currentUser,
@@ -63,6 +62,8 @@ export default function WorkspaceHomeContent({
     notificationsError = null,
     onRetryNotifications,
 }) {
+    const { locale, t } = useLocale();
+    const invitationDateFormat = new Intl.DateTimeFormat(locale === "vi" ? "vi-VN" : "en-GB", { dateStyle: "medium", timeZone: "UTC" });
     const invitationGradientPrefix = useId();
     const workspaceGradientPrefix = useId();
     const [invitationResponses, setInvitationResponses] = useState({});
@@ -187,16 +188,16 @@ export default function WorkspaceHomeContent({
     }, []);
 
     return (
-        <section className={`${styles.section} ${tableDimensions.dimensions}`} aria-label="Workspace content"
+        <section className={`${styles.section} ${tableDimensions.dimensions}`} aria-label={t("Workspace content")}
             style={{ "--table-rows-per-page": workspacesPerPage }}>
-            <nav className={styles.sidebar} aria-label="Workspace navigation">
+            <nav className={styles.sidebar} aria-label={t("Workspace navigation")}>
                 <ul className={styles.menu}>
                     {menuItems.map(({ href, label, Icon }) => (
                         <li key={href}>
                             {!demo && href === "#notifications" ? (
                                 <Link className={styles.menuLink} href="/notifications">
                                     <Icon className={styles.menuIcon} size={18} aria-hidden="true" />
-                                    {label}
+                                    {t(label)}
                                 </Link>
                             ) : <a
                                 href={href}
@@ -204,7 +205,7 @@ export default function WorkspaceHomeContent({
                                 aria-current={href === currentHref ? "location" : undefined}
                             >
                                 <Icon className={styles.menuIcon} size={18} aria-hidden="true" />
-                                {label}
+                                {t(label)}
                             </a>}
                         </li>
                     ))}
@@ -222,7 +223,7 @@ export default function WorkspaceHomeContent({
                                 ref={searchButtonRef}
                                 type="button"
                                 className={styles.toolbarButton}
-                                aria-label="Search workspaces"
+                                aria-label={t("Search workspaces")}
                                 aria-expanded={searchOpen}
                                 onClick={() => searchOpen ? closeSearch() : setSearchOpen(true)}
                             >
@@ -232,8 +233,8 @@ export default function WorkspaceHomeContent({
                                 <input
                                     ref={searchInputRef}
                                     type="search"
-                                    aria-label="Filter workspaces by name"
-                                    placeholder="Search workspaces…"
+                                    aria-label={t("Filter workspaces by name")}
+                                    placeholder={t("Search workspaces…")}
                                     value={query}
                                     onChange={(event) => {
                                         setQuery(event.target.value);
@@ -258,7 +259,7 @@ export default function WorkspaceHomeContent({
                             isEmpty: workspaces.length === 0,
                         });
                         if (workspaceViewState === "loading") {
-                            return <LoadingState variant="list" label="Loading workspaces…" count={4} />;
+                            return <LoadingState variant="list" label={t("Loading workspaces…")} count={4} />;
                         }
                         if (workspaceViewState === "error") {
                             const formatted = formatUiError(error, "Unable to load your workspaces.");
@@ -268,7 +269,7 @@ export default function WorkspaceHomeContent({
                                     message={formatted.message}
                                     code={formatted.code}
                                     onRetry={onRetry}
-                                    retryLabel="Retry"
+                                    retryLabel={t("Retry")}
                                 />
                             );
                         }
@@ -276,9 +277,9 @@ export default function WorkspaceHomeContent({
                             return (
                                 <EmptyState
                                     icon={BriefcaseBusiness}
-                                    title="No workspaces yet"
-                                    description="You don’t have any workspaces yet. Create one to start planning and shipping together."
-                                    actionLabel={onCreateWorkspace ? "Create workspace" : undefined}
+                                    title={t("No workspaces yet")}
+                                    description={t("You don’t have any workspaces yet. Create one to start planning and shipping together.")}
+                                    actionLabel={onCreateWorkspace ? t("Create workspace") : undefined}
                                     onAction={onCreateWorkspace}
                                 />
                             );
@@ -287,9 +288,9 @@ export default function WorkspaceHomeContent({
                             return (
                                 <EmptyState
                                     icon={Search}
-                                    title="No matching workspaces found"
-                                    description={`No workspaces match “${query.trim()}”. Try another keyword or clear your search.`}
-                                    actionLabel="Clear search"
+                                    title={t("No matching workspaces found")}
+                                    description={t("No workspaces match “{query}”. Try another keyword or clear your search.", { query: query.trim() })}
+                                    actionLabel={t("Clear search")}
                                     onAction={closeSearch}
                                 />
                             );
@@ -300,10 +301,10 @@ export default function WorkspaceHomeContent({
                                     className={styles.workspaceTableFrame}
                                     style={{ "--workspaces-per-page": workspacesPerPage }}
                                     role="region"
-                                    aria-label="My Workspaces"
+                                    aria-label={t("My Workspaces")}
                                     tabIndex={0}
                                 >
-                                    <table className={styles.workspaceTable} aria-label="My Workspaces">
+                                    <table className={styles.workspaceTable} aria-label={t("My Workspaces")}>
                                         <thead>
                                             <tr>
                                                 <th scope="col" aria-sort={nameSort ?? "none"}>
@@ -315,7 +316,7 @@ export default function WorkspaceHomeContent({
                                                             setPage(1);
                                                         }}
                                                     >
-                                                        Workspace
+                                                        {t("Workspace")}
                                                         {nameSort === "ascending" ? (
                                                             <ArrowUp size={14} aria-hidden="true" />
                                                         ) : (
@@ -323,14 +324,14 @@ export default function WorkspaceHomeContent({
                                                         )}
                                                     </button>
                                                 </th>
-                                                <th scope="col">Your role</th>
-                                                <th scope="col">Created by</th>
-                                                <th scope="col">Status</th>
-                                                <th scope="col" className={styles.workspaceActionCell}>Action</th>
+                                                <th scope="col">{t("Your role")}</th>
+                                                <th scope="col">{t("Created by")}</th>
+                                                <th scope="col">{t("Status")}</th>
+                                                <th scope="col" className={styles.workspaceActionCell}>{t("Action")}</th>
                                             </tr>
                                         </thead>
                                         <tbody>
-                                            {visibleWorkspaces.map(({ slug, name, role, createdBy, status }, index) => {
+                                            {visibleWorkspaces.map(({ slug, name, role, createdBy, status, projectRole }, index) => {
                                                 const gradientId = `${workspaceGradientPrefix}-${index}`;
                                                 const creator = (createdBy === "You" ? currentUser : demo ? demoPeopleByName.get(createdBy) : null)
                                                     ?? { displayName: createdBy };
@@ -340,7 +341,9 @@ export default function WorkspaceHomeContent({
                                                     ? role === "Owner" ? "Continue setup" : !demo && "Open"
                                                     : "Open";
                                                 const setupLink = action === "Continue setup";
-                                                const destination = action && slug ? `/w/${encodeURIComponent(slug)}/${setupLink ? "setup" : "projects"}` : null;
+                                                const clientLink = !inSetup && projectRole === "Client";
+                                                const section = setupLink ? "setup" : clientLink ? "client" : "projects";
+                                                const destination = action && slug ? `/w/${encodeURIComponent(slug)}/${section}` : null;
 
                                                 return (
                                                     <tr key={slug ?? name}>
@@ -364,19 +367,19 @@ export default function WorkspaceHomeContent({
                                                                     : <span className={styles.workspaceNameText}>{name}</span>}
                                                             </span>
                                                         </th>
-                                                        <td>{role}</td>
+                                                        <td>{t(role)}</td>
                                                         <td className={styles.workspaceCreator}>
                                                             <span className={styles.workspaceCreatorIdentity}>
                                                                 <span className={styles.workspaceCreatorAvatar} style={avatarStyle(creator)} aria-hidden="true">
                                                                     {avatarInitials(creator.displayName || creator.email || createdBy)}
                                                                 </span>
-                                                                {createdBy}
+                                                                {createdBy === "You" ? t("You") : createdBy}
                                                             </span>
                                                         </td>
                                                         <td>
                                                             <span className={styles.workspaceStatus} data-status={status}>
                                                                 <StatusIcon size={14} aria-hidden="true" />
-                                                                {inSetup ? "Setup" : "Active"}
+                                                                {t(inSetup ? "Setup" : "Active")}
                                                             </span>
                                                         </td>
                                                         <td className={styles.workspaceActionCell}>
@@ -384,8 +387,9 @@ export default function WorkspaceHomeContent({
                                                                 <Link
                                                                     href={destination}
                                                                     className={styles.workspaceAction}
-                                                                    aria-label={setupLink ? `Continue setup for ${name}` : `Open project for ${name}`}
-                                                                    title={action}
+                                                                    aria-label={t(setupLink ? "Continue setup for {name}" : clientLink
+                                                                        ? "Open Client Portal for {name}" : "Open project for {name}", { name })}
+                                                                    title={t(clientLink ? "Open Client Portal" : action)}
                                                                 >
                                                                     <ArrowUpRight size={18} aria-hidden="true" />
                                                                 </Link>
@@ -394,9 +398,9 @@ export default function WorkspaceHomeContent({
                                                                     className={styles.workspaceAction}
                                                                     size={18}
                                                                     role="img"
-                                                                    aria-label={action}
+                                                                    aria-label={t(action)}
                                                                 >
-                                                                    <title>{action}</title>
+                                                                    <title>{t(action)}</title>
                                                                 </ArrowUpRight>
                                                             )}
                                                         </td>
@@ -408,11 +412,11 @@ export default function WorkspaceHomeContent({
                                 </div>
 
                                 {pageCount > 0 && (
-                                    <nav className={styles.workspacePagination} aria-label="Workspace pagination">
+                                    <nav className={styles.workspacePagination} aria-label={t("Workspace pagination")}>
                                         <button
                                             type="button"
                                             className={styles.workspacePageButton}
-                                            aria-label="Previous page"
+                                            aria-label={t("Previous page")}
                                             disabled={currentPage === 1}
                                             onClick={() => setPage(currentPage - 1)}
                                         >
@@ -424,7 +428,7 @@ export default function WorkspaceHomeContent({
                                         <button
                                             type="button"
                                             className={styles.workspacePageButton}
-                                            aria-label="Next page"
+                                            aria-label={t("Next page")}
                                             disabled={currentPage === pageCount}
                                             onClick={() => setPage(currentPage + 1)}
                                         >
@@ -441,16 +445,16 @@ export default function WorkspaceHomeContent({
                 {demo ? <section id="invitations" className={styles.invitesContent} aria-labelledby="workspace-invitations-title">
                     <div className={styles.inviteIntro}>
                         <div>
-                            <h2 id="workspace-invitations-title">My invitations</h2>
+                            <h2 id="workspace-invitations-title">{t("My invitations")}</h2>
                             <p>Accept or decline invitations to join a project.</p>
                         </div>
                         <div className={styles.inviteSearchFilters}>
-                            <input type="search" aria-label="Search invitations by project or inviter"
-                                placeholder="Search project or inviter…" value={inviteQuery} onChange={(event) => {
+                            <input type="search" aria-label={t("Search invitations by project or inviter")}
+                                placeholder={t("Search project or inviter…")} value={inviteQuery} onChange={(event) => {
                                     setInviteQuery(event.target.value);
                                     setInvitePage(1);
                                 }} />
-                            <select aria-label="Filter invitations by project role" value={inviteRole} onChange={(event) => {
+                            <select aria-label={t("Filter invitations by project role")} value={inviteRole} onChange={(event) => {
                                 setInviteRole(event.target.value);
                                 setInvitePage(1);
                             }}>
@@ -458,7 +462,7 @@ export default function WorkspaceHomeContent({
                                 {projectRoles.map((role) => <option key={role}>{role}</option>)}
                             </select>
                         </div>
-                        <div className={styles.inviteFilters} role="group" aria-label="Filter invitations">
+                        <div className={styles.inviteFilters} role="group" aria-label={t("Filter invitations")}>
                             {inviteFilters.map(({ key, label, invitations }) => (
                                 <button
                                     key={key}
@@ -467,7 +471,7 @@ export default function WorkspaceHomeContent({
                                     onClick={() => selectInviteFilter(key)}
                                 >
                                     <strong className={styles.inviteFilterCount}>{invitations.length}</strong>
-                                    <span>{label}</span>
+                                    <span>{t(label)}</span>
                                 </button>
                             ))}
                         </div>
@@ -476,7 +480,7 @@ export default function WorkspaceHomeContent({
                     <div className={styles.inviteList}>
                         {inviteError && <p role="alert">{inviteError}</p>}
                         {invitationsLoading ? (
-                            <LoadingState variant="list" label="Loading invitations…" count={2} />
+                            <LoadingState variant="list" label={t("Loading invitations…")} count={2} />
                         ) : invitationsError ? (
                             <ErrorState
                                 compact
@@ -485,7 +489,7 @@ export default function WorkspaceHomeContent({
                                 message={formatUiError(invitationsError, "Unable to load invitations.").message}
                                 code={formatUiError(invitationsError).code}
                                 onRetry={onRetryInvitations}
-                                retryLabel="Retry"
+                                retryLabel={t("Retry")}
                             />
                         ) : matchingInvites.length === 0 ? (
                             <EmptyState
@@ -585,7 +589,7 @@ export default function WorkspaceHomeContent({
                     <section id="invitations" className={styles.invitesContent} aria-labelledby="workspace-invitations-title">
                         <div className={styles.inviteIntro}>
                             <div>
-                                <h2 id="workspace-invitations-title">My invitations</h2>
+                                <h2 id="workspace-invitations-title">{t("My invitations")}</h2>
                                 <p>Open the link in your invitation email to accept or decline it.</p>
                             </div>
                         </div>

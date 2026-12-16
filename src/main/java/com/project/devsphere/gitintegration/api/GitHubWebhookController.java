@@ -7,6 +7,7 @@ import com.project.devsphere.gitintegration.application.GitHubException;
 import com.project.devsphere.gitintegration.application.GitHubWebhookService;
 import com.project.devsphere.gitintegration.domain.GitHubEvent;
 import com.project.devsphere.gitintegration.domain.GitHubRepository;
+import com.project.devsphere.gitintegration.infrastructure.GitHubRepositoryGrant;
 import com.project.devsphere.gitintegration.infrastructure.persistence.GitHubRepositoryRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.CacheControl;
@@ -32,17 +33,20 @@ public class GitHubWebhookController {
     private final GitHubActivitySyncService activitySyncService;
     private final GitHubRepositoryRepository repositoryRepository;
     private final ObjectMapper objectMapper;
+    private final GitHubRepositoryGrant repositoryGrant;
 
     @Autowired
     public GitHubWebhookController(
             GitHubWebhookService webhookService,
             GitHubActivitySyncService activitySyncService,
             GitHubRepositoryRepository repositoryRepository,
+            GitHubRepositoryGrant repositoryGrant,
             @Autowired(required = false) ObjectMapper objectMapper) {
         this.webhookService = Objects.requireNonNull(webhookService, "webhookService must not be null");
         this.activitySyncService = Objects.requireNonNull(activitySyncService, "activitySyncService must not be null");
         this.repositoryRepository = Objects.requireNonNull(repositoryRepository, "repositoryRepository must not be null");
         this.objectMapper = objectMapper != null ? objectMapper : new ObjectMapper();
+        this.repositoryGrant = repositoryGrant;
     }
 
     /**
@@ -98,6 +102,16 @@ public class GitHubWebhookController {
         }
 
         GitHubRepository repo = repoOpt.get();
+        if (repositoryGrant.required()) {
+            if (!(payloadMap.get("installation") instanceof Map<?, ?> installation)
+                    || !(installation.get("id") instanceof Number installationId)
+                    || installationId.longValue() != repo.getGithubInstallationId()
+                    || !(repoMap.get("full_name") instanceof String fullName)
+                    || !fullName.equalsIgnoreCase(repo.getFullName())) {
+                return ResponseEntity.ok(Map.of("status", "ignored", "reason", "repository installation does not match"));
+            }
+            repositoryGrant.require(repo.getProjectId(), repo.getGithubInstallationId(), repo.getGithubRepoId(), repo.getFullName());
+        }
 
         // 5. Record event and sync activities
         String action = (String) payloadMap.get("action");

@@ -1,11 +1,13 @@
 import Link from "next/link";
-import { ArrowDownRight, ArrowLeft, ArrowUpRight, Calendar, Check, Clock, History, UserRound, X } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { ArrowDownRight, ArrowLeft, ArrowUpRight, Calendar, Check, Clock, History, UserRound, WandSparkles, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { avatarInitials, avatarStyle } from "../../../lib/avatar";
 import WorkDetailPicker from "../backlog/WorkDetailPicker";
 import { requestGanttCriticalPath, requestGanttSchedule, requestScheduleProposal } from "../gantt/gantt-backend";
 import { dateDay, dayLabel } from "../gantt/gantt-schedule";
-import { alertStatuses, alertTypes } from "./alert-lifecycle";
+import { alertSeverities, alertStatuses, alertTypes } from "./alert-lifecycle";
+import { alertScheduleInput } from "./alert-schedule-input";
 import { workItemAncestors } from "./graph-filters";
 import styles from "./ControlTowerAlerts.module.css";
 
@@ -69,7 +71,7 @@ function AlertList({ rows, log, items, assignees, sprints, keyFor, onSelect, sel
         .map((item) => ({ value: item.id, label: `${keyFor(item)} · ${item.title}` }));
     const controls = [
         ["type", "Alert type", Object.entries(alertTypes).map(([value, label]) => ({ value, label }))],
-        ["severity", "Severity", ["Medium", "High"].map(option)],
+        ["severity", "Severity", Object.values(alertSeverities).map(option)],
         ["sprint", "Sprint", sprints.map(({ name }) => option(name))],
         ["epic", "Epic", workItemOptions("Epic")],
         ["story", "Story", workItemOptions("Story")],
@@ -128,11 +130,19 @@ function AlertList({ rows, log, items, assignees, sprints, keyFor, onSelect, sel
     </>;
 }
 
-function AlertImpact({ row, path, byId, keyFor, slug, connected, onSelectTask }) {
+function AlertImpact({ row, path, byId, keyFor, slug, connected, onSelectTask, items, sprints, assignees, today }) {
+    const router = useRouter();
     const [analysisState, setAnalysisState] = useState(null);
     const [attempt, setAttempt] = useState(0);
+    const [working, setWorking] = useState(false);
+    const [optimizationError, setOptimizationError] = useState("");
+    const optimizationRequest = useRef(null);
     const result = connected && analysisState?.path === path ? analysisState.result : null;
+    const loading = connected && !result;
+    const hasMetrics = Boolean(result?.slack || result?.forecast?.finish || result?.milestones?.length || result?.draftImpact);
     const { id } = row.item;
+    const proposalHref = `/w/${encodeURIComponent(slug)}/projects?section=gantt&focus=proposals`;
+    useEffect(() => () => optimizationRequest.current?.abort(), []);
 
     useEffect(() => {
         if (!connected) return;
@@ -141,9 +151,13 @@ function AlertImpact({ row, path, byId, keyFor, slug, connected, onSelectTask })
         const receive = (result) => { if (!signal.aborted) setAnalysisState({ path, result }); };
         async function load() {
             try {
-                const { snapshot } = await requestGanttSchedule(slug, { signal });
-                if (!snapshot?.criticalPathImpact || !snapshot.tasks.some((task) => task.id === id)) {
-                    receive({ error: "Schedule analysis is unavailable for this task." });
+                const { snapshot, error } = await requestGanttSchedule(slug, { signal });
+                if (!snapshot) {
+                    receive({ error: error || "Schedule analysis could not be loaded." });
+                    return;
+                }
+                if (!snapshot.criticalPathImpact || !snapshot.tasks.some((task) => task.id === id)) {
+                    receive({ unavailable: true });
                     return;
                 }
                 const [analysis, proposal] = await Promise.allSettled([
@@ -158,6 +172,7 @@ function AlertImpact({ row, path, byId, keyFor, slug, connected, onSelectTask })
                 const scheduleKeys = new Map(snapshot.tasks.map((task) => [task.id, task.key]));
                 const exclusions = calculation?.result?.analysis.excluded ?? [];
                 receive({
+                    snapshot: snapshot.scheduleProposals ? snapshot : null,
                     analysisVersion: calculation?.result?.version,
                     analysisRevision: calculation?.result?.revision,
                     error: calculation?.error ?? (!calculation?.result ? "Schedule analysis could not be loaded." : null),
@@ -179,28 +194,70 @@ function AlertImpact({ row, path, byId, keyFor, slug, connected, onSelectTask })
         return () => controller.abort();
     }, [attempt, connected, id, path, slug]);
 
+    async function optimize() {
+        if (!result?.snapshot || optimizationRequest.current || !row.active) return;
+        const input = alertScheduleInput({ taskId: id, today, snapshot: result.snapshot, items, sprints, assignees });
+        if (input.error) {
+            setOptimizationError(input.error);
+            return;
+        }
+        const controller = new AbortController();
+        optimizationRequest.current = controller;
+        setOptimizationError("");
+        setWorking(true);
+        try {
+            const proposal = await requestScheduleProposal(slug, "optimize-proposal", input, controller.signal);
+            if (controller.signal.aborted) return;
+            if (proposal.draft) {
+                router.push(proposalHref);
+                return;
+            }
+            setOptimizationError(proposal.error || "A schedule draft could not be created. Try again.");
+            if (proposal.snapshot && proposal.snapshot.revision !== result.snapshot.revision) {
+                setAnalysisState(null);
+                setAttempt((previous) => previous + 1);
+            }
+        } catch {
+            if (!controller.signal.aborted) setOptimizationError("Could not confirm the draft. Open Schedule proposals to check before trying again.");
+        } finally {
+            optimizationRequest.current = null;
+            if (!controller.signal.aborted) setWorking(false);
+        }
+    }
+
     return <section className={styles.section} aria-label="Impact">
         <h3>Impact</h3>
         {path.edges.length ? <ul className={styles.path}>{path.edges.map(({ from, to }) => <li key={JSON.stringify([from, to])}>
             <span>{keyFor(byId.get(from))} →</span>
             <button className={styles.button} type="button" onClick={() => onSelectTask(to)}>{keyFor(byId.get(to))} · {byId.get(to).title}</button>
-        </li>)}</ul> : <p>No downstream tasks.</p>}
-        {connected && !result ? <p role="status">Loading schedule analysis…</p> : <dl className={styles.facts}>
-            {Number.isSafeInteger(result?.analysisRevision) && <>
-                <dt>Schedule version</dt><dd>{result.analysisVersion == null ? "No saved version" : `v${result.analysisVersion}`}</dd>
-                <dt>Schedule revision</dt><dd>{result.analysisRevision}</dd>
-            </>}
-            <dt>Slack</dt><dd>{result?.slack ? `${result.slack.days}d` : "Insufficient data"}</dd>
-            <dt>Forecast finish</dt><dd>{result?.forecast?.finish ? `${formatDate(result.forecast.finish)}${result.forecast.partial ? " · Partial" : ""}` : "Insufficient data"}</dd>
-            <dt>Linked milestones</dt><dd>{result?.milestones?.map(({ name }) => name).join(", ") || (result?.milestones ? "None" : "Insufficient data")}</dd>
-            {result?.draftImpact && <><dt>Draft forecast</dt><dd>{formatDate(result.draftImpact.current.finish)} → {formatDate(result.draftImpact.proposed.finish)}</dd></>}
+        </li>)}</ul> : <p className={styles.muted}>No downstream tasks.</p>}
+        {loading && <p className={styles.muted} role="status">Loading schedule analysis…</p>}
+        {hasMetrics && <dl className={styles.impactMetrics} aria-label="Schedule analysis">
+            <div><dt>Slack</dt><dd>{result.slack
+                ? `${result.slack.days} ${result.slack.days === 1 ? "day" : "days"}` : "Unavailable"}</dd></div>
+            <div><dt>Forecast finish</dt><dd>{result.forecast?.finish
+                ? `${formatDate(result.forecast.finish)}${result.forecast.partial ? " · Partial" : ""}` : "Unavailable"}</dd></div>
+            <div className={styles.impactMetricWide}><dt>Linked milestones</dt><dd>
+                {result.milestones?.map(({ name }) => name).join(", ") || (result.milestones ? "None" : "Unavailable")}
+            </dd></div>
+            {result.draftImpact && <div className={styles.impactMetricWide}>
+                <dt>Draft forecast</dt><dd>{formatDate(result.draftImpact.current.finish)} → {formatDate(result.draftImpact.proposed.finish)}</dd>
+            </div>}
         </dl>}
-        {result?.error && <div className={styles.impactNotice}>
-            <p role="status">{result.error}</p>
-            <button className={styles.button} type="button" onClick={() => {
+        {Number.isSafeInteger(result?.analysisRevision) && <p className={styles.impactVersion}>
+            {result.analysisVersion == null ? "No saved schedule version" : `Schedule v${result.analysisVersion}`}
+            {" · "}Revision {result.analysisRevision}
+        </p>}
+        {!loading && (result?.error || !hasMetrics) && <div className={styles.impactStatus}>
+            <div role="status">
+                <strong>{hasMetrics ? "Schedule analysis incomplete" : "Schedule analysis unavailable"}</strong>
+                <p>{!connected ? "Connect this project to the Gantt backend for schedule analysis."
+                    : result?.error || "Slack, forecast and milestone data are unavailable for this task."}</p>
+            </div>
+            {(result?.error || result?.unavailable) && <button className={styles.button} type="button" onClick={() => {
                 setAnalysisState(null);
                 setAttempt((previous) => previous + 1);
-            }}>Retry analysis</button>
+            }}>Retry analysis</button>}
         </div>}
         {(result?.exclusions?.length > 0 || result?.missingDates?.length > 0) && <div className={styles.impactNotice}>
             <strong>Partial analysis</strong>
@@ -211,9 +268,16 @@ function AlertImpact({ row, path, byId, keyFor, slug, connected, onSelectTask })
                 </li>)}
             </ul>}
         </div>}
-        <Link className={styles.button} href={`/w/${encodeURIComponent(slug)}/projects?section=gantt&focus=proposals`}>
-            Review schedule proposal <ArrowUpRight size={14} aria-hidden="true" />
-        </Link>
+        {optimizationError && <p role="alert">{optimizationError}</p>}
+        <div className={styles.impactActions}>
+            {row.active && connected && <button type="button" className={`${styles.button} ${styles.primaryAction}`}
+                disabled={!result?.snapshot || working} onClick={optimize}>
+                <WandSparkles size={14} aria-hidden="true" /> {working ? "Optimizing…" : "Optimize schedule"}
+            </button>}
+            <Link className={styles.impactProposalLink} href={proposalHref}>
+                Schedule proposals <ArrowUpRight size={14} aria-hidden="true" />
+            </Link>
+        </div>
     </section>;
 }
 
@@ -248,14 +312,18 @@ function AlertEvidence({ row }) {
     </section>;
 }
 
-function AlertDetail({ row, record, assignees, keyFor, path, byId, slug, connected, onImpact, onSelectTask, onTransition }) {
+function AlertDetail({ row, record, assignees, keyFor, path, byId, slug, connected, items, sprints, today,
+    onImpact, onSelectTask, onTransition, loading }) {
     const impactTarget = useRef(null);
-    const [owner, setOwner] = useState(record?.owner ?? "");
+    const noteLabel = useId();
+    const [selectedOwner, setSelectedOwner] = useState(null);
     const [note, setNote] = useState("");
     const [error, setError] = useState("");
     const [pending, setPending] = useState(false);
     const [savedStatus, setSavedStatus] = useState("");
     const status = record?.status ?? "New";
+    const alertVersion = row.revision ?? status;
+    const owner = selectedOwner?.version === alertVersion ? selectedOwner.value : record?.owner ?? "";
     const nextStatus = alertStatuses[alertStatuses.indexOf(status) + 1];
     const count = record?.events.length ?? 0;
 
@@ -295,8 +363,9 @@ function AlertDetail({ row, record, assignees, keyFor, path, byId, slug, connect
             <section className={styles.section} aria-label="Alert workflow">
                 <div className={styles.sectionHeading}>
                     <h3>Alert workflow</h3>
-                    <p className={styles.muted}>Saved in this browser</p>
+                    <p className={styles.muted}>{connected ? "Saved on the server" : "Saved in this browser"}</p>
                 </div>
+                {error && <p role="alert" className={styles.syncProblem}>{error}</p>}
                 {nextStatus ? <form onSubmit={advance} className={styles.workflow}>
                     <div className={styles.ownerField}>
                         <span><UserRound size={13} aria-hidden="true" /> Alert owner</span>
@@ -311,22 +380,27 @@ function AlertDetail({ row, record, assignees, keyFor, path, byId, slug, connect
                                     icon: <span className={styles.cardAvatar} style={avatarStyle(person)} aria-hidden="true">
                                         {avatarInitials(person.displayName || person.email)}
                                     </span>,
-                                }))} onChange={setOwner} disabled={pending} />
+                                }))} onChange={(value) => setSelectedOwner({ version: alertVersion, value })} disabled={pending} />
                         </div>
                     </div>
-                    <label>Note<textarea rows={3} maxLength={500} required={nextStatus === "Resolved"} disabled={pending}
+                    <label><span id={noteLabel}>Note</span><textarea aria-labelledby={noteLabel}
+                        rows={3} maxLength={500} required={nextStatus === "Resolved"}
                         placeholder={nextStatus === "Resolved" ? "Describe how the alert was resolved" : "Add a note"} value={note}
-                        onChange={(event) => setNote(event.target.value)} /></label>
-                    {error && <p role="alert">{error}</p>}
+                        disabled={pending} onChange={(event) => setNote(event.target.value)} /></label>
                     <div className={styles.workflowActions}>
-                        <button className={`${styles.button} ${styles.primaryAction}`} disabled={pending} type="submit">
+                        <button className={`${styles.button} ${styles.primaryAction}`} disabled={pending || loading} type="submit">
                             {nextStatus === "Acknowledged" ? "Acknowledge" : nextStatus === "In progress" ? "Start work" : "Resolve alert"}
                         </button>
                         <span className={styles.savedFeedback} role="status">
                             {savedStatus && <><Check size={14} aria-hidden="true" /> {savedStatus}</>}
                         </span>
                     </div>
-                </form> : <p role="status" className={styles.resolved}><Check size={14} aria-hidden="true" /> Resolved</p>}
+                </form> : <>
+                    <p role="status" className={styles.resolved}><Check size={14} aria-hidden="true" /> Resolved</p>
+                    {note && <label className={styles.retainedNote}><span id={noteLabel}>Your unsaved note</span>
+                        <textarea aria-labelledby={noteLabel} rows={3} value={note} readOnly />
+                    </label>}
+                </>}
             </section>
             <section className={styles.section} aria-label="Alert history">
                 <div className={styles.sectionHeading}>
@@ -342,8 +416,8 @@ function AlertDetail({ row, record, assignees, keyFor, path, byId, slug, connect
                 </details>}
             </section>
             {path && <div ref={impactTarget}>
-                <AlertImpact row={row} path={path} byId={byId} keyFor={keyFor} slug={slug}
-                    connected={connected} onSelectTask={onSelectTask} />
+                <AlertImpact row={row} path={path} byId={byId} keyFor={keyFor} slug={slug} connected={connected}
+                    items={items} sprints={sprints} assignees={assignees} today={today} onSelectTask={onSelectTask} />
             </div>}
         </div>
         <footer className={styles.detailFooter}>
@@ -355,7 +429,7 @@ function AlertDetail({ row, record, assignees, keyFor, path, byId, slug, connect
     </>;
 }
 
-export default function ControlTowerAlerts({ rows, row, log, onSelect, onBack, onClose, ...props }) {
+export default function ControlTowerAlerts({ rows, row, log, onSelect, onBack, onClose, loading, hasSnapshot, sync, onRefresh, ...props }) {
     const heading = useId();
     const panel = useRef(null);
     const [filters, setFilters] = useState(blankFilters);
@@ -378,12 +452,31 @@ export default function ControlTowerAlerts({ rows, row, log, onSelect, onBack, o
                 <X size={15} aria-hidden="true" />
             </button>
         </header>
-        {row ? <AlertDetail key={row.id} row={row} record={log[row.id]} {...props} />
+        {row ? <AlertDetail key={row.id} row={row} record={log[row.id]} loading={loading} {...props} />
             : <div className={styles.body}>
-                <AlertList rows={rows} log={log} selectedId={lastSelectedId} onSelect={(alert) => {
+                {props.connected && <div className={styles.sync}>
+                    <div className={styles.syncHeader}>
+                        <div>
+                            <strong>Shared project alerts</strong>
+                            {hasSnapshot && sync.lastSuccess && <p className={styles.muted}>
+                                Last synced <time dateTime={sync.lastSuccess.toISOString()}>{dateTime.format(sync.lastSuccess)}</time>
+                            </p>}
+                        </div>
+                        <button type="button" className={styles.button} disabled={loading} onClick={onRefresh}>
+                            {loading && hasSnapshot ? "Refreshing…" : "Refresh alerts"}
+                        </button>
+                    </div>
+                    {loading && <p role="status" className={styles.muted}>{hasSnapshot ? "Refreshing alerts…" : "Loading alerts…"}</p>}
+                    {!loading && sync.problem && <div role="alert" className={styles.syncProblem}>
+                        <p>{sync.problem.message}</p>
+                        {hasSnapshot && <p>Showing the last successful sync. Alerts may be out of date.</p>}
+                        {sync.problem.status === 401 && <Link href="/login">Sign in again</Link>}
+                    </div>}
+                </div>}
+                {(!props.connected || hasSnapshot) && <AlertList rows={rows} log={log} selectedId={lastSelectedId} onSelect={(alert) => {
                     setLastSelectedId(alert.id);
                     onSelect(alert);
-                }} filters={filters} setFilters={setFilters} {...props} />
+                }} filters={filters} setFilters={setFilters} {...props} />}
             </div>}
     </aside>;
 }

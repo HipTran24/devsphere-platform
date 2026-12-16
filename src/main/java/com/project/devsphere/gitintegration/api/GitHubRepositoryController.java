@@ -4,6 +4,7 @@ import com.project.devsphere.gitintegration.api.dto.ConnectRepositoryRequest;
 import com.project.devsphere.gitintegration.api.dto.GitHubActivityResponse;
 import com.project.devsphere.gitintegration.api.dto.GitHubRepositoryResponse;
 import com.project.devsphere.gitintegration.api.dto.GitHubSyncSummaryResponse;
+import com.project.devsphere.gitintegration.api.dto.LinkGitHubActivityRequest;
 import com.project.devsphere.gitintegration.application.GitHubActivitySyncService;
 import com.project.devsphere.gitintegration.application.GitHubException;
 import com.project.devsphere.gitintegration.application.GitHubRemoteSyncService;
@@ -27,6 +28,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -172,6 +174,18 @@ public class GitHubRepositoryController {
                 kind
         );
         return ResponseEntity.ok(activities);
+    }
+
+    @PatchMapping("/activities/{activityId}/work-item")
+    public ResponseEntity<GitHubActivityResponse> linkPullRequest(
+            @AuthenticationPrincipal SessionService.Principal principal,
+            @PathVariable("workspaceId") UUID workspaceId,
+            @PathVariable("projectId") UUID projectId,
+            @PathVariable("activityId") UUID activityId,
+            @Valid @RequestBody LinkGitHubActivityRequest request) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(activitySyncService.linkPullRequest(principal, workspaceId, projectId, activityId, request.workItemId()));
     }
 
     @ExceptionHandler(GitHubApiUnavailableException.class)

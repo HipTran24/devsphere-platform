@@ -2,6 +2,7 @@ package com.project.devsphere.gitintegration.application;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.project.devsphere.administration.application.AuditLogService;
 import com.project.devsphere.codequality.domain.CiRun;
 import com.project.devsphere.codequality.domain.CodeReview;
 import com.project.devsphere.gitintegration.api.dto.GitHubActivityResponse;
@@ -13,12 +14,14 @@ import com.project.devsphere.identity.domain.ProjectRole;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Savepoint;
 import java.sql.Timestamp;
@@ -48,15 +51,18 @@ public class GitHubActivitySyncService {
     private final JdbcTemplate jdbcTemplate;
     private final AccessPolicy accessPolicy;
     private final ObjectMapper objectMapper;
+    private final AuditLogService auditLog;
 
     @Autowired
     public GitHubActivitySyncService(
             JdbcTemplate jdbcTemplate,
             AccessPolicy accessPolicy,
-            @Autowired(required = false) ObjectMapper objectMapper) {
+            @Autowired(required = false) ObjectMapper objectMapper,
+            AuditLogService auditLog) {
         this.jdbcTemplate = Objects.requireNonNull(jdbcTemplate, "jdbcTemplate must not be null");
         this.accessPolicy = Objects.requireNonNull(accessPolicy, "accessPolicy must not be null");
         this.objectMapper = objectMapper != null ? objectMapper : new ObjectMapper().findAndRegisterModules();
+        this.auditLog = Objects.requireNonNull(auditLog, "auditLog must not be null");
     }
 
     /**
@@ -1132,17 +1138,21 @@ public class GitHubActivitySyncService {
                 ) VALUES (
                     gen_random_uuid(), ?, ?, ?, ?, ?,
                     ?, ?, ?, ?, ?, ?,
-                    ?::jsonb, ?, now(), now(), now(), 0
+                    (?::jsonb - 'devsphereManualWorkItemLink'), ?, now(), now(), now(), 0
                 )
                 ON CONFLICT (repository_id, kind, github_object_id) DO UPDATE SET
-                    work_item_id = COALESCE(EXCLUDED.work_item_id, github_activities.work_item_id),
+                    work_item_id = CASE WHEN github_activities.payload -> 'devsphereManualWorkItemLink' = 'true'::jsonb
+                        THEN github_activities.work_item_id
+                        ELSE COALESCE(EXCLUDED.work_item_id, github_activities.work_item_id) END,
                     commit_sha = COALESCE(EXCLUDED.commit_sha, github_activities.commit_sha),
                     pr_number = COALESCE(EXCLUDED.pr_number, github_activities.pr_number),
                     pr_head_sha = COALESCE(EXCLUDED.pr_head_sha, github_activities.pr_head_sha),
                     actor_login = COALESCE(EXCLUDED.actor_login, github_activities.actor_login),
                     state = EXCLUDED.state,
                     title = COALESCE(EXCLUDED.title, github_activities.title),
-                    payload = EXCLUDED.payload,
+                    payload = CASE WHEN github_activities.payload -> 'devsphereManualWorkItemLink' = 'true'::jsonb
+                        THEN EXCLUDED.payload || '{"devsphereManualWorkItemLink":true}'::jsonb
+                        ELSE EXCLUDED.payload END,
                     happened_at = EXCLUDED.happened_at,
                     synced_at = now(),
                     updated_at = now(),
@@ -1296,6 +1306,62 @@ public class GitHubActivitySyncService {
         return null;
     }
 
+    public GitHubActivityResponse linkPullRequest(
+            SessionService.Principal principal, UUID workspaceId, UUID projectId, UUID activityId, UUID workItemId) {
+        Set<ProjectRole> linkRoles = Set.of(ProjectRole.PM, ProjectRole.DEVELOPER);
+        accessPolicy.requireAnyProjectRole(principal, workspaceId, projectId, linkRoles);
+        // V006 project-scope triggers serialize repository, work item and activity writes on this row.
+        jdbcTemplate.queryForObject("SELECT id FROM projects WHERE id = ? AND workspace_id = ? FOR UPDATE",
+                UUID.class, projectId, workspaceId);
+        var scope = accessPolicy.requireAnyProjectRole(principal, workspaceId, projectId, linkRoles);
+        List<UUID> assignees = jdbcTemplate.query("""
+                SELECT assignee_id
+                FROM work_items
+                WHERE project_id = ? AND id = ? AND deleted_at IS NULL AND status <> 'DONE'
+                    AND type IN ('TASK', 'SUBTASK', 'BUG')
+                """, (rs, index) -> rs.getObject("assignee_id", UUID.class), scope.projectId(), workItemId);
+        if (assignees.isEmpty()) {
+            throw new GitHubException(HttpStatus.NOT_FOUND, "WORK_ITEM_NOT_FOUND", "Choose an active task from this project");
+        }
+        if (!scope.hasRole(ProjectRole.PM) && !scope.userId().equals(assignees.getFirst())) {
+            throw GitHubException.accessDenied("Developers can only link pull requests to their assigned tasks");
+        }
+
+        List<GitHubActivityResponse> activities = jdbcTemplate.query("""
+                SELECT a.*
+                FROM github_activities a
+                JOIN github_repositories r ON r.id = a.repository_id AND r.project_id = a.project_id
+                WHERE a.id = ? AND a.project_id = ? AND a.kind = 'PULL_REQUEST'
+                    AND a.pr_number IS NOT NULL AND r.workspace_id = ? AND r.active
+                """, this::readActivity, activityId, scope.projectId(), scope.workspaceId());
+        if (activities.isEmpty()) {
+            throw new GitHubException(HttpStatus.NOT_FOUND, "GITHUB_ACTIVITY_NOT_FOUND",
+                    "Pull request not found in an active project repository");
+        }
+        var existing = activities.getFirst();
+        if (workItemId.equals(existing.workItemId())) return existing;
+        if (existing.workItemId() != null) throw alreadyLinked();
+
+        List<GitHubActivityResponse> updated = jdbcTemplate.query("""
+                UPDATE github_activities
+                SET work_item_id = ?, payload = payload || '{"devsphereManualWorkItemLink":true}'::jsonb
+                WHERE id = ? AND project_id = ? AND work_item_id IS NULL
+                RETURNING *
+                """, this::readActivity, workItemId, activityId, scope.projectId());
+        if (updated.isEmpty()) throw alreadyLinked();
+
+        auditLog.record(new AuditLogService.AuditEvent(scope.workspaceId(), scope.projectId(), scope.userId(),
+                "GITHUB_PULL_REQUEST_LINKED", "github_activities", activityId,
+                null, Map.of("workItemId", workItemId),
+                Map.of("repositoryId", existing.repositoryId(), "prNumber", existing.prNumber())));
+        return updated.getFirst();
+    }
+
+    private GitHubException alreadyLinked() {
+        return new GitHubException(HttpStatus.CONFLICT, "GITHUB_ACTIVITY_ALREADY_LINKED",
+                "This pull request is already linked to a work item");
+    }
+
     /**
      * Lists activities for a project ordered by happened_at DESC.
      * Supports filtering by workItemId and kind.
@@ -1335,47 +1401,49 @@ public class GitHubActivitySyncService {
 
         sql.append(" ORDER BY happened_at DESC");
 
-        return jdbcTemplate.query(sql.toString(), (rs, rowNum) -> {
-            UUID id = rs.getObject("id", UUID.class);
-            UUID pId = rs.getObject("project_id", UUID.class);
-            UUID rId = rs.getObject("repository_id", UUID.class);
-            UUID wId = rs.getObject("work_item_id", UUID.class);
-            String k = rs.getString("kind");
-            String gObjId = rs.getString("github_object_id");
-            String cSha = rs.getString("commit_sha");
-            Integer prNum = rs.getObject("pr_number", Integer.class);
-            String prSha = rs.getString("pr_head_sha");
-            String actor = rs.getString("actor_login");
-            String st = rs.getString("state");
-            String title = rs.getString("title");
+        return jdbcTemplate.query(sql.toString(), this::readActivity, params.toArray());
+    }
 
-            Map<String, Object> payloadMap = Collections.emptyMap();
-            String payloadStr = rs.getString("payload");
-            if (payloadStr != null && !payloadStr.isBlank()) {
-                try {
-                    payloadMap = objectMapper.readValue(payloadStr, new TypeReference<Map<String, Object>>() {});
-                } catch (Exception ignored) {
-                }
+    private GitHubActivityResponse readActivity(ResultSet rs, int rowNum) throws SQLException {
+        UUID id = rs.getObject("id", UUID.class);
+        UUID pId = rs.getObject("project_id", UUID.class);
+        UUID rId = rs.getObject("repository_id", UUID.class);
+        UUID wId = rs.getObject("work_item_id", UUID.class);
+        String k = rs.getString("kind");
+        String gObjId = rs.getString("github_object_id");
+        String cSha = rs.getString("commit_sha");
+        Integer prNum = rs.getObject("pr_number", Integer.class);
+        String prSha = rs.getString("pr_head_sha");
+        String actor = rs.getString("actor_login");
+        String st = rs.getString("state");
+        String title = rs.getString("title");
+
+        Map<String, Object> payloadMap = Collections.emptyMap();
+        String payloadStr = rs.getString("payload");
+        if (payloadStr != null && !payloadStr.isBlank()) {
+            try {
+                payloadMap = objectMapper.readValue(payloadStr, new TypeReference<Map<String, Object>>() {});
+            } catch (Exception ignored) {
             }
+        }
 
-            Timestamp hAtTs = rs.getTimestamp("happened_at");
-            Instant hAt = hAtTs != null ? hAtTs.toInstant() : null;
+        Timestamp hAtTs = rs.getTimestamp("happened_at");
+        Instant hAt = hAtTs != null ? hAtTs.toInstant() : null;
 
-            Timestamp sAtTs = rs.getTimestamp("synced_at");
-            Instant sAt = sAtTs != null ? sAtTs.toInstant() : null;
+        Timestamp sAtTs = rs.getTimestamp("synced_at");
+        Instant sAt = sAtTs != null ? sAtTs.toInstant() : null;
 
-            Timestamp cAtTs = rs.getTimestamp("created_at");
-            Instant cAt = cAtTs != null ? cAtTs.toInstant() : null;
+        Timestamp cAtTs = rs.getTimestamp("created_at");
+        Instant cAt = cAtTs != null ? cAtTs.toInstant() : null;
 
-            Timestamp uAtTs = rs.getTimestamp("updated_at");
-            Instant uAt = uAtTs != null ? uAtTs.toInstant() : null;
+        Timestamp uAtTs = rs.getTimestamp("updated_at");
+        Instant uAt = uAtTs != null ? uAtTs.toInstant() : null;
 
-            Long version = rs.getLong("version");
+        Long version = rs.getLong("version");
 
-            return new GitHubActivityResponse(
-                    id, pId, rId, wId, k, gObjId, cSha, prNum, prSha, actor, st, title, payloadMap, hAt, sAt, cAt, uAt, version
-            );
-        }, params.toArray());
+        return new GitHubActivityResponse(
+                id, pId, rId, wId, k, gObjId, cSha, prNum, prSha, actor, st, title, payloadMap, hAt, sAt, cAt, uAt, version
+        );
     }
 
     private void setActorId(SessionService.Principal principal) {

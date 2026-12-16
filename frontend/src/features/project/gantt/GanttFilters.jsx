@@ -14,7 +14,7 @@ export default function GanttFilters({ sprint, assignee, alert, extraFields, men
     const activeField = fields[field] ?? sprint;
     const total = Object.values(fields).filter(({ value }) => value).length;
     const search = query.trim().toLowerCase();
-    const matches = activeField.options.filter(({ label, person }) => (
+    const matches = activeField.options?.filter(({ label, person }) => (
         label.toLowerCase().includes(search) || person?.email?.toLowerCase().includes(search)
     ));
 
@@ -46,6 +46,7 @@ export default function GanttFilters({ sprint, assignee, alert, extraFields, men
                     })}
                 </div>
                 <div className={backlogStyles.filterValues} role="group" aria-label={`${activeField.label} options`}>
+                    {activeField.control ?? <>
                     <label className={backlogStyles.filterSearch}>
                         <Search size={15} aria-hidden="true" />
                         <input type="search" aria-label={`Search ${activeField.label.toLowerCase()}`}
@@ -75,6 +76,7 @@ export default function GanttFilters({ sprint, assignee, alert, extraFields, men
                             onClick={() => activeField.onChange("")}>Clear</button>
                         <span aria-live="polite">{Number(Boolean(activeField.value))} of {activeField.options.length}</span>
                     </div>
+                    </>}
                 </div>
                 <div className={backlogStyles.filterFooter}>
                     <button type="button" className="devsphere-button" disabled={!total}

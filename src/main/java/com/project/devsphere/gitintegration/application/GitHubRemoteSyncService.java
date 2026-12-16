@@ -5,6 +5,7 @@ import com.project.devsphere.gitintegration.domain.GitHubRepository;
 import com.project.devsphere.gitintegration.infrastructure.GitHubApiUnavailableException;
 import com.project.devsphere.gitintegration.infrastructure.GitHubAppProperties;
 import com.project.devsphere.gitintegration.infrastructure.GitHubRestClient;
+import com.project.devsphere.gitintegration.infrastructure.GitHubRepositoryGrant;
 import com.project.devsphere.gitintegration.infrastructure.persistence.GitHubRepositoryRepository;
 import com.project.devsphere.identity.application.AccessPolicy;
 import com.project.devsphere.identity.application.SessionService;
@@ -52,6 +53,7 @@ public class GitHubRemoteSyncService {
     private final AccessPolicy accessPolicy;
     private final JdbcTemplate jdbcTemplate;
     private final TransactionTemplate requiresNewTx;
+    private final GitHubRepositoryGrant repositoryGrant;
 
     @Autowired
     public GitHubRemoteSyncService(
@@ -61,6 +63,7 @@ public class GitHubRemoteSyncService {
             GitHubAppProperties properties,
             AccessPolicy accessPolicy,
             JdbcTemplate jdbcTemplate,
+            GitHubRepositoryGrant repositoryGrant,
             PlatformTransactionManager transactionManager) {
         this(
                 repositoryRepository,
@@ -69,6 +72,7 @@ public class GitHubRemoteSyncService {
                 properties,
                 accessPolicy,
                 jdbcTemplate,
+                repositoryGrant,
                 createRequiresNewTemplate(transactionManager)
         );
     }
@@ -80,6 +84,7 @@ public class GitHubRemoteSyncService {
             GitHubAppProperties properties,
             AccessPolicy accessPolicy,
             JdbcTemplate jdbcTemplate,
+            GitHubRepositoryGrant repositoryGrant,
             TransactionTemplate requiresNewTx) {
         this.repositoryRepository = Objects.requireNonNull(repositoryRepository, "repositoryRepository must not be null");
         this.activitySyncService = Objects.requireNonNull(activitySyncService, "activitySyncService must not be null");
@@ -88,6 +93,7 @@ public class GitHubRemoteSyncService {
         this.accessPolicy = Objects.requireNonNull(accessPolicy, "accessPolicy must not be null");
         this.jdbcTemplate = Objects.requireNonNull(jdbcTemplate, "jdbcTemplate must not be null");
         this.requiresNewTx = Objects.requireNonNull(requiresNewTx, "requiresNewTx must not be null");
+        this.repositoryGrant = repositoryGrant;
     }
 
     private static TransactionTemplate createRequiresNewTemplate(PlatformTransactionManager transactionManager) {
@@ -289,7 +295,7 @@ public class GitHubRemoteSyncService {
         );
     }
 
-    private static RepoTarget toTarget(GitHubRepository repo) {
+    private RepoTarget toTarget(GitHubRepository repo) {
         String fullName = repo.getFullName();
         if (fullName == null || !fullName.contains("/")) {
             throw GitHubException.validationFailed("Repository fullName must be in 'owner/repo' format");
@@ -300,6 +306,7 @@ public class GitHubRemoteSyncService {
         if (owner.isEmpty() || repoName.isEmpty() || repoName.contains("/")) {
             throw GitHubException.validationFailed("Repository fullName must be in 'owner/repo' format");
         }
+        repositoryGrant.require(repo.getProjectId(), repo.getGithubInstallationId(), repo.getGithubRepoId(), owner + "/" + repoName);
         return new RepoTarget(
                 repo.getId(),
                 repo.getProjectId(),

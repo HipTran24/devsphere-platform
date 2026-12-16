@@ -1,0 +1,289 @@
+.pageActions,
+.toolbar,
+.groupHeader,
+.statuses {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .65rem;
+}
+
+.pageActions > :is(a, button) {
+    display: inline-flex;
+    align-items: center;
+    gap: .35rem;
+    min-height: 2.4rem;
+}
+
+.pageActions a {
+    text-decoration: none;
+}
+
+.toolbar {
+    align-items: end;
+}
+
+.search {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+    flex: 1 1 14rem;
+    max-width: 25rem;
+    padding-inline: .7rem;
+    border: 1px solid var(--delivery-border);
+    border-radius: .5rem;
+    background: var(--delivery-background);
+    color: var(--delivery-muted);
+}
+
+.search:focus-within {
+    outline: 2px solid var(--delivery-accent);
+    outline-offset: 2px;
+}
+
+.search input {
+    min-width: 0;
+    width: 100%;
+    min-height: 2.4rem;
+    border: 0;
+    background: transparent;
+    color: var(--delivery-text);
+    font: inherit;
+    font-size: .9rem;
+}
+
+.search input:focus-visible {
+    outline: none;
+}
+
+.search input::placeholder {
+    color: var(--delivery-muted);
+}
+
+.workspace {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+    gap: 1rem;
+    min-width: 0;
+}
+
+.hierarchy {
+    min-width: 0;
+    background: var(--delivery-panel);
+    border: 1px solid var(--delivery-border);
+    border-radius: .75rem;
+}
+
+.groupHeader {
+    justify-content: space-between;
+    padding: .9rem 1rem .65rem;
+}
+
+.groupHeader h2 {
+    display: inline-flex;
+    align-items: center;
+    gap: .5rem;
+}
+
+.groupHeader svg {
+    color: var(--delivery-accent);
+}
+
+.statuses {
+    gap: .4rem;
+    padding: 0 1rem .85rem;
+}
+
+.statuses button {
+    --status-color: var(--delivery-muted);
+    display: inline-flex;
+    align-items: center;
+    gap: .4rem;
+    min-height: 2rem;
+    padding: .2rem .55rem;
+    color: var(--delivery-text);
+    background: transparent;
+    border: 1px solid var(--delivery-border);
+    border-radius: 2rem;
+    font-size: .78rem;
+    font-weight: 650;
+    cursor: pointer;
+}
+
+.statuses button[data-state="IN_PROGRESS"] { --status-color: light-dark(#235182, #9cc9f5); }
+.statuses button[data-state="IN_REVIEW"] { --status-color: var(--delivery-warning); }
+.statuses button[data-state="DONE"] { --status-color: var(--delivery-positive); }
+.statuses button[data-state="BLOCKED"] { --status-color: var(--delivery-danger); }
+
+.statuses button[aria-pressed="true"] {
+    background: color-mix(in srgb, var(--delivery-accent) 12%, var(--delivery-panel));
+    border-color: var(--delivery-accent);
+}
+
+.statuses button:hover {
+    border-color: var(--delivery-accent);
+}
+
+.statuses button > span:last-child {
+    display: grid;
+    place-items: center;
+    min-width: 1.35rem;
+    min-height: 1.35rem;
+    padding-inline: .15rem;
+    border: 1px dashed currentColor;
+    border-radius: 50%;
+    color: var(--status-color);
+    font-variant-numeric: tabular-nums;
+}
+
+.scroll {
+    width: 100%;
+    max-height: 36rem;
+    overflow: auto;
+    border-block-start: 1px solid var(--delivery-border);
+    border-radius: 0 0 .75rem .75rem;
+    scrollbar-gutter: stable;
+}
+
+.table {
+    width: 100%;
+    min-width: 39rem;
+    border-collapse: separate;
+    border-spacing: 0;
+    text-align: start;
+    font-size: .84rem;
+}
+
+.table th,
+.table td {
+    text-align: start;
+    border-block-end: 1px solid var(--delivery-border);
+}
+
+.table :is(thead th, td) {
+    padding: .65rem .75rem;
+}
+
+.table thead th {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 1;
+    background: var(--delivery-raised);
+    color: var(--delivery-muted);
+    font-size: .76rem;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.table th:first-child {
+    width: 42%;
+}
+
+.table tbody tr:last-child > * {
+    border-block-end: 0;
+}
+
+.table tbody tr:is(:hover, :focus-within, [data-selected="true"]) {
+    background: color-mix(in srgb, var(--delivery-accent) 8%, var(--delivery-panel));
+}
+
+.table td {
+    min-width: 4.3rem;
+    overflow-wrap: anywhere;
+}
+
+.table td:nth-child(4) {
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+.item {
+    --icon-color: var(--delivery-accent);
+    display: flex;
+    align-items: center;
+    gap: .55rem;
+    width: 100%;
+    min-height: 3.1rem;
+    padding: .45rem .65rem;
+    padding-inline-start: calc(.75rem + var(--item-depth, 0) * .7rem);
+    border: 0;
+    border-inline-start: 2px solid transparent;
+    background: transparent;
+    color: var(--delivery-text);
+    text-align: start;
+    font: inherit;
+    font-weight: 650;
+    line-height: 1.3;
+    cursor: pointer;
+}
+
+.item[aria-pressed="true"] {
+    border-inline-start-color: var(--delivery-accent);
+}
+
+.item:focus-visible {
+    outline-offset: -3px;
+}
+
+.item[data-type="EPIC"] { --icon-color: var(--delivery-warning); }
+.item[data-type="USER_STORY"] { --icon-color: light-dark(#5d417e, #d1b2f4); }
+.item[data-type="BUG"] { --icon-color: var(--delivery-danger); }
+
+.item[data-child="true"]::before {
+    flex: 0 0 .45rem;
+    align-self: center;
+    height: .45rem;
+    border-block-end: 1px solid var(--delivery-muted);
+    border-inline-start: 1px solid var(--delivery-muted);
+    border-end-start-radius: 2px;
+    content: "";
+}
+
+.item svg {
+    flex: none;
+    color: var(--icon-color);
+}
+
+.item > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.key {
+    display: block;
+    color: var(--delivery-muted);
+    font-size: .74rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.empty {
+    border-block-start: 1px solid var(--delivery-border);
+    padding: 1rem;
+}
+
+.detail {
+    min-width: 0;
+}
+
+.detail:focus {
+    outline: 2px solid var(--delivery-accent);
+    outline-offset: 2px;
+    border-radius: .65rem;
+}
+
+@media (min-width: 80rem) {
+    .workspace[data-detail="true"] {
+        grid-template-columns: minmax(0, 1.65fr) minmax(20rem, 1fr);
+    }
+}
+
+@media (max-width: 36rem) {
+    .groupHeader {
+        padding-inline: .75rem;
+    }
+
+    .statuses {
+        padding-inline: .75rem;
+    }
+}

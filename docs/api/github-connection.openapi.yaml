@@ -261,6 +261,69 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
 
+  /workspaces/{workspaceId}/projects/{projectId}/github/repository-options:
+    get:
+      summary: List repository grants for the project
+      operationId: listGitHubRepositoryOptions
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - { name: workspaceId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: projectId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Project grants visible to the PM
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [required, repositories]
+                properties:
+                  required: { type: boolean, description: Whether a grant is required to connect }
+                  repositories:
+                    type: array
+                    items:
+                      type: object
+                      required: [installationId, repositoryId, fullName]
+                      properties:
+                        installationId: { type: string, pattern: '^[1-9][0-9]*$' }
+                        repositoryId: { type: string, pattern: '^[1-9][0-9]*$' }
+                        fullName: { type: string }
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /workspaces/{workspaceId}/projects/{projectId}/github/activities/{activityId}/work-item:
+    patch:
+      summary: Link an unmatched pull request to a work item
+      description: A PM can link an active task, subtask or bug. A Developer can link one currently assigned to their account.
+      operationId: linkGitHubPullRequest
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - { name: workspaceId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: projectId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: activityId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [workItemId]
+              properties:
+                workItemId: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Linked pull request activity
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GitHubActivityResponse'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: The pull request or work item is unavailable in the project
+        '409':
+          description: The pull request already links to a different work item
+
 components:
   securitySchemes:
     BearerAuth:

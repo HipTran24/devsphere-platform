@@ -10,6 +10,8 @@ import com.project.devsphere.identity.domain.ProjectRole;
 import com.project.devsphere.operations.infrastructure.cache.PostCommitCacheEvictor;
 import com.project.devsphere.reporting.api.dto.CreateReportRequest;
 import com.project.devsphere.reporting.api.dto.ReportExportAttachmentResponse;
+import com.project.devsphere.reporting.api.dto.ReportPublicationRequest;
+import com.project.devsphere.reporting.api.dto.UpdateReportDraftRequest;
 import com.project.devsphere.reporting.api.dto.ReportResponse;
 import com.project.devsphere.reporting.domain.Report;
 import com.project.devsphere.reporting.infrastructure.persistence.ReportRepository;
@@ -24,6 +26,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -31,6 +35,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.*;
 import java.util.function.Supplier;
 
@@ -158,24 +163,7 @@ public class ReportService {
 
         accessPolicy.requireAnyProjectRole(principal, workspaceId, projectId, Set.of(ProjectRole.PM, ProjectRole.DEVELOPER));
 
-        if (request == null || request.type() == null || request.type().isBlank()) {
-            throw ReportException.invalidInput("type must not be blank");
-        }
-
-        Report.Type type;
-        try {
-            type = Report.Type.valueOf(request.type().trim().toUpperCase(Locale.ROOT));
-        } catch (IllegalArgumentException e) {
-            throw ReportException.invalidInput("Invalid report type: " + request.type() + ". Allowed: " + Arrays.toString(Report.Type.values()));
-        }
-
-        if (request.periodStart() == null || request.periodEnd() == null) {
-            throw ReportException.invalidPeriod("periodStart and periodEnd must not be null");
-        }
-
-        if (request.periodEnd().isBefore(request.periodStart())) {
-            throw ReportException.invalidPeriod("periodEnd cannot be before periodStart");
-        }
+        Report.Type type = validateDraft(request);
 
         if (request.milestoneId() != null) {
             Integer milestoneCount = jdbcTemplate.queryForObject(
@@ -214,16 +202,89 @@ public class ReportService {
     }
 
     @Transactional
+    public ReportResponse updateDraft(SessionService.Principal principal, UUID workspaceId, UUID projectId,
+                                      UUID reportId, UpdateReportDraftRequest request) {
+        var scope = accessPolicy.requireAnyProjectRole(principal, workspaceId, projectId,
+                Set.of(ProjectRole.PM, ProjectRole.DEVELOPER));
+        Report report = reportRepository.findByIdAndProjectId(reportId, projectId)
+                .orElseThrow(() -> ReportException.notFound("Report not found"));
+        if (!scope.hasRole(ProjectRole.PM) && !principal.userId().equals(report.getGeneratedBy())) {
+            throw ReportException.accessDenied("Only the report author or PM can edit this draft");
+        }
+        if (report.getStatus() != Report.Status.DRAFT || !Objects.equals(report.getVersion(), request.expectedVersion())) {
+            throw reportChanged();
+        }
+        CreateReportRequest draft = request.draft();
+        if (!Objects.equals(draft.milestoneId(), report.getMilestoneId())
+                || !Objects.equals(draft.aiJobId(), report.getAiJobId())) {
+            throw ReportException.invalidInput("Keep the existing linked milestone and AI job when editing");
+        }
+        report.setType(validateDraft(draft));
+        report.setPeriodStart(draft.periodStart());
+        report.setPeriodEnd(draft.periodEnd());
+        report.setContent(draft.content() == null ? Map.of("schemaVersion", 1) : new LinkedHashMap<>(draft.content()));
+        return saveChanges(report);
+    }
+
+    private Report.Type validateDraft(CreateReportRequest request) {
+        if (request == null || request.type() == null || request.type().isBlank()) {
+            throw ReportException.invalidInput("type must not be blank");
+        }
+
+        Report.Type type;
+        try {
+            type = Report.Type.valueOf(request.type().trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException e) {
+            throw ReportException.invalidInput("Invalid report type: " + request.type() + ". Allowed: " + Arrays.toString(Report.Type.values()));
+        }
+
+        if (request.periodStart() == null || request.periodEnd() == null) {
+            throw ReportException.invalidPeriod("periodStart and periodEnd must not be null");
+        }
+
+        if (request.periodEnd().isBefore(request.periodStart())) {
+            throw ReportException.invalidPeriod("periodEnd cannot be before periodStart");
+        }
+
+        return type;
+    }
+
+    private ReportResponse saveChanges(Report report) {
+        try {
+            Report saved = reportRepository.save(report);
+            reportRepository.flush();
+            return ReportResponse.from(saved);
+        } catch (OptimisticLockingFailureException ex) {
+            throw reportChanged();
+        }
+    }
+
+    private ReportException reportChanged() {
+        return new ReportException(HttpStatus.CONFLICT, "REPORT_VERSION_CONFLICT",
+                "The report changed. Refresh its latest version before continuing.");
+    }
+
+    @Transactional
     public ReportResponse approveReport(
             SessionService.Principal principal,
             UUID workspaceId,
             UUID projectId,
             UUID reportId) {
+        return approveReport(principal, workspaceId, projectId, reportId, null);
+    }
 
+    @Transactional
+    public ReportResponse approveReport(
+            SessionService.Principal principal, UUID workspaceId, UUID projectId, UUID reportId, Long expectedVersion) {
         accessPolicy.requireProjectRole(principal, workspaceId, projectId, ProjectRole.PM);
 
         Report report = reportRepository.findByIdAndProjectId(reportId, projectId)
                 .orElseThrow(() -> ReportException.notFound("Report not found: " + reportId));
+
+        if (report.getStatus() == Report.Status.PUBLISHED || (expectedVersion != null
+                && (report.getStatus() != Report.Status.DRAFT || !Objects.equals(report.getVersion(), expectedVersion)))) {
+            throw reportChanged();
+        }
 
         if (report.getAiJobId() != null) {
             Integer validAiJobs = jdbcTemplate.queryForObject(
@@ -238,9 +299,9 @@ public class ReportService {
         report.setStatus(Report.Status.APPROVED);
         report.setApprovedBy(principal.userId());
 
-        Report saved = reportRepository.save(report);
+        ReportResponse saved = expectedVersion == null ? ReportResponse.from(reportRepository.save(report)) : saveChanges(report);
         evictProjectCaches(projectId);
-        return ReportResponse.from(saved);
+        return saved;
     }
 
     @Transactional
@@ -249,11 +310,25 @@ public class ReportService {
             UUID workspaceId,
             UUID projectId,
             UUID reportId) {
+        return publishReport(principal, workspaceId, projectId, reportId, null);
+    }
+
+    @Transactional
+    public ReportResponse publishReport(
+            SessionService.Principal principal, UUID workspaceId, UUID projectId,
+            UUID reportId, ReportPublicationRequest publication) {
 
         accessPolicy.requireProjectRole(principal, workspaceId, projectId, ProjectRole.PM);
 
         Report report = reportRepository.findByIdAndProjectId(reportId, projectId)
                 .orElseThrow(() -> ReportException.notFound("Report not found: " + reportId));
+
+        if (publication == null) {
+            if (report.getStatus() == Report.Status.PUBLISHED) return ReportResponse.from(report);
+            if (report.getContent() != null && report.getContent().containsKey("facts")) {
+                throw ReportException.invalidInput("Set visibility and a client summary to publish a report snapshot");
+            }
+        }
 
         if (report.getAiJobId() != null) {
             Integer validAiJobs = jdbcTemplate.queryForObject(
@@ -265,14 +340,61 @@ public class ReportService {
             }
         }
 
+        if (publication != null && (report.getStatus() != Report.Status.APPROVED
+                || !Objects.equals(report.getVersion(), publication.expectedVersion()))) {
+            throw reportChanged();
+        }
+        if (publication != null) {
+            report.setClientPublication(publication.visibleToClient() ? publicationContent(report, publication) : Map.of());
+        }
         report.setStatus(Report.Status.PUBLISHED);
         report.setApprovedBy(principal.userId());
         report.setPublishedAt(Instant.now());
-        report.setVisibleToClient(true);
+        report.setVisibleToClient(publication == null || publication.visibleToClient());
 
-        Report saved = reportRepository.save(report);
+        ReportResponse saved = publication == null ? ReportResponse.from(reportRepository.save(report)) : saveChanges(report);
         evictProjectCaches(projectId);
-        return ReportResponse.from(saved);
+        return saved;
+    }
+
+    private Map<String, Object> publicationContent(Report report, ReportPublicationRequest request) {
+        if (request.clientSummary() == null || request.clientSummary().isBlank()) {
+            throw ReportException.invalidInput("Enter a summary to share with the client");
+        }
+        String summary = request.clientSummary().strip();
+        if (request.forecast() == null) {
+            return Map.of("summary", summary);
+        }
+        var selection = request.forecast();
+        if (selection.beforeVersion() >= selection.afterVersion()) {
+            throw ReportException.invalidInput("Select two forecast versions in chronological order");
+        }
+        var content = report.getContent();
+        if (content == null || !(content.get("facts") instanceof Map<?, ?> facts)
+                || !(facts.get("schedule") instanceof Map<?, ?> schedule)
+                || !(schedule.get("history") instanceof List<?> history)) {
+            throw ReportException.invalidInput("No saved forecast is available to share");
+        }
+        var before = forecastPoint(history, selection.beforeVersion());
+        var after = forecastPoint(history, selection.afterVersion());
+        long difference = java.time.temporal.ChronoUnit.DAYS.between(
+                LocalDate.parse(before.get("date").toString()), LocalDate.parse(after.get("date").toString()));
+        return Map.of("summary", summary, "forecast", Map.of("before", before, "after", after, "differenceDays", difference));
+    }
+
+    private Map<String, Object> forecastPoint(List<?> history, int version) {
+        for (Object entry : history) {
+            if (entry instanceof Map<?, ?> point && point.get("number") instanceof Number number
+                    && number.intValue() == version && point.get("date") instanceof String date) {
+                try {
+                    return Map.of("version", version, "date", LocalDate.parse(date).toString(),
+                            "partial", Boolean.TRUE.equals(point.get("partial")));
+                } catch (java.time.format.DateTimeParseException ignored) {
+                    break;
+                }
+            }
+        }
+        throw ReportException.invalidInput("The selected forecast version has no saved date");
     }
 
     private void evictProjectCaches(UUID projectId) {
@@ -296,7 +418,7 @@ public class ReportService {
 
         if (isClientOnly) {
             List<ReportResponse> published = jdbcTemplate.query("""
-                    SELECT id, project_id, type, period_start, period_end, status, content, visible_to_client,
+                    SELECT id, project_id, type, period_start, period_end, status, content, visible_to_client, client_publication,
                            milestone_id, generated_by, ai_job_id, approved_by, published_at, created_at, updated_at, version
                     FROM reports
                     WHERE project_id = ? AND visible_to_client = true AND status = 'PUBLISHED'
@@ -318,11 +440,12 @@ public class ReportService {
                             rs.getTimestamp("published_at") != null ? rs.getTimestamp("published_at").toInstant() : null,
                             rs.getTimestamp("created_at").toInstant(),
                             rs.getTimestamp("updated_at").toInstant(),
-                            rs.getLong("version")
+                            rs.getLong("version"),
+                            rs.getString("client_publication") == null ? null : parseContentJson(rs.getString("client_publication"))
                     ),
                     projectId
             );
-            return published.stream()
+            return published.stream().map(ReportResponse::forClient)
                     .filter(r -> typeFilter == null || typeFilter.isBlank()
                             || (r.type() != null && r.type().equalsIgnoreCase(typeFilter.trim())))
                     .toList();
@@ -355,7 +478,12 @@ public class ReportService {
             throw ReportException.accessDenied("Report is not published or visible to client: " + reportId);
         }
 
-        return ReportResponse.from(report);
+        ReportResponse response = ReportResponse.from(report);
+        return isClientOnly ? response.forClient() : response;
+    }
+
+    private Map<String, Object> reportExportContent(Report report, boolean isClientOnly) {
+        return isClientOnly && report.getClientPublication() != null ? report.getClientPublication() : report.getContent();
     }
 
     @Transactional(readOnly = true)
@@ -365,6 +493,12 @@ public class ReportService {
             UUID projectId,
             UUID reportId,
             String format) {
+        return exportReport(principal, workspaceId, projectId, reportId, format, false);
+    }
+
+    @Transactional(readOnly = true)
+    public byte[] exportReport(SessionService.Principal principal, UUID workspaceId, UUID projectId,
+                               UUID reportId, String format, boolean clientView) {
 
         ProjectScope scope = accessPolicy.requireProjectMember(principal, workspaceId, projectId);
         Report report = reportRepository.findByIdAndProjectId(reportId, projectId)
@@ -375,7 +509,8 @@ public class ReportService {
                 && !scope.hasRole(ProjectRole.DEVELOPER)
                 && !scope.hasRole(ProjectRole.VIEWER);
 
-        if (isClientOnly && (!Boolean.TRUE.equals(report.getVisibleToClient()) || report.getStatus() != Report.Status.PUBLISHED)) {
+        boolean publicCopy = isClientOnly || clientView;
+        if (publicCopy && (!Boolean.TRUE.equals(report.getVisibleToClient()) || report.getStatus() != Report.Status.PUBLISHED)) {
             throw ReportException.accessDenied("Report is not published or visible to client: " + reportId);
         }
 
@@ -384,11 +519,13 @@ public class ReportService {
                 String.class, projectId
         );
 
+        Map<String, Object> content = clientView && report.getClientPublication() == null
+                ? Map.of("summary", "Published Report") : reportExportContent(report, publicCopy);
         String normFormat = format != null ? format.trim().toUpperCase(Locale.ROOT) : "PDF";
         if ("PDF".equals(normFormat)) {
-            return ReportExportGenerator.generatePdf(report, projectName);
+            return ReportExportGenerator.generatePdf(report, projectName, content);
         } else if ("XLSX".equals(normFormat)) {
-            return ReportExportGenerator.generateXlsx(report, projectName);
+            return ReportExportGenerator.generateXlsx(report, projectName, content);
         } else {
             throw ReportException.invalidInput("Unsupported export format: " + format + ". Allowed: PDF, XLSX");
         }
@@ -428,11 +565,11 @@ public class ReportService {
             String contentType;
             String extension;
             if ("PDF".equals(normFormat)) {
-                fileBytes = ReportExportGenerator.generatePdf(report, projectName);
+                fileBytes = ReportExportGenerator.generatePdf(report, projectName, reportExportContent(report, isClientOnly));
                 contentType = PDF_CONTENT_TYPE;
                 extension = "pdf";
             } else if ("XLSX".equals(normFormat)) {
-                fileBytes = ReportExportGenerator.generateXlsx(report, projectName);
+                fileBytes = ReportExportGenerator.generateXlsx(report, projectName, reportExportContent(report, isClientOnly));
                 contentType = XLSX_CONTENT_TYPE;
                 extension = "xlsx";
             } else {
@@ -445,7 +582,8 @@ public class ReportService {
 
             String sha256 = sha256Hex(fileBytes);
             String filename = "report-" + reportId + "." + extension;
-            Attachment.Visibility visibility = (report.getStatus() == Report.Status.PUBLISHED && Boolean.TRUE.equals(report.getVisibleToClient()))
+            Attachment.Visibility visibility = (report.getStatus() == Report.Status.PUBLISHED && Boolean.TRUE.equals(report.getVisibleToClient())
+                    && (isClientOnly || report.getClientPublication() == null))
                     ? Attachment.Visibility.CLIENT_SHARED
                     : Attachment.Visibility.INTERNAL;
             String storageKey = String.format("workspaces/%s/projects/%s/attachments/%s/%s",

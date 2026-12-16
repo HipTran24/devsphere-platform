@@ -409,7 +409,10 @@ test("the owner assigns a PM and only the PM can invite and manage project membe
     await change.getByRole("button", { name: /^Project role/ }).click();
     await change.getByRole("group", { name: "Project role options" }).getByRole("button", { name: "Client" }).click();
     await change.getByRole("button", { name: "Save role" }).click();
-    await expect(member.getByRole("row", { name: /minh@example.com/ })).toContainText("Client");
+    await expect(memberRow).toContainText("Client");
+    await expect(member.getByRole("heading", { name: "Client access", exact: true })).toBeVisible();
+    await expect(member.getByRole("link", { name: "Open Client Portal", exact: true })).toHaveAttribute("href", /\/client$/);
+    await expect(member.getByRole("row", { name: /minh@example.com/ })).toHaveCount(0);
 
     await memberRow.getByRole("button", { name: /^Actions for/ }).click();
     await memberRow.getByRole("button", { name: "Remove member" }).click();

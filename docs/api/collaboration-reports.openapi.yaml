@@ -405,6 +405,36 @@ paths:
           $ref: '#/components/responses/NotFoundProblem'
 
   /workspaces/{workspaceId}/projects/{projectId}/reports/{id}:
+    patch:
+      summary: Save changes to a project report draft
+      description: A PM or the Developer who authored the draft can save the version they loaded.
+      operationId: updateReportDraft
+      parameters:
+        - $ref: '#/components/parameters/WorkspaceId'
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/ReportId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expectedVersion, draft]
+              properties:
+                expectedVersion: { type: integer, minimum: 0 }
+                draft:
+                  $ref: '#/components/schemas/CreateReportRequest'
+      responses:
+        '200':
+          description: Saved report draft
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportResponse'
+        '403':
+          $ref: '#/components/responses/ForbiddenProblem'
+        '409':
+          description: The draft changed or has already been approved
     get:
       summary: Get Project Report by ID
       description: >-
@@ -440,6 +470,14 @@ paths:
         - $ref: '#/components/parameters/WorkspaceId'
         - $ref: '#/components/parameters/ProjectId'
         - $ref: '#/components/parameters/ReportId'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expectedVersion]
+              properties:
+                expectedVersion: { type: integer, minimum: 0 }
       responses:
         '200':
           description: Report approved
@@ -455,18 +493,36 @@ paths:
           $ref: '#/components/responses/ForbiddenProblem'
         '404':
           $ref: '#/components/responses/NotFoundProblem'
+        '409':
+          description: The report changed or is already approved or published
 
   /workspaces/{workspaceId}/projects/{projectId}/reports/{id}/publish:
     post:
-      summary: Publish Project Report to Client
+      summary: Publish a project report
       description: >-
-        Guarded strictly by PM role. Publishes an approved report, setting status='PUBLISHED',
-        published_at=now(), and visible_to_client=true.
+        A PM can keep an approved report internal or share a public summary and selected forecasts.
+        New report snapshots require the publication settings and expected version.
       operationId: publishReport
       parameters:
         - $ref: '#/components/parameters/WorkspaceId'
         - $ref: '#/components/parameters/ProjectId'
         - $ref: '#/components/parameters/ReportId'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expectedVersion]
+              properties:
+                expectedVersion: { type: integer, minimum: 0 }
+                visibleToClient: { type: boolean, default: false }
+                clientSummary: { type: string, maxLength: 3000, description: Required when publishing to Client }
+                forecast:
+                  type: object
+                  required: [beforeVersion, afterVersion]
+                  properties:
+                    beforeVersion: { type: integer, minimum: 1 }
+                    afterVersion: { type: integer, minimum: 1 }
       responses:
         '200':
           description: Report published
@@ -482,6 +538,8 @@ paths:
           $ref: '#/components/responses/ForbiddenProblem'
         '404':
           $ref: '#/components/responses/NotFoundProblem'
+        '409':
+          description: The report changed or is no longer approved for publication
 
   /workspaces/{workspaceId}/projects/{projectId}/reports/{id}/export:
     get:
@@ -502,6 +560,10 @@ paths:
             enum: [PDF, XLSX]
             default: PDF
           description: Desired export format
+        - name: clientView
+          in: query
+          schema: { type: boolean, default: false }
+          description: Export the public copy of a published client-visible report.
       responses:
         '200':
           description: Exported report file
@@ -1193,18 +1255,15 @@ components:
     # --- Report Models ---
     CreateReportRequest:
       type: object
-      required:
-        - title
-        - reportType
-        - reportData
+      required: [type, periodStart, periodEnd]
       properties:
-        title:
-          type: string
-        reportType:
+        type:
           type: string
           enum: [DAILY, WEEKLY, SPRINT, RISK, CODE_QUALITY, CLIENT_ROADMAP]
-        reportData:
-          type: string
+        periodStart: { type: string, format: date }
+        periodEnd: { type: string, format: date }
+        content: { type: object }
+        milestoneId: { type: string, format: uuid }
         aiJobId:
           type: string
           format: uuid
@@ -1215,27 +1274,26 @@ components:
         id:
           type: string
           format: uuid
-        workspaceId:
-          type: string
-          format: uuid
         projectId:
           type: string
           format: uuid
-        title:
+        type:
           type: string
-        reportType:
-          type: string
+        periodStart: { type: string, format: date }
+        periodEnd: { type: string, format: date }
         status:
           type: string
-          enum: [DRAFT, APPROVED, PUBLISHED, ARCHIVED]
+          enum: [DRAFT, APPROVED, PUBLISHED]
         visibleToClient:
           type: boolean
         aiJobId:
           type: string
           format: uuid
-        reportData:
-          type: string
-        createdBy:
+        content: { type: object }
+        clientPublication: { type: [object, 'null'] }
+        milestoneId: { type: [string, 'null'], format: uuid }
+        version: { type: [integer, 'null'], minimum: 0 }
+        generatedBy:
           type: string
           format: uuid
         createdAt:
@@ -1244,7 +1302,7 @@ components:
         approvedBy:
           type: string
           format: uuid
-        approvedAt:
+        updatedAt:
           type: string
           format: date-time
         publishedAt:

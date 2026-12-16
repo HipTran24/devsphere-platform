@@ -22,7 +22,9 @@ import { assigneeCapacityForecast, capacityEstimateModes, capacityHours, current
 import { AvailableHoursForm, CapacityEstimateChoices } from "./SprintCapacityControls";
 import { applyCriterionAction, applyDefinitionOfDone, applyTaskReviewAction, boardDropAction, boardDropError,
     criterionStatus, requiredSubmissionKind, taskStatuses, usesTaskReview } from "./task-review";
-import { applyTaskGitHubChange, canEditTaskGitHub, usesGitHubDemo } from "./task-github";
+import { applyTaskGitHubChange, canEditTaskGitHub, normalizePullRequestUrl, usesGitHubDemo } from "./task-github";
+import { requestGitHub } from "../github/github-api";
+import TaskLiveGitHub from "../github/TaskLiveGitHub";
 import TaskGitHubPanel from "./TaskGitHubPanel";
 import ProjectBoard from "./ProjectBoard";
 import QuickCreate from "./QuickCreate";
@@ -46,7 +48,7 @@ import { WorkItemActionMenu, WorkItemAssigneeOptions, WorkItemPriorityOptions } 
 import { TaskDefinitionOfDone, TaskReviewControls, TaskReviewEvidence, TaskReviewHistory } from "./TaskReviewControls";
 import { actualLateDays } from "../gantt/gantt-schedule";
 import { usesGanttBackend } from "../gantt/gantt-backend";
-import { ganttWorkItems, refreshGanttWorkItems } from "../gantt/gantt-work-items";
+import { ganttWorkItems, markGanttAlertInputChanges, refreshGanttWorkItems } from "../gantt/gantt-work-items";
 import shared from "../requirements/ProjectRequirements.module.css";
 import styles from "./ProjectBacklogTree.module.css";
 import boardStyles from "./ProjectBoard.module.css";
@@ -961,14 +963,14 @@ function WorkItemParentField({ item, parent, deletedParent, items, sprints, keyF
 function WorkItemDetails({ item, items, deletedItems, keyFor, today, canEdit, canManageItem, assignees, personForItem, mentionPeople, sprints, onUpdate, onChangeParent, onOpenChild, onUpdateChild,
     onCreateChild, onDeleteChild, reviewPermissions, initialReviewAction, onReviewAction, onCriterionAction, onProgressUpdate, isManager,
     notifiesPm, commentAuthorEmail, mentionMembers, openComments, onSaveComment, onDefinitionOfDoneSave, onGitHubChange,
-    onOpenDependency, onDependencyChange, forecastFor, assigneeLoad, blockedReasons, isBacklog }) {
+    onOpenDependency, onDependencyChange, forecastFor, assigneeLoad, blockedReasons, isBacklog, liveGitHubSlug }) {
     const hasReview = usesTaskReview(item);
     const lateDays = hasReview ? actualLateDays(item, today / 86_400_000) : 0;
     const activityEntries = item.assignmentHistory?.length
         ? [...(item.reviewHistory ?? []), ...item.assignmentHistory]
         : item.reviewHistory;
     const showProgressHistory = isManager && hasReview && (!isBacklog || Boolean(item.progressHistory?.length));
-    const githubDemo = isAuthMock && usesGitHubDemo(item);
+    const githubDemo = !liveGitHubSlug && isAuthMock && usesGitHubDemo(item);
     const showGitHubDemo = githubDemo && (requiredSubmissionKind(item) === "code" || canEditTaskGitHub(item, reviewPermissions));
     const dependencies = hasReview ? readWorkItemDependencies(item, items, deletedItems) : [];
     const dependents = hasReview ? items.filter((entry) => entry.dependencyIds?.includes(item.id)) : [];
@@ -1047,6 +1049,7 @@ function WorkItemDetails({ item, items, deletedItems, keyFor, today, canEdit, ca
             </section>
             <div className={styles.workDetailScroll}>
                 {hasReview && <TaskReviewControls item={item} items={items} keyFor={keyFor} permissions={reviewPermissions} githubDemo={githubDemo}
+                    liveGitHub={Boolean(liveGitHubSlug)}
                     blockerLabel={isBacklog ? "Reported blocker" : undefined} dependencyWaitLabel={waitingLabel}
                     initialAction={initialReviewAction} onAction={onReviewAction} onOpenCriterion={openCriterion}
                     onOpenWorkItem={onOpenChild} notifiesPm={notifiesPm} onOpenDependencies={() => {
@@ -1183,9 +1186,10 @@ function WorkItemDetails({ item, items, deletedItems, keyFor, today, canEdit, ca
                 </details>}
                 <details className={styles.workDetailSection}>
                     <WorkDetailSectionHeading icon={GitPullRequest}>
-                        {githubDemo ? "GitHub & CI" : "GitHub"}
+                        {githubDemo || liveGitHubSlug ? "GitHub & CI" : "GitHub"}
                     </WorkDetailSectionHeading>
-                    {showGitHubDemo ? <TaskGitHubPanel item={item} permissions={reviewPermissions} onChange={onGitHubChange} />
+                    {liveGitHubSlug ? <TaskLiveGitHub slug={liveGitHubSlug} taskId={item.id} />
+                        : showGitHubDemo ? <TaskGitHubPanel item={item} permissions={reviewPermissions} onChange={onGitHubChange} />
                         : <p>No GitHub activity linked.</p>}
                 </details>
                 {hasReview && commentAuthorEmail && <details ref={commentsSection} open={openComments || undefined} className={styles.workDetailSection}>
@@ -1281,6 +1285,21 @@ function WorkDetailSectionHeading({ icon: Icon, tone, children, count, progress 
     );
 }
 
+function withHandoff(item, event) {
+    if (!event) return item;
+    const evidence = event.evidence;
+    const reviewEvidence = evidence?.kind === "code" ? {
+        kind: "code", pullRequest: `https://github.com/${evidence.repository}/pull/${evidence.pullNumber}`,
+        githubVerified: { sha: evidence.sha, repository: evidence.repository, workflow: evidence.workflow, run: evidence.run },
+    } : evidence ? { kind: "manual", note: evidence.note } : item.reviewEvidence;
+    const history = item.reviewHistory ?? [];
+    const entry = { action: event.action, actor: event.actor, at: event.at, reason: event.reason };
+    return {
+        ...item, status: event.status, reviewEvidence,
+        reviewHistory: history.some(({ at }) => at === event.at) ? history : [...history, entry],
+    };
+}
+
 export default function ProjectBacklog({ currentUser, storageEmail: userEmail, shared: persistent, slug, project, members, canEdit,
     isSampleProject, view = "backlog", linkedTaskId = null, focusLinkedComments = true,
     onDrawerClose, onBacklogChange, localGantt }) {
@@ -1290,7 +1309,14 @@ export default function ProjectBacklog({ currentUser, storageEmail: userEmail, s
     const [backlog, setBacklog] = useState(
         () => readBacklogState(userEmail, slug, isSampleProject, persistent)
     );
-    const { items, sprints, deletedItems, boardSamplesAdded, subtaskSamplesAdded, subtaskCriterionSamplesAdded, reviewCriterionSampleAdded } = backlog;
+    const [handoffs, setHandoffs] = useState(null);
+    const [sharedCriteria, setSharedCriteria] = useState({});
+    const sharedHandoffs = useMemo(() => new Map((handoffs?.events ?? []).map((event) => [event.taskId, event])), [handoffs]);
+    const items = useMemo(() => backlog.items.map((item) => {
+        const projected = withHandoff(item, sharedHandoffs.get(item.id));
+        return sharedCriteria[item.id] ? { ...projected, acceptanceCriteria: sharedCriteria[item.id] } : projected;
+    }), [backlog.items, sharedHandoffs, sharedCriteria]);
+    const { sprints, deletedItems, boardSamplesAdded, subtaskSamplesAdded, subtaskCriterionSamplesAdded, reviewCriterionSampleAdded } = backlog;
     const [query, setQuery] = useState("");
     const [managedSprintName, setManagedSprintName] = useState(null);
     const [sprintError, setSprintError] = useState("");
@@ -1317,7 +1343,34 @@ export default function ProjectBacklog({ currentUser, storageEmail: userEmail, s
     const deleteFromParent = useRef(false);
     const searchInput = useRef(null);
     const [workItemSyncAvailable, setWorkItemSyncAvailable] = useState(false);
-    const syncGantt = canEdit && (localGantt || usesGanttBackend(slug));
+    const liveGitHub = Boolean(localGantt || usesGanttBackend(slug));
+    useEffect(() => {
+        if (!liveGitHub) return;
+        const controller = new AbortController();
+        function load() {
+            requestGitHub(slug, { resource: "handoff", signal: controller.signal }).then((data) => {
+                if (!controller.signal.aborted) setHandoffs(data);
+            }).catch(() => {});
+        }
+        load();
+        window.addEventListener("focus", load);
+        return () => { controller.abort(); window.removeEventListener("focus", load); };
+    }, [slug, liveGitHub, selectedId]);
+    useEffect(() => {
+        if (!liveGitHub || !selectedId) return;
+        const controller = new AbortController();
+        function loadCriteria() {
+            requestGitHub(slug, { resource: "criteria", taskId: selectedId, signal: controller.signal }).then((data) => {
+                if (!controller.signal.aborted && data.enabled && data.criteria.length) {
+                    setSharedCriteria((previous) => ({ ...previous, [selectedId]: data.criteria }));
+                }
+            }).catch(() => {});
+        }
+        loadCriteria();
+        window.addEventListener("focus", loadCriteria);
+        return () => { controller.abort(); window.removeEventListener("focus", loadCriteria); };
+    }, [slug, liveGitHub, selectedId]);
+    const syncGantt = canEdit && liveGitHub;
     const ganttWorkItemSignature = useMemo(() => syncGantt
         ? JSON.stringify(ganttWorkItems(backlog, project, members, isSampleProject)) : null,
     [syncGantt, backlog, project, members, isSampleProject]);
@@ -1588,10 +1641,17 @@ export default function ProjectBacklog({ currentUser, storageEmail: userEmail, s
     }, [drawerOnly, canEdit, currentUser, isSampleProject, items, itemsStorageKey, members, persistent, project, slug, userEmail]);
 
     function readLatest() {
-        return readBacklogState(userEmail, slug, isSampleProject, persistent);
+        const latest = readBacklogState(userEmail, slug, isSampleProject, persistent);
+        return {
+            ...latest, items: latest.items.map((item) => {
+                const projected = withHandoff(item, sharedHandoffs.get(item.id));
+                return sharedCriteria[item.id] ? { ...projected, acceptanceCriteria: sharedCriteria[item.id] } : projected;
+            }),
+        };
     }
 
     function saveBacklog(state) {
+        state = { ...state, items: markGanttAlertInputChanges(readLatest().items, state.items) };
         if (!writeBacklogState(itemsStorageKey, state, persistent)) return false;
         setBacklog(state);
         onBacklogChange?.(state);
@@ -1609,7 +1669,7 @@ export default function ProjectBacklog({ currentUser, storageEmail: userEmail, s
     }
 
     async function updateTaskActivity(itemId, applyChange, { allowClosed = false } = {}) {
-        function commit() {
+        async function commit() {
             const latest = readLatest();
             const item = latest.items.find(({ id }) => id === itemId);
             if (!item) {
@@ -1629,7 +1689,7 @@ export default function ProjectBacklog({ currentUser, storageEmail: userEmail, s
                 permissions.isManager = access.isManager && editable;
                 permissions.isAssignedDeveloper = Boolean(access.project && editable && byId.has(developerId) && idFor(item) === developerId);
             }
-            const result = applyChange(item, permissions, currentName, latest.items, latest.sprints, latest.deletedItems);
+            const result = await applyChange(item, permissions, currentName, latest.items, latest.sprints, latest.deletedItems);
             if (result.error) {
                 setBacklog(latest);
                 return result.error;
@@ -1671,12 +1731,56 @@ export default function ProjectBacklog({ currentUser, storageEmail: userEmail, s
         }, { allowClosed: true });
     }
 
-    function updateTaskReview(itemId, action, values) {
-        return updateTaskActivity(itemId, (item, permissions, actor, currentItems) => {
+    async function updateTaskReview(itemId, action, values = {}) {
+        let githubVerified;
+        if (liveGitHub && action === "submit" && values.kind === "code") {
+            const pullRequest = normalizePullRequestUrl(values.pullRequest);
+            if (!pullRequest) return "Enter the linked GitHub pull request URL.";
+            const [, owner, repository, , number] = new URL(pullRequest).pathname.split("/");
+            try {
+                const result = await requestGitHub(slug, { resource: "readiness", taskId: itemId, number });
+                if (result.issue) return result.issue;
+                if (result.repository?.toLowerCase() !== `${owner}/${repository}`.toLowerCase()) return "Use a pull request from the connected repository.";
+                if (!result.pullRequest || !result.workflow) return "GitHub could not verify this submission.";
+                githubVerified = { sha: result.pullRequest.activity.sha, workflow: result.workflow.activity.title,
+                    run: result.workflow.activity.number, repository: result.repository };
+            } catch (error) { return error.message; }
+        }
+        return updateTaskActivity(itemId, async (item, permissions, actor, currentItems) => {
             const candidate = action === "block" && values.relatedWorkItemId
                 ? currentItems.find(({ id }) => id === values.relatedWorkItemId) : null;
             const related = candidate ? { id: candidate.id, key: keyFor(candidate), title: candidate.title } : null;
-            const result = applyTaskReviewAction(item, permissions, action, values, actor, related, { githubDemo: isAuthMock });
+            const result = applyTaskReviewAction(item, permissions, action, values, actor, related,
+                { githubDemo: !liveGitHub && isAuthMock, liveGitHub, githubVerified });
+            if (result.item && liveGitHub && ["submit", "approve", "requestChanges", "reopen"].includes(action)) {
+                try {
+                    const state = await requestGitHub(slug, { resource: "handoff", taskId: itemId });
+                    if (state.enabled) {
+                        if (["submit", "approve"].includes(action) && item.acceptanceCriteria?.length && !sharedCriteria[itemId]) {
+                            return { error: "Have the PM sync this checklist to the project before handing off the task." };
+                        }
+                        const current = state.events[0];
+                        if ((current?.revision ?? 0) !== (sharedHandoffs.get(itemId)?.revision ?? 0)) {
+                            setHandoffs((previous) => ({
+                                enabled: true, events: [...(previous?.events ?? []).filter((event) => event.taskId !== itemId), ...(current ? [current] : [])],
+                            }));
+                            return { error: "This task changed. Review its current status and try again." };
+                        }
+                        const number = githubVerified ? Number(new URL(values.pullRequest).pathname.split("/").at(-1)) : undefined;
+                        const event = await requestGitHub(slug, { resource: "handoff", method: "POST", body: {
+                            taskId: itemId, revision: current?.revision ?? 0, requestId: crypto.randomUUID(), action, kind: values.kind,
+                            note: values.evidence, reason: values.reason, repository: githubVerified?.repository, pullNumber: number,
+                        } });
+                        setHandoffs((previous) => ({
+                            enabled: true, events: [...(previous?.events ?? []).filter((entry) => entry.taskId !== itemId), event],
+                        }));
+                        if (action === "submit" && sharedCriteria[itemId]) {
+                            setSharedCriteria((previous) => ({ ...previous, [itemId]: result.item.acceptanceCriteria }));
+                        }
+                        return { item: withHandoff({ ...result.item, reviewHistory: result.item.reviewHistory.slice(0, -1) }, event) };
+                    }
+                } catch (failure) { return { error: failure.message }; }
+            }
             if (!result.item || action !== "block" || !persistent) return result;
             const manager = readProject(currentUser.email, slug)?.pmAssignment;
             if (manager?.status !== "ACCEPTED" || !manager.email) return result;
@@ -1688,6 +1792,35 @@ export default function ProjectBacklog({ currentUser, storageEmail: userEmail, s
                     actor: entry.actor, at: entry.at, reason: entry.reason, relatedWorkItem: related,
                 },
             };
+        });
+    }
+
+    function updateTaskCriterion(itemId, action, values) {
+        return updateTaskActivity(itemId, async (item, permissions, actor) => {
+            const result = applyCriterionAction(item, permissions, action, values, currentMember?.displayName || actor);
+            if (!result.item || !liveGitHub) return result;
+            try {
+                const state = await requestGitHub(slug, { resource: "criteria", taskId: itemId });
+                if (!state.enabled) return result;
+                const local = item.acceptanceCriteria ?? [];
+                const converted = action === "convertCriteria";
+                const importItems = converted ? result.item.acceptanceCriteria : local;
+                let current = state;
+                if ((converted || (local.length && !state.criteria.length)) && permissions.isManager) {
+                    current = await requestGitHub(slug, { resource: "criteria", method: "POST",
+                        body: { taskId: itemId, action: "importCriteria",
+                            definitions: importItems.map(({ id, description, kind }) => ({ id, description, kind })) } });
+                }
+                if (!converted) {
+                    const criterion = current.criteria.find(({ id }) => id === values.id);
+                    current = await requestGitHub(slug, { resource: "criteria", method: "POST",
+                        body: { ...values, taskId: itemId, action,
+                            description: values.description ?? criterion?.description, kind: values.kind ?? criterion?.kind,
+                            evidenceId: local.find(({ id }) => id === values.id)?.evidence?.at(-1)?.id } });
+                }
+                setSharedCriteria((previous) => ({ ...previous, [itemId]: current.criteria }));
+                return { item: { ...result.item, acceptanceCriteria: current.criteria } };
+            } catch (failure) { return { error: failure.message }; }
         });
     }
 
@@ -2465,12 +2598,14 @@ export default function ProjectBacklog({ currentUser, storageEmail: userEmail, s
             </>}
             <dialog className={dialogClass}
                 ref={dialog} aria-labelledby="backlog-drawer-title" aria-describedby={mode === "deleteSprint" ? "delete-sprint-prompt" : undefined} onCancel={(event) => {
+                    if (event.target !== event.currentTarget) return;
                     if (sprintPending || restorePending) event.preventDefault();
                     if (mode === "deleteItem" && deleteFromParent.current) {
                         event.preventDefault();
                         returnFromDelete();
                     }
-                }} onClose={() => {
+                }} onClose={(event) => {
+                if (event.target !== event.currentTarget) return;
                 if (onDrawerClose) {
                     onDrawerClose();
                     return;
@@ -2548,6 +2683,7 @@ export default function ProjectBacklog({ currentUser, storageEmail: userEmail, s
                         onDelete={() => deleteWorkItem(deletionImpact.signature)} />
                 ) : selected && (
                     <WorkItemDetails key={selected.id} item={selected} items={items} deletedItems={deletedItems} keyFor={keyFor} today={today} isBacklog={!isBoard}
+                        liveGitHubSlug={liveGitHub ? slug : undefined}
                         canEdit={canManageItem(selected)} canManageItem={canManageItem} assignees={assignees} personForItem={personForItem} mentionPeople={members}
                         forecastFor={forecastFor} assigneeLoad={selectedAssigneeLoad} blockedReasons={blockedReasons}
                         sprints={completedSprints.has(selected.sprint) ? sprintNames : openSprintNames}
@@ -2561,8 +2697,7 @@ export default function ProjectBacklog({ currentUser, storageEmail: userEmail, s
                         reviewPermissions={reviewPermissions(selected)} initialReviewAction={boardReviewAction}
                         onReviewAction={(action, values) => updateTaskReview(selected.id, action, values)}
                         notifiesPm={persistent && project.pmAssignment?.status === "ACCEPTED" && Boolean(project.pmAssignment.email)}
-                        onCriterionAction={(action, values) => updateTaskActivity(selected.id,
-                            (item, permissions, actor) => applyCriterionAction(item, permissions, action, values, currentMember?.displayName || actor))}
+                        onCriterionAction={(action, values) => updateTaskCriterion(selected.id, action, values)}
                         onDefinitionOfDoneSave={(kind) => updateTaskActivity(selected.id,
                             (item, permissions) => applyDefinitionOfDone(item, permissions, kind))}
                         onGitHubChange={(action, value) => updateTaskActivity(selected.id,

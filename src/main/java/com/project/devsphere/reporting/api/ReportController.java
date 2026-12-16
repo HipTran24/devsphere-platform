@@ -1,8 +1,11 @@
 package com.project.devsphere.reporting.api;
 
 import com.project.devsphere.identity.application.SessionService;
+import com.project.devsphere.reporting.api.dto.ApproveReportRequest;
 import com.project.devsphere.reporting.api.dto.CreateReportRequest;
 import com.project.devsphere.reporting.api.dto.ReportExportAttachmentResponse;
+import com.project.devsphere.reporting.api.dto.ReportPublicationRequest;
+import com.project.devsphere.reporting.api.dto.UpdateReportDraftRequest;
 import com.project.devsphere.reporting.api.dto.ReportResponse;
 import com.project.devsphere.reporting.application.ReportException;
 import com.project.devsphere.reporting.application.ReportService;
@@ -65,14 +68,25 @@ public class ReportController {
         return ResponseEntity.ok(response);
     }
 
+    @PatchMapping(path = "/{reportId}", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<ReportResponse> updateDraft(
+            @AuthenticationPrincipal SessionService.Principal principal,
+            @PathVariable UUID workspaceId, @PathVariable UUID projectId, @PathVariable UUID reportId,
+            @Valid @RequestBody UpdateReportDraftRequest request) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(reportService.updateDraft(principal, workspaceId, projectId, reportId, request));
+    }
+
     @PostMapping(path = "/{reportId}/approve", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<ReportResponse> approveReport(
             @AuthenticationPrincipal SessionService.Principal principal,
             @PathVariable UUID workspaceId,
             @PathVariable UUID projectId,
-            @PathVariable UUID reportId) {
+            @PathVariable UUID reportId,
+            @Valid @RequestBody(required = false) ApproveReportRequest request) {
 
-        ReportResponse response = reportService.approveReport(principal, workspaceId, projectId, reportId);
+        ReportResponse response = request == null ? reportService.approveReport(principal, workspaceId, projectId, reportId)
+                : reportService.approveReport(principal, workspaceId, projectId, reportId, request.expectedVersion());
         return ResponseEntity.ok(response);
     }
 
@@ -81,9 +95,12 @@ public class ReportController {
             @AuthenticationPrincipal SessionService.Principal principal,
             @PathVariable UUID workspaceId,
             @PathVariable UUID projectId,
-            @PathVariable UUID reportId) {
+            @PathVariable UUID reportId,
+            @Valid @RequestBody(required = false) ReportPublicationRequest publication) {
 
-        ReportResponse response = reportService.publishReport(principal, workspaceId, projectId, reportId);
+        ReportResponse response = publication == null
+                ? reportService.publishReport(principal, workspaceId, projectId, reportId)
+                : reportService.publishReport(principal, workspaceId, projectId, reportId, publication);
         return ResponseEntity.ok(response);
     }
 
@@ -93,9 +110,12 @@ public class ReportController {
             @PathVariable UUID workspaceId,
             @PathVariable UUID projectId,
             @PathVariable UUID reportId,
-            @RequestParam(defaultValue = "PDF") String format) {
+            @RequestParam(defaultValue = "PDF") String format,
+            @RequestParam(defaultValue = "false") boolean clientView) {
 
-        byte[] fileBytes = reportService.exportReport(principal, workspaceId, projectId, reportId, format);
+        byte[] fileBytes = clientView
+                ? reportService.exportReport(principal, workspaceId, projectId, reportId, format, true)
+                : reportService.exportReport(principal, workspaceId, projectId, reportId, format);
         String normFormat = format != null ? format.trim().toUpperCase() : "PDF";
 
         MediaType mediaType;
@@ -109,6 +129,7 @@ public class ReportController {
         }
 
         HttpHeaders headers = new HttpHeaders();
+        headers.setCacheControl(CacheControl.noStore());
         headers.setContentType(mediaType);
         headers.setContentDisposition(ContentDisposition.attachment()
                 .filename("report-" + reportId + "." + extension)

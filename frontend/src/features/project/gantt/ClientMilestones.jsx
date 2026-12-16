@@ -5,9 +5,28 @@ import { ArrowLeft, Calendar, Check, ChevronDown, ChevronRight, Clock, Diamond, 
 import { milestoneReviewLabels, requestMilestoneReview } from "./milestone-review";
 import { dateDay, dayLabel } from "./gantt-schedule";
 import MilestoneClientSignIn from "./MilestoneClientSignIn";
+import { requestReports } from "../reports/reports-api";
+import { PublishedForecast, ReportDownloads } from "../reports/ReportPublication";
 import styles from "./MilestoneReview.module.css";
 
 const reviewTime = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short" });
+const reviewStates = [
+    ["PENDING_REVIEW", "Awaiting review", Clock],
+    ["ACCEPTED", "Accepted", Check],
+    ["CHANGES_REQUESTED", "Changes requested", MessageSquareText],
+];
+
+function PortalSummary({ milestones }) {
+    const counts = new Map();
+    for (const { status } of milestones) counts.set(status, (counts.get(status) ?? 0) + 1);
+
+    return <dl className={styles.clientSummary} aria-label="Published milestone status">
+        {reviewStates.map(([status, label, Icon]) => <div key={status}>
+            <dt><Icon size={15} aria-hidden="true" />{label}</dt>
+            <dd>{counts.get(status) ?? 0}</dd>
+        </div>)}
+    </dl>;
+}
 
 function ConfirmMilestoneReview({ publication, decision, comment, pending, error, onCancel, onConfirm }) {
     const dialog = useRef(null);
@@ -25,7 +44,7 @@ function ConfirmMilestoneReview({ publication, decision, comment, pending, error
         onCancel={(event) => { event.preventDefault(); if (!pending) onCancel(); }}>
         <form onSubmit={(event) => { event.preventDefault(); void onConfirm(); }} aria-busy={pending}>
             <h3 id={titleId}>{requestingChanges ? "Confirm change request" : "Confirm acceptance"}</h3>
-            <p id={descriptionId}>{requestingChanges ? "Your comment will be sent to the project manager." : "You’re accepting 1 milestone."}</p>
+            <p id={descriptionId}>{requestingChanges ? "Your comment will be sent to the project manager." : "Confirm that the published deliverables are ready for acceptance."}</p>
             <div className={styles.clientConfirmMilestone}><small>{publication.code}</small><strong>{publication.name}</strong></div>
             {requestingChanges && <div className={styles.clientConfirmComment}>
                 <small>Your comment</small><p className={styles.publicText}>{comment.trim()}</p>
@@ -84,7 +103,7 @@ function MilestoneReviewReceipt({ entry }) {
     </section>;
 }
 
-function PublishedMilestone({ slug, entry, authorization, update, refresh }) {
+function PublishedMilestone({ slug, entry, authorization, update, refresh, onAccessError }) {
     const [comment, setComment] = useState("");
     const [pending, setPending] = useState(false);
     const [error, setError] = useState("");
@@ -111,12 +130,14 @@ function PublishedMilestone({ slug, entry, authorization, update, refresh }) {
                 setDecisionToConfirm(null);
                 update(result.data);
                 setComment("");
+            } else if (result.status === 401 || result.status === 403) {
+                onAccessError(result.status);
+            } else if (result.status === 409) {
+                setError("This review changed. Check the latest milestone before submitting again.");
+                setDecisionToConfirm(null);
+                void refresh();
             } else {
                 setError(result.error);
-                if (result.status === 409) {
-                    setDecisionToConfirm(null);
-                    void refresh();
-                }
             }
         } catch {
             setError("Could not send your response. Try again.");
@@ -134,7 +155,7 @@ function PublishedMilestone({ slug, entry, authorization, update, refresh }) {
             </span>
         </div>
         <dl className={styles.dates}>
-            <div><dt><Calendar size={13} aria-hidden="true" /> Due date</dt><dd>{dayLabel(dateDay(publication.dueDate), true)}</dd></div>
+            <div><dt><Calendar size={13} aria-hidden="true" /> Milestone due date</dt><dd>{dayLabel(dateDay(publication.dueDate), true)}</dd></div>
             <div><dt><Clock size={13} aria-hidden="true" /> Forecast when sent</dt><dd data-muted={!publication.forecastDate}>
                 {publication.forecastDate ? dayLabel(dateDay(publication.forecastDate), true)
                 : publication.forecastIncomplete ? "Incomplete schedule" : "Not available"}</dd></div>
@@ -170,16 +191,27 @@ function PublishedMilestone({ slug, entry, authorization, update, refresh }) {
             {decisionToConfirm && <ConfirmMilestoneReview publication={publication} decision={decisionToConfirm} comment={comment}
                 pending={pending} error={error} onCancel={() => { setDecisionToConfirm(null); setError(""); }} onConfirm={decide} />}
         </section>}
-        {(entry.status === "ACCEPTED" || entry.status === "CHANGES_REQUESTED") && <MilestoneReviewReceipt entry={entry} />}
+        {(entry.status === "ACCEPTED" || entry.status === "CHANGES_REQUESTED") && <>
+            <MilestoneReviewReceipt entry={entry} />
+            {error && comment && <div className={styles.clientUnsent}>
+                <label htmlFor={`${commentHintId}-unsent`}>Your unsent comment</label>
+                <textarea id={`${commentHintId}-unsent`} rows={2} readOnly value={comment} />
+            </div>}
+        </>}
     </article>;
 }
 
-function MilestoneWorkspace({ milestones, slug, authorization, refresh, update }) {
+function MilestoneWorkspace({ milestones, slug, authorization, refresh, update, onAccessError }) {
     const [selection, setSelection] = useState({ id: null, showDetails: false });
+    const [filter, setFilter] = useState("");
+    const statusFilterId = useId();
     const listRef = useRef(null);
     const backRef = useRef(null);
-    const active = milestones.find((entry) => entry.id === selection.id)
-        ?? milestones.find((entry) => entry.status === "PENDING_REVIEW") ?? milestones[0];
+    const visible = milestones.filter(({ status }) => !filter || status === filter).sort((first, second) =>
+        (first.publication.dueDate ?? "9999-12-31").localeCompare(second.publication.dueDate ?? "9999-12-31")
+        || first.publication.code.localeCompare(second.publication.code));
+    const active = visible.find((entry) => entry.id === selection.id)
+        ?? visible.find((entry) => entry.status === "PENDING_REVIEW") ?? visible[0];
     const showMobileDetails = selection.showDetails && active?.id === selection.id;
 
     useEffect(() => {
@@ -189,31 +221,45 @@ function MilestoneWorkspace({ milestones, slug, authorization, refresh, update }
         if (!showMobileDetails) listRef.current?.querySelector('[aria-current="true"]')?.focus();
     }, [selection, showMobileDetails]);
 
-    if (!active) return <p className={styles.clientEmpty}>No published milestones yet.</p>;
+    if (!milestones.length) return <p role="status" className={styles.clientEmpty}>No published milestones yet.</p>;
 
     return <div className={styles.clientWorkspace} data-mobile-details={showMobileDetails}>
-        <nav ref={listRef} className={styles.clientList} aria-label="Milestones">
-            <h2>Milestones <span>{milestones.length}</span></h2>
+        <nav ref={listRef} className={styles.clientList} aria-label="Published roadmap">
+            <h2>Published roadmap <span>{visible.length}/{milestones.length}</span></h2>
+            <div className={styles.clientFilter}>
+                <label htmlFor={statusFilterId}>Milestone status</label>
+                <select id={statusFilterId} value={filter} onChange={(event) => setFilter(event.target.value)}>
+                    <option value="">All milestones</option>
+                    {reviewStates.map(([status, label]) => <option key={status} value={status}>{label}</option>)}
+                </select>
+            </div>
+            {!visible.length && <p className={styles.clientListEmpty} role="status">No milestones match this status.</p>}
             <ul>
-                {milestones.map((entry) => <li key={entry.id}>
-                    <button type="button" className={styles.clientItem} aria-current={entry.id === active.id || undefined}
+                {visible.map((entry) => <li key={entry.id}>
+                    <button type="button" className={styles.clientItem} aria-current={entry.id === active?.id || undefined}
                         onClick={() => setSelection({ id: entry.id, showDetails: true })}>
                         <Diamond size={15} aria-hidden="true" />
-                        <span><strong>{entry.publication.name}</strong><small>{milestoneReviewLabels[entry.status]}</small></span>
+                        <span>
+                            <strong>{entry.publication.name}</strong>
+                            <small>{entry.publication.dueDate ? dayLabel(dateDay(entry.publication.dueDate), true) : "No due date"}</small>
+                            <small>{milestoneReviewLabels[entry.status]}</small>
+                        </span>
                         <ChevronRight size={15} aria-hidden="true" />
                     </button>
                 </li>)}
             </ul>
         </nav>
         <div className={styles.clientDetail} role="region" aria-label="Milestone details" tabIndex={0}>
-            <button ref={backRef} type="button" className={styles.clientBack}
+            {active && <button ref={backRef} type="button" className={styles.clientBack}
                 onClick={() => setSelection({ id: active.id, showDetails: false })}>
                 <ArrowLeft size={16} aria-hidden="true" /> Back to milestones
-            </button>
+            </button>}
             <div className={styles.clientDeck}>
+                {!active && <p className={styles.clientListEmpty}>Select another status to see more milestones.</p>}
                 {milestones.map((entry) => <div className={styles.clientPane} key={entry.id}
-                    hidden={entry.id !== active.id} inert={entry.id !== active.id}>
-                    <PublishedMilestone slug={slug} entry={entry} authorization={authorization} refresh={refresh} update={(next) => {
+                    hidden={entry.id !== active?.id} inert={entry.id !== active?.id}>
+                    <PublishedMilestone slug={slug} entry={entry} authorization={authorization} refresh={refresh} onAccessError={onAccessError} update={(next) => {
+                        if (filter && filter !== next.status) setFilter("");
                         setSelection((current) => current.id ? current : { ...current, id: next.id });
                         update(next);
                     }} />
@@ -223,6 +269,33 @@ function MilestoneWorkspace({ milestones, slug, authorization, refresh, update }
     </div>;
 }
 
+function ClientReports({ slug, authorization, refreshCount }) {
+    const [result, setResult] = useState(null);
+    useEffect(() => {
+        const controller = new AbortController();
+        requestReports(slug, { client: true, authorization, signal: controller.signal }).then((next) => {
+            if (!controller.signal.aborted) setResult({ ...next, refreshCount });
+        }).catch(() => {
+            if (!controller.signal.aborted) setResult({ error: "Could not load published reports. Try refreshing.", refreshCount });
+        });
+        return () => controller.abort();
+    }, [slug, authorization, refreshCount]);
+
+    return <section className={styles.clientReportList} aria-label="Published reports">
+        <h2>Published reports</h2>
+        {result?.refreshCount !== refreshCount ? <p role="status">Loading reports…</p>
+            : result.error ? <p role="alert">{result.error}</p>
+                : result.data.length ? result.data.map((entry) => <article key={entry.id} className={styles.clientReport}>
+                    <div><h3>{entry.type[0].toUpperCase() + entry.type.slice(1)} report</h3>
+                        <p>{dayLabel(dateDay(entry.periodStart), true)} – {dayLabel(dateDay(entry.periodEnd), true)}</p></div>
+                    <p className={styles.publicText}>{entry.summary}</p>
+                    {entry.forecast && <PublishedForecast forecast={entry.forecast} />}
+                    <time dateTime={entry.publishedAt}>Published {reviewTime.format(new Date(entry.publishedAt))}</time>
+                    <ReportDownloads slug={slug} id={entry.id} authorization={authorization} />
+                </article>) : <p role="status">No reports shared yet.</p>}
+    </section>;
+}
+
 export default function ClientMilestones({ slug }) {
     const [authorization, setAuthorization] = useState(null);
     const [milestones, setMilestones] = useState(null);
@@ -230,13 +303,16 @@ export default function ClientMilestones({ slug }) {
     const [signingIn, setSigningIn] = useState(false);
     const [failure, setFailure] = useState(null);
     const [refreshCount, setRefreshCount] = useState(0);
+    const [section, setSection] = useState("milestones");
+    const request = useRef(null);
 
     useEffect(() => {
         const controller = new AbortController();
+        request.current = controller;
         requestMilestoneReview(slug, { client: true, signal: controller.signal }).then(({ data, error, status }) => {
             if (controller.signal.aborted) return;
             if (data) setMilestones(data);
-            else if (status !== 401) setFailure({ message: error });
+            else setFailure({ status, message: status === 401 ? "" : error });
             setLoading(false);
         }).catch(() => {
             if (!controller.signal.aborted) {
@@ -244,27 +320,52 @@ export default function ClientMilestones({ slug }) {
                 setLoading(false);
             }
         });
-        return () => controller.abort();
+        return () => request.current?.abort();
     }, [slug]);
 
+    function onAccessError(status, invalidCredentials = false) {
+        request.current?.abort();
+        setMilestones(null);
+        setAuthorization(null);
+        setLoading(false);
+        setFailure({
+            status, invalidCredentials,
+            message: status === 403 ? "This account does not have access to this Client Portal."
+                : invalidCredentials ? "Email or password is incorrect." : "Sign in again to access your milestones.",
+        });
+    }
+
     async function load(credentials, { isSignIn = false } = {}) {
+        request.current?.abort();
+        const controller = new AbortController();
+        request.current = controller;
         setLoading(true);
         setFailure(null);
         try {
-            const { data, error, status } = await requestMilestoneReview(slug, { client: true, authorization: credentials });
+            const { data, error, status } = await requestMilestoneReview(slug, {
+                client: true, authorization: credentials, signal: controller.signal,
+            });
+            if (controller.signal.aborted) return;
             if (data) {
-                setMilestones(data);
+                setMilestones((previous) => {
+                    const current = new Map((previous ?? []).map((entry) => [entry.id, entry]));
+                    return data.map((entry) => {
+                        const latest = current.get(entry.id);
+                        return latest?.event > entry.event ? latest : entry;
+                    });
+                });
                 setAuthorization(credentials);
+            } else if (status === 401 || status === 403) {
+                onAccessError(status, isSignIn && status === 401);
             } else {
-                setFailure(isSignIn && status === 401
-                    ? { message: "Email or password is incorrect.", invalidCredentials: true }
-                    : { message: error });
-                if (status === 401 || status === 403) setMilestones(null);
+                setFailure({ status, message: error, signIn: isSignIn });
             }
         } catch {
-            setFailure({ message: "Could not load the milestones. Try again." });
+            if (!controller.signal.aborted) setFailure({
+                message: "Could not load the milestones. Check your connection and try again.", signIn: isSignIn,
+            });
         } finally {
-            setLoading(false);
+            if (!controller.signal.aborted) setLoading(false);
         }
     }
 
@@ -282,7 +383,7 @@ export default function ClientMilestones({ slug }) {
         }
     }
 
-    if (!milestones && (!loading || signingIn)) {
+    if (!milestones && (signingIn || failure?.signIn || failure?.status === 401)) {
         return <MilestoneClientSignIn failure={failure} pending={signingIn} onSubmit={signIn} />;
     }
 
@@ -290,16 +391,33 @@ export default function ClientMilestones({ slug }) {
 
     return <main className={styles.clientPage}>
         <header className={styles.clientHeader}>
-            <div><small><Diamond size={13} fill="currentColor" aria-hidden="true" /> DevSphere</small><h1>Milestone review</h1></div>
+            <div><small><Diamond size={13} fill="currentColor" aria-hidden="true" /> DevSphere</small><h1>Client Portal</h1></div>
             {milestones && <button type="button" className={`devsphere-button ${styles.button} ${styles.clientRefresh}`} disabled={loading}
                 onClick={() => { setRefreshCount((count) => count + 1); void refresh(); }}>
                 <RefreshCw key={refreshCount} className={refreshCount ? styles.clientSpinning : undefined} size={14} aria-hidden="true" /> Refresh
             </button>}
         </header>
-        {failure && <p role="alert">{failure.message}</p>}
-        {loading && <p role="status">Loading milestones…</p>}
-        {milestones && <MilestoneWorkspace key={slug} milestones={milestones} slug={slug} authorization={authorization}
-            refresh={refresh} update={(next) => setMilestones((previous) =>
-                previous?.map((item) => item.id === next.id ? next : item) ?? null)} />}
+        {failure && <div className={styles.clientLoadError}>
+            <p role="alert">{failure.message}{milestones && " Showing the last loaded milestones."}</p>
+            {!milestones && (failure.status === 403
+                ? <button type="button" className={`devsphere-button ${styles.button}`}
+                    onClick={() => setFailure({ status: 401 })}>Use another account</button>
+                : <button type="button" className={`devsphere-button ${styles.button}`} onClick={refresh}>Try again</button>)}
+        </div>}
+        {loading && <p role="status" className={styles.clientLoading}>{milestones ? "Refreshing milestones…" : "Loading milestones…"}</p>}
+        {milestones && <>
+            <div className={styles.clientSections} role="group" aria-label="Portal section">
+                <button type="button" className={`devsphere-button ${styles.button}`} aria-pressed={section === "milestones"}
+                    onClick={() => setSection("milestones")}>Milestones</button>
+                <button type="button" className={`devsphere-button ${styles.button}`} aria-pressed={section === "reports"}
+                    onClick={() => setSection("reports")}>Reports</button>
+            </div>
+            {section === "milestones" ? <>
+                <PortalSummary milestones={milestones} />
+                <MilestoneWorkspace key={slug} milestones={milestones} slug={slug} authorization={authorization}
+                    refresh={refresh} onAccessError={onAccessError} update={(next) => setMilestones((previous) =>
+                        previous?.map((item) => item.id === next.id && item.event <= next.event ? next : item) ?? null)} />
+            </> : <ClientReports slug={slug} authorization={authorization} refreshCount={refreshCount} />}
+        </>}
     </main>;
 }

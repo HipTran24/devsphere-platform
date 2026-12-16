@@ -163,6 +163,8 @@ Frontend dùng API xác thực thật theo mặc định. Đặt `DEVSPHERE_BACK
 
 Giao diện tối là mặc định. Dùng nút hình mặt trời hoặc mặt trăng để chuyển chế độ và lưu lựa chọn trong trình duyệt. Xem các màn hình, quyền truy cập và cách cấu hình OAuth trong [tài liệu giao diện DevSphere](docs/frontend/frontend-completion.md).
 
+Giao diện dự án dùng thiết kế KieuTien cho Backlog, Gantt, Control Tower, GitHub & CI, Reports và Client Portal. Hướng dẫn cấu hình GitHub App cho workspace dùng API thật và cho profile Gantt nằm trong [tài liệu GitHub & CI](docs/github-ci.md).
+
 Xem cách cấu hình SMTP và kiểm tra hàng đợi gửi thư trong [hướng dẫn vận hành email cục bộ](docs/backend/email-delivery-fix.md).
 
 ---

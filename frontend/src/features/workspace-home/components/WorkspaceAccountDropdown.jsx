@@ -1,17 +1,19 @@
 "use client";
 
-import { Bell, GitFork, LogOut, Shield, UserRound } from "lucide-react";
+import { Bell, GitFork, Languages, LogOut, Shield, UserRound } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import { isKeyboardListKey, nextKeyboardIndex } from "../../../hooks/useKeyboardList";
 import { avatarStyle } from "../../../lib/avatar";
 import { useAuth } from "../../auth/components/AuthProvider";
+import { useLocale } from "../../appearance/LocaleProvider";
 import styles from "../styles/WorkspaceHomeNavbar.module.css";
 
 const pendingItems = [
     { label: "Profile", Icon: UserRound, href: "/account/profile" },
     { label: "Security", Icon: Shield, href: "/account/security" },
     { label: "GitHub integration", Icon: GitFork, href: "/account/github" },
+    { label: "Language", Icon: Languages, href: "/account/language", isLocal: true },
 ];
 
 const previewUser = {
@@ -21,6 +23,7 @@ const previewUser = {
 
 export default function WorkspaceAccountDropdown({ notificationsHref = "#notifications" }) {
     const { session, logout } = useAuth();
+    const { t } = useLocale();
     const router = useRouter();
     const user = session?.user ?? previewUser;
     const items = !session?.isReal ? pendingItems : [
@@ -119,7 +122,7 @@ export default function WorkspaceAccountDropdown({ notificationsHref = "#notific
                 ref={triggerRef}
                 type="button"
                 className={styles.avatar}
-                aria-label="Account"
+                aria-label={t("Account")}
                 aria-haspopup="menu"
                 aria-expanded={open}
                 aria-controls={panelId}
@@ -141,7 +144,7 @@ export default function WorkspaceAccountDropdown({ notificationsHref = "#notific
             <div
                 id={panelId}
                 role="menu"
-                aria-label="Account menu"
+                aria-label={t("Account menu")}
                 className={styles.accountDropdown}
                 hidden={!open}
             >
@@ -152,20 +155,20 @@ export default function WorkspaceAccountDropdown({ notificationsHref = "#notific
                     <div className={styles.accountDetails}>
                         <strong>{user.displayName || user.email}</strong>
                         <span>{user.email}</span>
-                        {user.provider === "google-demo" && <span>Frontend demo · No real Google sign-in, account or server session.</span>}
+                        {user.provider === "google-demo" && <span>{t("Frontend demo · No real Google sign-in, account or server session.")}</span>}
                     </div>
                 </div>
                 <ul className={styles.accountActions} role="none">
-                    {items.map(({ label, Icon, href }, index) => (
+                    {items.map(({ label, Icon, href, isLocal }, index) => (
                         <li key={label} role="none">
-                            {session?.isReal ? <a
+                            {session?.isReal || isLocal ? <a
                                 ref={(element) => { itemRefs.current[index] = element; }}
                                 role="menuitem"
                                 tabIndex={activeIndex === index ? 0 : -1}
                                 className={styles.accountAction}
                                 href={href}
                                 onClick={() => setOpen(false)}
-                            ><Icon size={16} aria-hidden="true" /><span>{label}</span></a> : <button
+                            ><Icon size={16} aria-hidden="true" /><span>{t(label)}</span></a> : <button
                                 ref={(element) => {
                                     itemRefs.current[index] = element;
                                 }}
@@ -177,8 +180,8 @@ export default function WorkspaceAccountDropdown({ notificationsHref = "#notific
                                 onClick={(event) => event.preventDefault()}
                             >
                                 <Icon size={16} aria-hidden="true" />
-                                <span>{label}</span>
-                                <span className={styles.accountPendingTag}>Soon</span>
+                                <span>{t(label)}</span>
+                                <span className={styles.accountPendingTag}>{t("Soon")}</span>
                             </button>}
                         </li>
                     ))}
@@ -194,7 +197,7 @@ export default function WorkspaceAccountDropdown({ notificationsHref = "#notific
                             onClick={() => setOpen(false)}
                         >
                             <Bell size={16} aria-hidden="true" />
-                            Notifications
+                            {t("Notifications")}
                         </a>
                     </li>
                 </ul>
@@ -210,7 +213,7 @@ export default function WorkspaceAccountDropdown({ notificationsHref = "#notific
                         onClick={signOut}
                     >
                         <LogOut size={16} aria-hidden="true" />
-                        Sign out
+                        {t("Sign out")}
                     </button>
                 </div>
             </div>

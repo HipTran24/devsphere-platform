@@ -5,6 +5,7 @@ import LoadingState from "../../../components/ui/LoadingState";
 import EmptyState from "../../../components/ui/EmptyState";
 import ErrorState from "../../../components/ui/ErrorState";
 import { formatUiError } from "../../../components/ui/uiStateHelpers";
+import { useLocale } from "../../appearance/LocaleProvider";
 import { label } from "./delivery-model";
 import styles from "./Delivery.module.css";
 
@@ -59,43 +60,59 @@ export function useDeliveryAction() {
 }
 
 export function DataView({ result, noun, children }) {
-    if (result.loading) return <LoadingState variant="list" label={`Loading ${noun}…`} />;
-    if (result.error) return <ErrorState {...formatUiError(result.error, `Unable to load ${noun}.`)}
-        onRetry={result.error.status === 403 ? undefined : result.retry} />;
+    const { t } = useLocale();
+    if (result.loading) return <LoadingState variant="list" label={t("Loading {resource}…", { resource: t(noun) })} />;
+    if (result.error) {
+        const { title, message, code } = formatUiError(result.error, t("Unable to load {resource}.", { resource: t(noun) }));
+        return <ErrorState title={t(title)} message={t(message)} code={code} retryLabel={t("Try again")}
+            onRetry={result.error.status === 403 ? undefined : result.retry} />;
+    }
     return children(result.value);
 }
 
 export function ActionFeedback({ action }) {
-    if (action.error) return <ErrorState compact {...formatUiError(action.error)} />;
-    return <p className={styles.feedback} role="status">{action.message}</p>;
+    const { t } = useLocale();
+    if (action.error) {
+        const { title, message, code } = formatUiError(action.error);
+        return <ErrorState compact title={t(title)} message={t(message)} code={code} />;
+    }
+    return <p className={styles.feedback} role="status">{t(action.message)}</p>;
 }
 
 export function SectionHeader({ title, children }) {
-    return <header className={styles.heading}><h1>{title}</h1>{children}</header>;
+    const { t } = useLocale();
+    return <header className={styles.heading}><h1>{t(title)}</h1>{children}</header>;
 }
 
 export function NoRecords({ title, description }) {
-    return <EmptyState compact title={title} description={description} />;
+    const { t } = useLocale();
+    return <EmptyState compact title={t(title)} description={t(description)} />;
 }
 
 export function Status({ value }) {
-    return <span className={styles.status} data-state={value}>{label(value)}</span>;
+    const { t } = useLocale();
+    return <span className={styles.status} data-state={value}>{t(label(value))}</span>;
 }
 
 export function Field({ label, children, ...props }) {
-    return <label className={styles.field}>{label}<input {...props} /></label>;
+    const { t } = useLocale();
+    return <label className={styles.field}>{t(label)}<input {...props} /></label>;
 }
 
 export function TextField({ label, ...props }) {
-    return <label className={styles.field}>{label}<textarea rows={3} {...props} /></label>;
+    const { t } = useLocale();
+    return <label className={styles.field}>{t(label)}<textarea rows={3} {...props} /></label>;
 }
 
 export function Choice({ label, children, ...props }) {
-    return <label className={styles.field}>{label}<select {...props}>{children}</select></label>;
+    const { t } = useLocale();
+    return <label className={styles.field}>{t(label)}<select {...props}>{children}</select></label>;
 }
 
 export function Submit({ children, pending }) {
-    return <button type="submit" className={styles.primary} disabled={pending}>{pending ? "Saving…" : children}</button>;
+    const { t } = useLocale();
+    const caption = typeof children === "string" ? t(children) : children;
+    return <button type="submit" className={styles.primary} disabled={pending}>{pending ? t("Saving…") : caption}</button>;
 }
 
 export function formValues(event) {

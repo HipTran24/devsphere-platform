@@ -6,8 +6,11 @@ import {
     Search, Settings, Sparkles, SquareKanban, UsersRound,
 } from "lucide-react";
 import Link from "next/link";
+import BrandMark from "../../components/ui/BrandMark";
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "../auth/components/AuthProvider";
+import { useLocale } from "../appearance/LocaleProvider";
+import useFocusTrap from "../../hooks/useFocusTrap";
 import WorkspaceAccountDropdown from "../workspace-home/components/WorkspaceAccountDropdown";
 import styles from "./ProjectNavigation.module.css";
 
@@ -47,8 +50,9 @@ const navigationGroups = [
     },
 ];
 
-export default function ProjectNavigation({ workspace, project, workspaces, section, canViewBoard, canViewControlTower, sectionLinks: releasedLinks, children }) {
+export default function ProjectNavigation({ workspace, project, workspaces, section, canViewBoard, canManageProject, sectionLinks: releasedLinks, children }) {
     const { session } = useAuth();
+    const { t, locale } = useLocale();
     const notificationsHref = session?.isReal ? "/notifications" : "/workspace-home#notifications";
     const [sidebarOpen, setSidebarOpen] = useState(false);
     const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -56,7 +60,7 @@ export default function ProjectNavigation({ workspace, project, workspaces, sect
     const [search, setSearch] = useState("");
     const searchDialog = useRef(null);
     const pickerRef = useRef(null);
-    const menuButtonRef = useRef(null);
+    const sidebarRef = useRef(null);
     const navRef = useRef(null);
     const overviewHref = `/w/${encodeURIComponent(workspace.slug)}/projects`;
     const sectionLinks = releasedLinks ?? {
@@ -66,9 +70,28 @@ export default function ProjectNavigation({ workspace, project, workspaces, sect
         Backlog: `${overviewHref}?section=backlog`,
         ...(canViewBoard ? { Board: `${overviewHref}?section=board` } : {}),
         ...(canViewBoard ? { Gantt: `${overviewHref}?section=gantt` } : {}),
-        ...(canViewControlTower ? { "Control Tower": `${overviewHref}?section=control-tower` } : {}),
+        ...(canManageProject ? { "Control Tower": `${overviewHref}?section=control-tower`, Reports: `${overviewHref}?section=reports` } : {}),
+        ...(canViewBoard ? { GitHub: `${overviewHref}?section=github` } : {}),
     };
     const availableWorkspaces = workspaces.filter((item) => item.slug && (releasedLinks || item.status === "ACTIVE"));
+    const query = search.trim().toLocaleLowerCase(locale);
+    const matchingSections = Object.entries(sectionLinks).filter(([name]) =>
+        t(name).toLocaleLowerCase(locale).includes(query) || name.toLowerCase().includes(query));
+
+    useFocusTrap({
+        active: sidebarOpen,
+        containerRef: sidebarRef,
+        onEscape: () => setSidebarOpen(false),
+    });
+
+    useEffect(() => {
+        const desktop = window.matchMedia("(width > 768px)");
+        function closeAtDesktop(event) {
+            if (event.matches) setSidebarOpen(false);
+        }
+        desktop.addEventListener("change", closeAtDesktop);
+        return () => desktop.removeEventListener("change", closeAtDesktop);
+    }, []);
 
     useEffect(() => {
         function closePicker(event) {
@@ -86,9 +109,6 @@ export default function ProjectNavigation({ workspace, project, workspaces, sect
         if (picker?.open) {
             picker.open = false;
             picker.querySelector("summary").focus();
-        } else if (sidebarOpen && menuButtonRef.current?.getClientRects().length) {
-            setSidebarOpen(false);
-            menuButtonRef.current.focus();
         }
     }
 
@@ -113,32 +133,31 @@ export default function ProjectNavigation({ workspace, project, workspaces, sect
         >
             <header className={styles.topbar}>
                 <button
-                    ref={menuButtonRef}
                     className={`${styles.iconButton} ${styles.menuButton}`}
                     type="button"
-                    aria-label="Project navigation"
+                    aria-label={t("Project navigation")}
                     aria-expanded={sidebarOpen}
                     aria-controls="project-sidebar"
                     onClick={() => setSidebarOpen((open) => !open)}
                 >
                     <Menu size={20} aria-hidden="true" />
                 </button>
-                <Link href="/workspace-home" className={`devsphere-brand ${styles.brand}`} aria-label="DevSphere Workspace Home">
-                    <span className="devsphere-logo-frame" aria-hidden="true" />
+                <Link href="/workspace-home" className={`devsphere-brand ${styles.brand}`} aria-label={t("DevSphere Workspace Home")}>
+                    <BrandMark />
                     <span>DEVSPHERE</span>
                 </Link>
                 <span className={styles.brandDivider} aria-hidden="true" />
 
-                <nav className={styles.breadcrumb} aria-label="Breadcrumb">
+                <nav className={styles.breadcrumb} aria-label={t("Breadcrumb")}>
                     <details ref={pickerRef} className={styles.workspacePicker}>
-                        <summary aria-label={`Switch workspace, current workspace ${workspace.name}`}>
+                        <summary aria-label={t("Switch workspace, current workspace {name}", { name: workspace.name })}>
                             <span>{workspace.name}</span>
                             <ChevronDown size={14} aria-hidden="true" />
                         </summary>
                         <div className={styles.workspacePopover}>
                             <div className={styles.pickerHeading}>
                                 <BriefcaseBusiness size={15} aria-hidden="true" />
-                                Workspaces
+                                {t("Workspaces")}
                             </div>
                             <ul className={styles.workspaceList}>
                                 {availableWorkspaces.map((item) => (
@@ -149,7 +168,7 @@ export default function ProjectNavigation({ workspace, project, workspaces, sect
                                                 <Check size={14} aria-hidden="true" />
                                             </span>
                                         ) : (
-                                            <Link href={`/w/${encodeURIComponent(item.slug)}/projects`} title={item.name}>
+                                            <Link href={`/w/${encodeURIComponent(item.slug)}/${item.projectRole === "Client" ? "client" : "projects"}`} title={item.name}>
                                                 <span>{item.name}</span>
                                             </Link>
                                         )}
@@ -159,7 +178,7 @@ export default function ProjectNavigation({ workspace, project, workspaces, sect
                             <div className={styles.pickerHome}>
                                 <Link href="/workspace-home#my-workspaces">
                                     <House size={15} aria-hidden="true" />
-                                    Workspace Home
+                                    {t("Workspace Home")}
                                     <ArrowUpRight size={14} aria-hidden="true" />
                                 </Link>
                             </div>
@@ -168,29 +187,27 @@ export default function ProjectNavigation({ workspace, project, workspaces, sect
                     <span aria-hidden="true">/</span>
                     <span className={styles.projectCrumb} title={project.name}>{project.name}</span>
                     <span className={styles.sectionCrumb} aria-hidden="true">/</span>
-                    <span className={styles.sectionCrumb} aria-current="page">{section}</span>
+                    <span className={styles.sectionCrumb} aria-current="page">{t(section)}</span>
                 </nav>
 
                 <div className={styles.actions}>
                     <button className={styles.iconButton} type="button" disabled={!releasedLinks}
-                        aria-label={releasedLinks ? "Find a project section" : "Search (not available yet)"}
+                        aria-label={t(releasedLinks ? "Find a project section" : "Search (not available yet)")}
                         onClick={() => { setSearch(""); searchDialog.current.showModal(); }}>
                         <Search size={18} aria-hidden="true" />
                     </button>
                     {releasedLinks && <dialog className={styles.searchDialog} ref={searchDialog} aria-labelledby="project-search-title">
                         <div className={styles.searchHeading}>
-                            <h2 id="project-search-title">Find a project section</h2>
-                            <button type="button" className="devsphere-button" onClick={() => searchDialog.current.close()}>Close</button>
+                            <h2 id="project-search-title">{t("Find a project section")}</h2>
+                            <button type="button" className="devsphere-button" onClick={() => searchDialog.current.close()}>{t("Close")}</button>
                         </div>
-                        <input type="search" aria-label="Filter project sections" autoFocus value={search}
+                        <input type="search" aria-label={t("Filter project sections")} autoFocus value={search}
                             onChange={(event) => setSearch(event.target.value)} />
-                        <ul>{Object.entries(sectionLinks)
-                            .filter(([sectionName]) => sectionName.toLowerCase().includes(search.trim().toLowerCase()))
-                            .map(([sectionName, href]) => <li key={sectionName}><Link href={href}
-                                onClick={() => searchDialog.current.close()}>{sectionName}</Link></li>)}</ul>
-                        {!Object.keys(sectionLinks).some((name) => name.toLowerCase().includes(search.trim().toLowerCase())) && <p>No sections match.</p>}
+                        <ul>{matchingSections.map(([sectionName, href]) => <li key={sectionName}><Link href={href}
+                            onClick={() => searchDialog.current.close()}>{t(sectionName)}</Link></li>)}</ul>
+                        {!matchingSections.length && <p>{t("No sections match.")}</p>}
                     </dialog>}
-                    <Link className={styles.iconButton} href={notificationsHref} aria-label="Notifications">
+                    <Link className={styles.iconButton} href={notificationsHref} aria-label={t("Notifications")}>
                         <Bell size={18} aria-hidden="true" />
                     </Link>
                     <WorkspaceAccountDropdown notificationsHref={notificationsHref} />
@@ -198,11 +215,11 @@ export default function ProjectNavigation({ workspace, project, workspaces, sect
             </header>
 
             <div className={styles.backdrop} aria-hidden="true" onClick={() => setSidebarOpen(false)} />
-            <aside id="project-sidebar" className={styles.sidebar}>
+            <aside id="project-sidebar" className={styles.sidebar} ref={sidebarRef} tabIndex={-1}>
                 <button
                     className={styles.collapseButton}
                     type="button"
-                    aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+                    aria-label={t(sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar")}
                     aria-expanded={!sidebarCollapsed}
                     aria-controls="project-sections"
                     onClick={() => setSidebarCollapsed((collapsed) => !collapsed)}
@@ -213,7 +230,7 @@ export default function ProjectNavigation({ workspace, project, workspaces, sect
                     id="project-sections"
                     ref={navRef}
                     className={styles.sidebarNav}
-                    aria-label="Project sections"
+                    aria-label={t("Project sections")}
                     onPointerLeave={hideHover}
                 >
                     <span
@@ -227,19 +244,19 @@ export default function ProjectNavigation({ workspace, project, workspaces, sect
                             <ul className={styles.navList}>
                                 {items.filter(([name]) => {
                                     if (releasedLinks) return Boolean(sectionLinks[name]);
-                                    return (name !== "Gantt" || canViewBoard)
+                                    return (!["Gantt", "GitHub"].includes(name) || canViewBoard) && (name !== "Reports" || canManageProject)
                                         && !["Sprints", "Capacity", "Client portal", "Workspace members"].includes(name);
                                 }).map(([name, Icon]) => (
                                     <li key={name} onPointerEnter={moveHover}>
                                         {sectionLinks[name] ? (
                                             <Link className={styles.navItem} href={sectionLinks[name]} aria-current={name === section ? "page" : undefined} onClick={() => setSidebarOpen(false)}>
                                                 <Icon size={16} aria-hidden="true" />
-                                                <span className={styles.navLabel}>{name}</span>
+                                                <span className={styles.navLabel}>{t(name)}</span>
                                             </Link>
                                         ) : (
-                                            <span className={styles.navItem} aria-disabled="true" title={`${name} · Not available yet`}>
+                                            <span className={styles.navItem} aria-disabled="true" title={`${t(name)} · ${t("Not available yet")}`}>
                                                 <Icon size={16} aria-hidden="true" />
-                                                <span className={styles.navLabel}>{name}</span>
+                                                <span className={styles.navLabel}>{t(name)}</span>
                                             </span>
                                         )}
                                     </li>
@@ -249,13 +266,13 @@ export default function ProjectNavigation({ workspace, project, workspaces, sect
 
                         return label === "Project" ? (
                             <div key={label} className={styles.group}>
-                                <p className={styles.groupLabel}>{label}</p>
+                                <p className={styles.groupLabel}>{t(label)}</p>
                                 {links}
                             </div>
                         ) : (
                             <details key={label} className={styles.group} open onToggle={hideHover}>
                                 <summary className={styles.groupLabel} onPointerEnter={hideHover}>
-                                    {label} <ChevronDown size={14} aria-hidden="true" />
+                                    {t(label)} <ChevronDown size={14} aria-hidden="true" />
                                 </summary>
                                 {links}
                             </details>

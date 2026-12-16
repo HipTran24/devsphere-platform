@@ -1,0 +1,90 @@
+name: DevSphere CI
+
+on:
+  push:
+    branches: [test/github-ci-handoff, test/github-ci-handoff-work]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  frontend:
+    name: Frontend validation
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - name: JavaScript tests
+        run: npm test
+      - name: Lint
+        if: ${{ !cancelled() }}
+        run: npm run lint -- --format json --output-file ci-evidence/eslint.json
+      - uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() }}
+        with:
+          name: devsphere-lint-${{ github.run_attempt }}
+          path: frontend/ci-evidence/eslint.json
+
+  backend:
+    name: Backend tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: oracle-openjdk
+          java-version: 27
+          cache: maven
+      - name: Test with JUnit and collect line coverage
+        run: >
+          bash mvnw -B
+          org.jacoco:jacoco-maven-plugin:0.8.15:prepare-agent test org.jacoco:jacoco-maven-plugin:0.8.15:report
+      - name: Checkstyle report
+        if: ${{ !cancelled() }}
+        run: bash mvnw -B org.apache.maven.plugins:maven-checkstyle-plugin:3.6.0:checkstyle
+      - name: SpotBugs report
+        if: ${{ !cancelled() }}
+        run: bash mvnw -B -Dspotbugs.xmlOutput=true compile com.github.spotbugs:spotbugs-maven-plugin:4.10.5.0:spotbugs
+      - uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() }}
+        with:
+          name: devsphere-tests-${{ github.run_attempt }}
+          path: |
+            target/surefire-reports/TEST-*.xml
+            target/site/jacoco/jacoco.xml
+            target/checkstyle-result.xml
+            target/spotbugsXml.xml
+
+  security:
+    name: Semgrep analysis
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python -m pip install semgrep==1.120.0 setuptools==80.10.2
+      - run: semgrep scan --config p/java --config p/javascript --metrics off --error --json --output semgrep.json src/main/java frontend/src
+      - uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() }}
+        with:
+          name: devsphere-security-${{ github.run_attempt }}
+          path: semgrep.json

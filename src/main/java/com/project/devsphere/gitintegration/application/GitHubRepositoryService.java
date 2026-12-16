@@ -4,6 +4,7 @@ import com.project.devsphere.identity.application.AccessPolicy;
 import com.project.devsphere.identity.application.SessionService;
 import com.project.devsphere.identity.domain.ProjectRole;
 import com.project.devsphere.gitintegration.domain.GitHubRepository;
+import com.project.devsphere.gitintegration.infrastructure.GitHubRepositoryGrant;
 import com.project.devsphere.gitintegration.infrastructure.persistence.GitHubRepositoryRepository;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -24,14 +25,17 @@ public class GitHubRepositoryService {
     private final GitHubRepositoryRepository repositoryRepository;
     private final AccessPolicy accessPolicy;
     private final JdbcTemplate jdbcTemplate;
+    private final GitHubRepositoryGrant repositoryGrant;
 
     public GitHubRepositoryService(
             GitHubRepositoryRepository repositoryRepository,
             AccessPolicy accessPolicy,
-            JdbcTemplate jdbcTemplate) {
+            JdbcTemplate jdbcTemplate,
+            GitHubRepositoryGrant repositoryGrant) {
         this.repositoryRepository = Objects.requireNonNull(repositoryRepository, "repositoryRepository must not be null");
         this.accessPolicy = Objects.requireNonNull(accessPolicy, "accessPolicy must not be null");
         this.jdbcTemplate = Objects.requireNonNull(jdbcTemplate, "jdbcTemplate must not be null");
+        this.repositoryGrant = repositoryGrant;
     }
 
     /**
@@ -59,6 +63,7 @@ public class GitHubRepositoryService {
         if (command.fullName() == null || command.fullName().isBlank()) {
             throw GitHubException.validationFailed("fullName must not be blank");
         }
+        repositoryGrant.require(projectId, command.githubInstallationId(), command.githubRepoId(), command.fullName());
 
         // Invariant 1: Check if project already has an active connected repo
         if (repositoryRepository.existsByProjectIdAndActiveTrue(projectId)) {
