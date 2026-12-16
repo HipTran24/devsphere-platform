@@ -165,6 +165,8 @@ Giao diện tối là mặc định. Dùng nút hình mặt trời hoặc mặt 
 
 Giao diện dự án dùng thiết kế KieuTien cho Backlog, Gantt, Control Tower, GitHub & CI, Reports và Client Portal. Hướng dẫn cấu hình GitHub App cho workspace dùng API thật và cho profile Gantt nằm trong [tài liệu GitHub & CI](docs/github-ci.md).
 
+Client Portal có tiến độ nghiệm thu, dự báo bàn giao, phạm vi hợp đồng công bố và yêu cầu thay đổi. Xem quyền và cách PM công bố thông tin trong [hướng dẫn Portal bàn giao](docs/frontend/frontend-completion.md#portal-bàn-giao-và-giao-diện-theo-vai-trò).
+
 Xem cách cấu hình SMTP và kiểm tra hàng đợi gửi thư trong [hướng dẫn vận hành email cục bộ](docs/backend/email-delivery-fix.md).
 
 ---

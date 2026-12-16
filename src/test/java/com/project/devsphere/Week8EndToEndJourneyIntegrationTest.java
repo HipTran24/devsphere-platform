@@ -869,8 +869,8 @@ class Week8EndToEndJourneyIntegrationTest {
         assertThat(clientReportsRes.statusCode()).isEqualTo(200);
         JsonNode clientReports = json.readTree(clientReportsRes.body());
         assertThat(clientReports).hasSize(1);
-        assertThat(clientReports.get(0).get("content").get("summary").asText()).isEqualTo("Week 8 E2E Sprint Delivery");
-        assertThat(clientReports.get(0).get("content").get("metrics").get("velocity").asInt()).isEqualTo(21);
+        assertThat(clientReports.get(0).get("content").get("summary").asText()).isEqualTo("Published Report");
+        assertThat(clientReports.get(0).get("content").has("metrics")).isFalse();
 
         // POST .../export-attachment?format=XLSX uploads to S3 mock with CWE-1236 neutralization
         HttpResponse<String> exportXlsxRes = sendJson(
@@ -888,7 +888,7 @@ class Week8EndToEndJourneyIntegrationTest {
                 "SELECT storage_key, sha256, visibility, scan_status FROM attachments WHERE id = ?",
                 exportAttachmentId
         );
-        assertThat(exportRow.get("visibility")).isEqualTo("CLIENT_SHARED");
+        assertThat(exportRow.get("visibility")).isEqualTo("INTERNAL");
         assertThat(exportRow.get("scan_status")).isEqualTo("CLEAN");
         assertThat(exportRow.get("sha256")).isEqualTo(exportSha);
 

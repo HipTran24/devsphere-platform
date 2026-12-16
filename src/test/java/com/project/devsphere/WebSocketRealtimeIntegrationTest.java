@@ -637,8 +637,8 @@ class WebSocketRealtimeIntegrationTest {
             return new WebSocketHandlerDecorator(handler) {
                 @Override
                 public void afterConnectionClosed(WebSocketSession session, CloseStatus closeStatus) throws Exception {
-                    closeStatusFuture.complete(closeStatus);
                     super.afterConnectionClosed(session, closeStatus);
+                    closeStatusFuture.complete(closeStatus);
                 }
             };
         }

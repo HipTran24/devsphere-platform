@@ -2,6 +2,7 @@ package com.project.devsphere.identity.application;
 
 import com.project.devsphere.identity.domain.ProjectRole;
 import java.util.Collections;
+import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
@@ -154,6 +155,33 @@ public class AccessPolicy {
         Set<ProjectRole> activeRoles = loadActiveProjectRoles(projectId, projectMemberId);
 
         return new ProjectScope(workspaceId, projectId, principal.userId(), activeRoles);
+    }
+
+    /** Current or former project members without an internal role see only their own roster entry. */
+    public boolean hasRestrictedProjectAccessInWorkspace(SessionService.Principal principal, UUID workspaceId) {
+        validateCaller(principal);
+        Boolean restricted = jdbcTemplate.queryForObject("""
+                SELECT EXISTS (
+                    SELECT 1 FROM project_members m
+                    JOIN workspaces w ON w.id = m.workspace_id
+                    WHERE m.workspace_id = ? AND m.user_id = ? AND m.user_id <> w.owner_id
+                      AND NOT EXISTS (
+                          SELECT 1 FROM project_member_roles r
+                          WHERE r.project_id = m.project_id AND r.project_member_id = m.id
+                            AND m.status = 'ACTIVE' AND r.revoked_at IS NULL
+                            AND r.role IN ('PM', 'DEVELOPER', 'VIEWER')
+                      )
+                )
+                """, Boolean.class, workspaceId, principal.userId());
+        return Boolean.TRUE.equals(restricted);
+    }
+
+    public void requireInternalProjectAccess(SessionService.Principal principal, UUID workspaceId, UUID projectId) {
+        requireAnyProjectRole(principal, workspaceId, projectId, Set.of(ProjectRole.PM, ProjectRole.DEVELOPER, ProjectRole.VIEWER));
+    }
+
+    public ProjectScope requireProjectAccess(SessionService.Principal principal, UUID workspaceId, UUID projectId) {
+        return requireAnyProjectRole(principal, workspaceId, projectId, EnumSet.allOf(ProjectRole.class));
     }
 
     /**

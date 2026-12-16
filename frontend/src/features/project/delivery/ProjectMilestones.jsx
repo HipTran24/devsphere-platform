@@ -1,13 +1,14 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useLocale } from "../../appearance/LocaleProvider";
 import { useAuth } from "../../auth/components/AuthProvider";
 import {
     ActionFeedback, DataView, Field, formValues, NoRecords, SectionHeader, Status, Submit,
     TextField, useDeliveryAction, useDeliveryData,
 } from "./DeliveryUI";
 import { displayDate } from "./delivery-model";
-import { hasMilestoneVersion, isEditableMilestone, projectMilestoneApi } from "./milestone-api";
+import { hasMilestoneVersion, isEditableMilestone, isRevisableMilestone, projectMilestoneApi } from "./milestone-api";
 import styles from "./Delivery.module.css";
 
 export default function ProjectMilestones({ workspaceId, projectId, userId, roles = [] }) {
@@ -75,6 +76,8 @@ function MilestoneWorkspace({ api }) {
 }
 
 function MilestoneForm({ item, api, action, onSave, onCancel }) {
+    const { t } = useLocale();
+    const revision = item && isRevisableMilestone(item);
     const [nameError, setNameError] = useState("");
     return (
         <form className={styles.panel} aria-busy={action.pending} onSubmit={async (event) => {
@@ -87,17 +90,18 @@ function MilestoneForm({ item, api, action, onSave, onCancel }) {
             let saved;
             if (await action.run(async () => {
                 saved = await (item ? api.update(item, fields) : api.create(fields));
-            }, item ? "Milestone draft updated." : "Private milestone created.")) onSave(saved.id);
+            }, revision ? t("Milestone revision saved.") : item ? "Milestone draft updated." : "Private milestone created.")) onSave(saved.id);
         }}>
-            <h2>{item ? "Edit milestone draft" : "New milestone"}</h2>
+            <h2>{revision ? t("Revise milestone") : item ? "Edit milestone draft" : "New milestone"}</h2>
+            {revision && item.latestClientFeedback && <p className={styles.text}>{item.latestClientFeedback}</p>}
             {!item && <Field label="Milestone code" name="code" pattern="[A-Z0-9]+(-[A-Z0-9]+)*" maxLength={24}
                 placeholder="M-RELEASE" required onInput={(event) => { event.currentTarget.value = event.currentTarget.value.toUpperCase(); }} />}
-            <Field label="Milestone name" name="name" defaultValue={item?.name} maxLength={160} required />
+            <Field label="Milestone name" name="name" defaultValue={item?.name} maxLength={160} readOnly={revision || false} required />
             <TextField label="Client-facing description" name="description" defaultValue={item?.description ?? ""} maxLength={2000} />
-            <Field label="Due date" name="dueDate" type="date" defaultValue={item?.dueDate} required />
+            <Field label="Due date" name="dueDate" type="date" defaultValue={item?.dueDate} readOnly={revision || false} required />
             {nameError && <p role="alert">{nameError}</p>}
             <div className={styles.actions}>
-                <Submit pending={action.pending}>{item ? "Save draft" : "Create private milestone"}</Submit>
+                <Submit pending={action.pending}>{revision ? t("Save revision") : item ? "Save draft" : "Create private milestone"}</Submit>
                 <button type="button" className={styles.button} disabled={action.pending} onClick={onCancel}>Cancel</button>
             </div>
         </form>
@@ -105,7 +109,10 @@ function MilestoneForm({ item, api, action, onSave, onCancel }) {
 }
 
 function MilestoneDetails({ item, mode, setMode, api, action }) {
+    const { t } = useLocale();
     const canPublish = !item.publishedToClient && hasMilestoneVersion(item);
+    const canSubmit = item.publishedToClient && hasMilestoneVersion(item) &&
+        ["NOT_SUBMITTED", "CHANGES_REQUESTED"].includes(item.acceptanceStatus);
     return (
         <section className={styles.panel} aria-label="Milestone details">
             <span className={styles.identity}>{item.code}</span>
@@ -117,24 +124,31 @@ function MilestoneDetails({ item, mode, setMode, api, action }) {
                 <div><dt>Milestone status</dt><dd><Status value={item.status} /></dd></div>
                 <div><dt>Client review</dt><dd><Status value={item.acceptanceStatus} /></dd></div>
             </dl>
-            {mode === "publish" && canPublish ? (
+            {item.latestClientFeedback && <div>
+                <h3>{t("Latest client feedback")}</h3>
+                <p className={styles.text}>{item.latestClientFeedback}</p>
+            </div>}
+            {((mode === "publish" && canPublish) || (mode === "submit" && canSubmit)) ? (
                 <form className={styles.fields} aria-busy={action.pending} onSubmit={async (event) => {
                     event.preventDefault();
-                    await action.run(() => api.publish(item), "Milestone published to Client Portal.");
-                    setMode(null);
+                    if (await action.run(() => api.publish(item, mode === "submit"),
+                        mode === "submit" ? "Milestone sent for client review." : "Milestone published to Client Portal.")) setMode(null);
                 }}>
-                    <p>The milestone name, description, and due date will be visible in Client Portal.</p>
+                    <p>{mode === "submit" ? "The client will be able to accept this milestone or request changes."
+                        : "The milestone name, description, and due date will be visible in Client Portal."}</p>
                     <div className={styles.actions}>
-                        <Submit pending={action.pending}>Confirm publish</Submit>
+                        <Submit pending={action.pending}>{mode === "submit" ? "Confirm review request" : "Confirm publish"}</Submit>
                         <button type="button" className={styles.button} disabled={action.pending} onClick={() => setMode(null)}>Cancel</button>
                     </div>
                 </form>
             ) : (
                 <div className={styles.actions}>
                     {isEditableMilestone(item) && <button className={styles.button} type="button"
-                        disabled={action.pending} onClick={() => setMode("edit")}>Edit draft</button>}
+                        disabled={action.pending} onClick={() => setMode("edit")}>{isRevisableMilestone(item) ? t("Revise milestone") : "Edit draft"}</button>}
                     {canPublish && <button className={styles.primary} type="button"
                         disabled={action.pending} onClick={() => setMode("publish")}>Publish to Client Portal</button>}
+                    {canSubmit && <button className={styles.primary} type="button"
+                        disabled={action.pending} onClick={() => setMode("submit")}>Send for client review</button>}
                 </div>
             )}
         </section>

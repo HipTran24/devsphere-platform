@@ -23,8 +23,6 @@ import com.project.devsphere.storage.application.StorageProvider;
 import com.project.devsphere.storage.domain.Attachment;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Sort;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
@@ -206,8 +204,7 @@ public class ReportService {
                                       UUID reportId, UpdateReportDraftRequest request) {
         var scope = accessPolicy.requireAnyProjectRole(principal, workspaceId, projectId,
                 Set.of(ProjectRole.PM, ProjectRole.DEVELOPER));
-        Report report = reportRepository.findByIdAndProjectId(reportId, projectId)
-                .orElseThrow(() -> ReportException.notFound("Report not found"));
+        Report report = findReport(reportId, projectId);
         if (!scope.hasRole(ProjectRole.PM) && !principal.userId().equals(report.getGeneratedBy())) {
             throw ReportException.accessDenied("Only the report author or PM can edit this draft");
         }
@@ -278,8 +275,7 @@ public class ReportService {
             SessionService.Principal principal, UUID workspaceId, UUID projectId, UUID reportId, Long expectedVersion) {
         accessPolicy.requireProjectRole(principal, workspaceId, projectId, ProjectRole.PM);
 
-        Report report = reportRepository.findByIdAndProjectId(reportId, projectId)
-                .orElseThrow(() -> ReportException.notFound("Report not found: " + reportId));
+        Report report = findReport(reportId, projectId);
 
         if (report.getStatus() == Report.Status.PUBLISHED || (expectedVersion != null
                 && (report.getStatus() != Report.Status.DRAFT || !Objects.equals(report.getVersion(), expectedVersion)))) {
@@ -320,8 +316,7 @@ public class ReportService {
 
         accessPolicy.requireProjectRole(principal, workspaceId, projectId, ProjectRole.PM);
 
-        Report report = reportRepository.findByIdAndProjectId(reportId, projectId)
-                .orElseThrow(() -> ReportException.notFound("Report not found: " + reportId));
+        Report report = findReport(reportId, projectId);
 
         if (publication == null) {
             if (report.getStatus() == Report.Status.PUBLISHED) return ReportResponse.from(report);
@@ -410,7 +405,7 @@ public class ReportService {
             UUID projectId,
             String typeFilter) {
 
-        ProjectScope scope = accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+        ProjectScope scope = accessPolicy.requireProjectAccess(principal, workspaceId, projectId);
         boolean isClientOnly = scope.hasRole(ProjectRole.CLIENT)
                 && !scope.hasRole(ProjectRole.PM)
                 && !scope.hasRole(ProjectRole.DEVELOPER)
@@ -422,6 +417,7 @@ public class ReportService {
                            milestone_id, generated_by, ai_job_id, approved_by, published_at, created_at, updated_at, version
                     FROM reports
                     WHERE project_id = ? AND visible_to_client = true AND status = 'PUBLISHED'
+                      AND (client_publication ->> 'kind') IS DISTINCT FROM 'CLIENT_BRIEF'
                     ORDER BY period_end DESC
                     """,
                     (rs, rowNum) -> new ReportResponse(
@@ -451,8 +447,7 @@ public class ReportService {
                     .toList();
         }
 
-        return reportRepository.findAllByProjectId(projectId, PageRequest.of(0, 100, Sort.by(Sort.Direction.DESC, "createdAt")))
-                .stream()
+        return reportRepository.findRecentProjectReports(projectId).stream()
                 .filter(r -> typeFilter == null || typeFilter.isBlank() || r.getType().name().equalsIgnoreCase(typeFilter.trim()))
                 .map(ReportResponse::from)
                 .toList();
@@ -465,9 +460,8 @@ public class ReportService {
             UUID projectId,
             UUID reportId) {
 
-        ProjectScope scope = accessPolicy.requireProjectMember(principal, workspaceId, projectId);
-        Report report = reportRepository.findByIdAndProjectId(reportId, projectId)
-                .orElseThrow(() -> ReportException.notFound("Report not found: " + reportId));
+        ProjectScope scope = accessPolicy.requireProjectAccess(principal, workspaceId, projectId);
+        Report report = findReport(reportId, projectId);
 
         boolean isClientOnly = scope.hasRole(ProjectRole.CLIENT)
                 && !scope.hasRole(ProjectRole.PM)
@@ -483,7 +477,17 @@ public class ReportService {
     }
 
     private Map<String, Object> reportExportContent(Report report, boolean isClientOnly) {
-        return isClientOnly && report.getClientPublication() != null ? report.getClientPublication() : report.getContent();
+        return isClientOnly ? ReportResponse.publishedContent(report.getClientPublication()) : report.getContent();
+    }
+
+    private boolean isClientBrief(Report report) {
+        return report.getClientPublication() != null && "CLIENT_BRIEF".equals(report.getClientPublication().get("kind"));
+    }
+
+    private Report findReport(UUID reportId, UUID projectId) {
+        return reportRepository.findByIdAndProjectId(reportId, projectId)
+                .filter(report -> !isClientBrief(report))
+                .orElseThrow(() -> ReportException.notFound("Report not found"));
     }
 
     @Transactional(readOnly = true)
@@ -500,9 +504,8 @@ public class ReportService {
     public byte[] exportReport(SessionService.Principal principal, UUID workspaceId, UUID projectId,
                                UUID reportId, String format, boolean clientView) {
 
-        ProjectScope scope = accessPolicy.requireProjectMember(principal, workspaceId, projectId);
-        Report report = reportRepository.findByIdAndProjectId(reportId, projectId)
-                .orElseThrow(() -> ReportException.notFound("Report not found: " + reportId));
+        ProjectScope scope = accessPolicy.requireProjectAccess(principal, workspaceId, projectId);
+        Report report = findReport(reportId, projectId);
 
         boolean isClientOnly = scope.hasRole(ProjectRole.CLIENT)
                 && !scope.hasRole(ProjectRole.PM)
@@ -519,8 +522,7 @@ public class ReportService {
                 String.class, projectId
         );
 
-        Map<String, Object> content = clientView && report.getClientPublication() == null
-                ? Map.of("summary", "Published Report") : reportExportContent(report, publicCopy);
+        Map<String, Object> content = reportExportContent(report, publicCopy);
         String normFormat = format != null ? format.trim().toUpperCase(Locale.ROOT) : "PDF";
         if ("PDF".equals(normFormat)) {
             return ReportExportGenerator.generatePdf(report, projectName, content);
@@ -543,9 +545,8 @@ public class ReportService {
             String format) {
 
         PreparedExport prepared = inReadTx(() -> {
-            ProjectScope scope = accessPolicy.requireProjectMember(principal, workspaceId, projectId);
-            Report report = reportRepository.findByIdAndProjectId(reportId, projectId)
-                    .orElseThrow(() -> ReportException.notFound("Report not found: " + reportId));
+            ProjectScope scope = accessPolicy.requireProjectAccess(principal, workspaceId, projectId);
+            Report report = findReport(reportId, projectId);
 
             boolean isClientOnly = scope.hasRole(ProjectRole.CLIENT)
                     && !scope.hasRole(ProjectRole.PM)
@@ -583,7 +584,7 @@ public class ReportService {
             String sha256 = sha256Hex(fileBytes);
             String filename = "report-" + reportId + "." + extension;
             Attachment.Visibility visibility = (report.getStatus() == Report.Status.PUBLISHED && Boolean.TRUE.equals(report.getVisibleToClient())
-                    && (isClientOnly || report.getClientPublication() == null))
+                    && isClientOnly)
                     ? Attachment.Visibility.CLIENT_SHARED
                     : Attachment.Visibility.INTERNAL;
             String storageKey = String.format("workspaces/%s/projects/%s/attachments/%s/%s",

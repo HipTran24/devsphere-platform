@@ -156,7 +156,7 @@ public class SprintService {
             UUID workspaceId,
             UUID projectId,
             UUID sprintId) {
-        accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+        accessPolicy.requireInternalProjectAccess(principal, workspaceId, projectId);
 
         String sql = """
                 SELECT id, project_id, name, goal, start_date, end_date, status, review_notes,
@@ -183,7 +183,7 @@ public class SprintService {
             UUID workspaceId,
             UUID projectId,
             String statusFilter) {
-        accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+        accessPolicy.requireInternalProjectAccess(principal, workspaceId, projectId);
 
         if (statusFilter != null && !statusFilter.isBlank()) {
             String sql = """

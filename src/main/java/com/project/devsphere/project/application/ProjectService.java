@@ -221,14 +221,25 @@ public class ProjectService {
 
     @Transactional(readOnly = true)
     public List<ProjectResponse> listProjectResponses(SessionService.Principal principal, UUID workspaceId) {
-        return listProjects(principal, workspaceId).stream()
-                .map(this::toResponse)
-                .toList();
+        var projects = listProjects(principal, workspaceId);
+        boolean restricted = accessPolicy.hasRestrictedProjectAccessInWorkspace(principal, workspaceId);
+        return projects.stream().map(project -> visibleProject(project, restricted)).toList();
     }
 
     @Transactional(readOnly = true)
     public ProjectResponse getProjectResponse(SessionService.Principal principal, UUID workspaceId, UUID projectId) {
-        return toResponse(getProject(principal, workspaceId, projectId));
+        Project project = getProject(principal, workspaceId, projectId);
+        return visibleProject(project, accessPolicy.hasRestrictedProjectAccessInWorkspace(principal, workspaceId));
+    }
+
+    private ProjectResponse visibleProject(Project project, boolean restricted) {
+        ProjectResponse details = toResponse(project);
+        if (restricted) {
+            return new ProjectResponse(details.id(), details.workspaceId(), details.projectKey(), details.name(), null, null,
+                    details.status(), details.timezone(), details.plannedStart(), details.committedDeadline(),
+                    null, null, null, details.createdAt(), details.updatedAt(), null);
+        }
+        return details;
     }
 
     public ProjectResponse createProject(SessionService.Principal principal, UUID workspaceId, CreateProjectRequest request) {

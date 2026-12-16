@@ -10,7 +10,7 @@ export function projectMilestoneApi(workspaceId, projectId) {
         update: ({ id, version }, { name, description, dueDate }) => apiFetch(`${path}/${id}`, {
             method: "PATCH", body: { name, description, dueDate, expectedVersion: version },
         }),
-        async publish({ id, version }) {
+        async publish({ id, version }, submitForReview = false) {
             if (!hasMilestoneVersion({ version })) {
                 throw new ApiClientError("Refresh the milestone before publishing.", {
                     status: 409,
@@ -18,15 +18,20 @@ export function projectMilestoneApi(workspaceId, projectId) {
                 });
             }
             return apiFetch(`${path}/${id}/publish`, {
-                method: "PATCH", body: { publishedToClient: true, expectedVersion: version },
+                method: "PATCH", body: { publishedToClient: true, expectedVersion: version,
+                    ...(submitForReview && { submitForReview: true }) },
             });
         },
     };
 }
 
 export function isEditableMilestone(milestone) {
-    return !milestone.publishedToClient && milestone.status === "PLANNED"
-        && milestone.acceptanceStatus === "NOT_SUBMITTED";
+    return isRevisableMilestone(milestone) || (!milestone.publishedToClient
+        && milestone.status === "PLANNED" && milestone.acceptanceStatus === "NOT_SUBMITTED");
+}
+
+export function isRevisableMilestone(milestone) {
+    return milestone.publishedToClient && milestone.acceptanceStatus === "CHANGES_REQUESTED";
 }
 
 export function hasMilestoneVersion(milestone) {

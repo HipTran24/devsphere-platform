@@ -155,7 +155,7 @@ class ReportServiceTest {
     void exportPdfValidBytes() {
         UUID reportId = UUID.randomUUID();
         ProjectScope scope = new ProjectScope(workspaceId, projectId, pmPrincipal.userId(), Set.of(ProjectRole.PM));
-        when(accessPolicy.requireProjectMember(pmPrincipal, workspaceId, projectId)).thenReturn(scope);
+        when(accessPolicy.requireProjectAccess(pmPrincipal, workspaceId, projectId)).thenReturn(scope);
 
         Report report = new Report();
         report.setId(reportId);
@@ -184,7 +184,7 @@ class ReportServiceTest {
     void exportXlsxValidZip() throws IOException {
         UUID reportId = UUID.randomUUID();
         ProjectScope scope = new ProjectScope(workspaceId, projectId, pmPrincipal.userId(), Set.of(ProjectRole.PM));
-        when(accessPolicy.requireProjectMember(pmPrincipal, workspaceId, projectId)).thenReturn(scope);
+        when(accessPolicy.requireProjectAccess(pmPrincipal, workspaceId, projectId)).thenReturn(scope);
 
         Report report = new Report();
         report.setId(reportId);
@@ -224,7 +224,7 @@ class ReportServiceTest {
     void clientCannotAccessUnpublishedReport() {
         UUID reportId = UUID.randomUUID();
         ProjectScope clientScope = new ProjectScope(workspaceId, projectId, clientPrincipal.userId(), Set.of(ProjectRole.CLIENT));
-        when(accessPolicy.requireProjectMember(clientPrincipal, workspaceId, projectId)).thenReturn(clientScope);
+        when(accessPolicy.requireProjectAccess(clientPrincipal, workspaceId, projectId)).thenReturn(clientScope);
 
         Report report = new Report();
         report.setId(reportId);

@@ -47,7 +47,7 @@ public class StompJwtChannelInterceptor implements ChannelInterceptor {
             "^/topic/workspaces/" + UUID_GROUP + "/projects/" + UUID_GROUP + "/control-tower$");
 
     private static final Set<String> FORBIDDEN_TOKEN_HEADERS = Set.of("token", "access_token");
-    private static final Set<String> INTERNAL_CHANNEL_TYPES = Set.of("TEAM", "TASK", "PROJECT");
+    private static final Set<String> INTERNAL_CHANNEL_TYPES = Set.of("TEAM", "TASK", "PROJECT", "PRIVATE");
     private static final Set<ProjectRole> INTERNAL_PROJECT_ROLES = Set.of(
             ProjectRole.PM,
             ProjectRole.DEVELOPER,
@@ -185,7 +185,7 @@ public class StompJwtChannelInterceptor implements ChannelInterceptor {
             UUID projectId,
             UUID channelId) {
 
-        ProjectScope scope = accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+        ProjectScope scope = accessPolicy.requireProjectAccess(principal, workspaceId, projectId);
 
         String sql = """
                 SELECT c.type
@@ -228,8 +228,6 @@ public class StompJwtChannelInterceptor implements ChannelInterceptor {
             if (!scope.hasRole(ProjectRole.PM) && !scope.hasRole(ProjectRole.CLIENT)) {
                 throw new AccessDeniedException("CLIENT_PM channel requires CLIENT or PM role");
             }
-        } else if ("PRIVATE".equals(normalizedType)) {
-            // Active chat_channel_members membership already verified above
         } else {
             throw new AccessDeniedException("Unsupported chat channel type");
         }

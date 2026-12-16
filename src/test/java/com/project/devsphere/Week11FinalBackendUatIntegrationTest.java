@@ -647,7 +647,7 @@ class Week11FinalBackendUatIntegrationTest {
                 "PATCH",
                 "/api/v1/workspaces/" + workspaceId + "/projects/" + projectId + "/milestones/" + milestoneId + "/publish",
                 pmToken,
-                Map.of("publishedToClient", true)
+                Map.of("publishedToClient", true, "expectedVersion", 0, "submitForReview", true)
         );
         assertThat(publishMsRes.statusCode()).isEqualTo(200);
         assertThat(json.readTree(publishMsRes.body()).get("publishedToClient").asBoolean()).isTrue();
@@ -656,7 +656,8 @@ class Week11FinalBackendUatIntegrationTest {
                 "POST",
                 "/api/v1/client-portal/workspaces/" + workspaceId + "/projects/" + projectId + "/milestones/" + milestoneId + "/review",
                 clientToken,
-                Map.of("decision", "ACCEPTED", "comments", "Verified release evidence and accepted milestone.")
+                Map.of("decision", "ACCEPTED", "comments", "Verified release evidence and accepted milestone.",
+                        "expectedVersion", json.readTree(publishMsRes.body()).get("version").asLong())
         );
         assertThat(reviewMsRes.statusCode()).isEqualTo(200);
         assertThat(json.readTree(reviewMsRes.body()).get("acceptanceStatus").asText()).isEqualTo("ACCEPTED");

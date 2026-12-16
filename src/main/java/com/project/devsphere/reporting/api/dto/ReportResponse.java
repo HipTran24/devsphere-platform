@@ -27,12 +27,13 @@ public record ReportResponse(
         Map<String, Object> clientPublication
 ) {
     public ReportResponse forClient() {
-        if (clientPublication == null) {
-            return this;
-        }
         return new ReportResponse(id, projectId, type, periodStart, periodEnd, status,
-                clientPublication, visibleToClient, null, null, null, null, publishedAt,
+                publishedContent(clientPublication), visibleToClient, null, null, null, null, publishedAt,
                 createdAt, updatedAt, null, null);
+    }
+
+    public static Map<String, Object> publishedContent(Map<String, Object> publication) {
+        return publication == null ? Map.of("summary", "Published Report") : publication;
     }
 
     public static ReportResponse from(Report r) {

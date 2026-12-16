@@ -120,7 +120,7 @@ public class AcceptanceCriterionService {
             UUID projectId,
             UUID workItemId) {
 
-        accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+        accessPolicy.requireInternalProjectAccess(principal, workspaceId, projectId);
 
         String sql = """
                 SELECT id, project_id, work_item_id, position, description, evidence_kind, weight, status, verified_by, verified_at, created_at, updated_at, version

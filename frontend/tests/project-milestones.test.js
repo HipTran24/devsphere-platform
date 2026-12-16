@@ -9,6 +9,8 @@ test("only private planned milestones without client review can be edited", () =
     assert.equal(isEditableMilestone({ ...draft, publishedToClient: true }), false);
     assert.equal(isEditableMilestone({ ...draft, status: "READY_FOR_ACCEPTANCE" }), false);
     assert.equal(isEditableMilestone({ ...draft, acceptanceStatus: "CHANGES_REQUESTED" }), false);
+    assert.equal(isEditableMilestone({ ...draft, publishedToClient: true, status: "READY_FOR_ACCEPTANCE",
+        acceptanceStatus: "CHANGES_REQUESTED" }), true);
 });
 
 test("milestone preparation uses scoped requests, a versioned edit and explicit publication", async (t) => {

@@ -199,7 +199,7 @@ public class WorkItemService {
             UUID parentId,
             UUID requirementId) {
 
-        accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+        accessPolicy.requireInternalProjectAccess(principal, workspaceId, projectId);
 
         StringBuilder sql = new StringBuilder("""
                 SELECT id, project_id, item_key, parent_id, requirement_id, sprint_id, milestone_id,
@@ -250,7 +250,7 @@ public class WorkItemService {
             UUID projectId,
             UUID workItemId) {
 
-        accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+        accessPolicy.requireInternalProjectAccess(principal, workspaceId, projectId);
         return fetchWorkItem(projectId, workItemId);
     }
 
@@ -476,7 +476,8 @@ public class WorkItemService {
             UUID workItemId,
             TransitionStatusRequest request) {
 
-        ProjectScope scope = accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+        ProjectScope scope = accessPolicy.requireAnyProjectRole(principal, workspaceId, projectId,
+                Set.of(ProjectRole.PM, ProjectRole.DEVELOPER));
 
         WorkItemResponse current = getWorkItemForUpdate(workspaceId, projectId, workItemId);
 
@@ -626,7 +627,8 @@ public class WorkItemService {
             UUID workItemId,
             BlockWorkItemRequest request) {
 
-        ProjectScope scope = accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+        ProjectScope scope = accessPolicy.requireAnyProjectRole(principal, workspaceId, projectId,
+                Set.of(ProjectRole.PM, ProjectRole.DEVELOPER));
 
         WorkItemResponse current = getWorkItemForUpdate(workspaceId, projectId, workItemId);
 
@@ -684,7 +686,7 @@ public class WorkItemService {
             UUID workspaceId,
             UUID projectId) {
 
-        accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+        accessPolicy.requireInternalProjectAccess(principal, workspaceId, projectId);
 
         String sql = """
                 SELECT id, project_id, item_key, parent_id, requirement_id, sprint_id, milestone_id,

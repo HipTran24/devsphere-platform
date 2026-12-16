@@ -1,6 +1,7 @@
 package com.project.devsphere.clientportal.api;
 
 import com.project.devsphere.clientportal.api.dto.*;
+import com.project.devsphere.clientportal.application.ClientBriefService;
 import com.project.devsphere.clientportal.application.ClientPortalException;
 import com.project.devsphere.clientportal.application.ClientPortalService;
 import com.project.devsphere.identity.application.SessionService;
@@ -25,9 +26,11 @@ import java.util.UUID;
 public class ClientPortalController {
 
     private final ClientPortalService clientPortalService;
+    private final ClientBriefService clientBriefService;
 
-    public ClientPortalController(ClientPortalService clientPortalService) {
+    public ClientPortalController(ClientPortalService clientPortalService, ClientBriefService clientBriefService) {
         this.clientPortalService = Objects.requireNonNull(clientPortalService, "clientPortalService must not be null");
+        this.clientBriefService = clientBriefService;
     }
 
     @GetMapping("/api/v1/client-portal/workspaces/{workspaceId}/projects/{projectId}/overview")
@@ -37,7 +40,24 @@ public class ClientPortalController {
             @PathVariable UUID projectId) {
 
         ClientProjectOverviewResponse response = clientPortalService.getClientProjectOverview(principal, workspaceId, projectId);
-        return ResponseEntity.ok(response);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(response);
+    }
+
+    @GetMapping("/api/v1/client-portal/workspaces/{workspaceId}/projects/{projectId}/brief")
+    public ResponseEntity<ClientBriefResponse> getBrief(
+            @AuthenticationPrincipal SessionService.Principal principal,
+            @PathVariable UUID workspaceId, @PathVariable UUID projectId) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(clientBriefService.get(principal, workspaceId, projectId));
+    }
+
+    @PutMapping("/api/v1/client-portal/workspaces/{workspaceId}/projects/{projectId}/brief")
+    public ResponseEntity<ClientBriefResponse> publishBrief(
+            @AuthenticationPrincipal SessionService.Principal principal,
+            @PathVariable UUID workspaceId, @PathVariable UUID projectId,
+            @Valid @RequestBody PublishClientBriefRequest request) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(clientBriefService.publish(principal, workspaceId, projectId, request));
     }
 
     @GetMapping("/api/v1/client-portal/workspaces/{workspaceId}/projects/{projectId}/milestones")
@@ -60,7 +80,7 @@ public class ClientPortalController {
             @Valid @RequestBody ReviewMilestoneRequest request) {
 
         MilestoneReviewReceiptResponse response = clientPortalService.reviewMilestone(
-                principal, workspaceId, projectId, milestoneId, request.decision(), request.comments()
+                principal, workspaceId, projectId, milestoneId, request.decision(), request.comments(), request.expectedVersion()
         );
         return ResponseEntity.ok(response);
     }
@@ -107,7 +127,7 @@ public class ClientPortalController {
             @Valid @RequestBody PublishMilestoneRequest request) {
 
         PublishedMilestoneResponse response = clientPortalService.publishMilestone(
-                principal, workspaceId, projectId, milestoneId, request.publishedToClient(), request.expectedVersion()
+                principal, workspaceId, projectId, milestoneId, request.publishedToClient(), request.expectedVersion(), Boolean.TRUE.equals(request.submitForReview())
         );
         return ResponseEntity.ok(response);
     }

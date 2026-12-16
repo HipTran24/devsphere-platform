@@ -1,6 +1,8 @@
 package com.project.devsphere.storage.infrastructure;
 
 import com.project.devsphere.identity.application.AccessPolicy;
+import com.project.devsphere.identity.application.ProjectScope;
+import com.project.devsphere.identity.domain.ProjectRole;
 import com.project.devsphere.identity.application.SessionService;
 import com.project.devsphere.storage.application.AttachmentService;
 import com.project.devsphere.storage.application.StorageException;
@@ -29,6 +31,7 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -212,6 +215,8 @@ class S3ObjectVerificationTest {
         UUID projectId = UUID.randomUUID();
         UUID attachmentId = UUID.randomUUID();
         SessionService.Principal principal = new SessionService.Principal(UUID.randomUUID(), UUID.randomUUID(), "PM", "USER");
+        when(accessPolicy.requireProjectAccess(principal, workspaceId, projectId))
+                .thenReturn(new ProjectScope(workspaceId, projectId, principal.userId(), Set.of(ProjectRole.PM)));
 
         Attachment attachment = new Attachment();
         attachment.setId(attachmentId);

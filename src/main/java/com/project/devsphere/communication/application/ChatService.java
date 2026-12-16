@@ -123,7 +123,11 @@ public class ChatService {
             throw ChatException.validationFailed("Channel type must not be null");
         }
 
-        ProjectScope scope = accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+        ProjectScope scope = accessPolicy.requireProjectAccess(principal, workspaceId, projectId);
+        requireChannelRole(scope, type);
+        if (type == ChatChannel.Type.CLIENT_PM && !scope.hasRole(ProjectRole.PM)) {
+            throw ChatException.accessDenied("Only a project manager can create a CLIENT_PM channel");
+        }
 
         // Validation: (type = 'TASK') = (work_item_id IS NOT NULL)
         if (type == ChatChannel.Type.TASK && workItemId == null) {
@@ -145,20 +149,6 @@ public class ChatService {
         // Validation: type NOT IN ('TASK','PROJECT','CLIENT_PM') OR project_id IS NOT NULL
         if ((type == ChatChannel.Type.TASK || type == ChatChannel.Type.PROJECT || type == ChatChannel.Type.CLIENT_PM) && projectId == null) {
             throw ChatException.validationFailed("Project ID required for channel type: " + type);
-        }
-
-        // Role constraints for channel creator
-        if (type == ChatChannel.Type.TEAM || type == ChatChannel.Type.TASK || type == ChatChannel.Type.PROJECT) {
-            if (scope.hasRole(ProjectRole.CLIENT) &&
-                    !scope.hasRole(ProjectRole.PM) &&
-                    !scope.hasRole(ProjectRole.DEVELOPER) &&
-                    !scope.hasRole(ProjectRole.VIEWER)) {
-                throw ChatException.clientRestricted("CLIENT-only member cannot enter internal channel");
-            }
-        } else if (type == ChatChannel.Type.CLIENT_PM) {
-            if (!scope.hasRole(ProjectRole.PM) && !scope.hasRole(ProjectRole.CLIENT)) {
-                throw ChatException.accessDenied("CLIENT_PM channel requires CLIENT or PM role");
-            }
         }
 
         ChatChannel channel = new ChatChannel();
@@ -192,8 +182,10 @@ public class ChatService {
             UUID workspaceId,
             UUID projectId) {
 
-        accessPolicy.requireProjectMember(principal, workspaceId, projectId);
-        return chatChannelRepository.findUserChannels(workspaceId, projectId, principal.userId());
+        ProjectScope scope = accessPolicy.requireProjectAccess(principal, workspaceId, projectId);
+        return chatChannelRepository.findUserChannels(workspaceId, projectId, principal.userId()).stream()
+                .filter(channel -> canAccessChannel(scope, channel.getType()))
+                .toList();
     }
 
     @Transactional
@@ -208,10 +200,15 @@ public class ChatService {
             throw ChatException.validationFailed("userId must not be null");
         }
 
-        ProjectScope scope = accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+        ProjectScope scope = accessPolicy.requireProjectAccess(principal, workspaceId, projectId);
 
         ChatChannel channel = chatChannelRepository.findByIdAndWorkspaceIdAndProjectId(channelId, workspaceId, projectId)
                 .orElseThrow(() -> ChatException.channelNotFound("Chat channel not found: " + channelId));
+
+        requireChannelRole(scope, channel.getType());
+        if (channel.getType() == ChatChannel.Type.CLIENT_PM && !scope.hasRole(ProjectRole.PM)) {
+            throw ChatException.accessDenied("Only a project manager can manage CLIENT_PM channel members");
+        }
 
         // Caller must be project PM or an active member of this channel
         boolean isCallerMember = chatChannelMemberRepository.existsByChannelIdAndUserId(channelId, principal.userId());
@@ -254,14 +251,14 @@ public class ChatService {
             Boolean isDev = jdbcTemplate.queryForObject("SELECT ds_has_project_role(?, ?, 'DEVELOPER')", Boolean.class, projectId, userId);
             Boolean isViewer = jdbcTemplate.queryForObject("SELECT ds_has_project_role(?, ?, 'VIEWER')", Boolean.class, projectId, userId);
 
-            if (channel.getType() == ChatChannel.Type.TEAM || channel.getType() == ChatChannel.Type.TASK || channel.getType() == ChatChannel.Type.PROJECT) {
+            if (channel.getType() != ChatChannel.Type.CLIENT_PM) {
                 if (Boolean.TRUE.equals(isClient) &&
                         !Boolean.TRUE.equals(isPm) &&
                         !Boolean.TRUE.equals(isDev) &&
                         !Boolean.TRUE.equals(isViewer)) {
                     throw ChatException.clientRestricted("CLIENT-only member cannot enter internal channel");
                 }
-            } else if (channel.getType() == ChatChannel.Type.CLIENT_PM) {
+            } else {
                 if (!Boolean.TRUE.equals(isPm) && !Boolean.TRUE.equals(isClient)) {
                     throw ChatException.accessDenied("CLIENT_PM channel requires CLIENT or PM");
                 }
@@ -346,8 +343,8 @@ public class ChatService {
         ChatChannel channel = chatChannelRepository.findByIdAndWorkspaceIdAndProjectId(channelId, workspaceId, projectId)
                 .orElseThrow(() -> ChatException.channelNotFound("Chat channel not found: " + channelId));
 
-        if (scope != null && isClientOnly(scope) && isInternalChannel(channel)) {
-            throw ChatException.clientRestricted("CLIENT-only member cannot enter internal channel");
+        if (scope != null) {
+            requireChannelRole(scope, channel.getType());
         }
 
         // Sender must be an active channel member
@@ -359,7 +356,8 @@ public class ChatService {
         UUID[] mentionArray = new UUID[0];
         if (mentions != null && !mentions.isEmpty()) {
             for (UUID mentionId : mentions) {
-                if (!chatChannelMemberRepository.existsByChannelIdAndUserId(channelId, mentionId)) {
+                if (!chatChannelMemberRepository.existsByChannelIdAndUserId(channelId, mentionId)
+                        || (projectId != null && !hasChannelRole(projectId, mentionId, channel.getType()))) {
                     throw ChatException.mentionNotMember("Mention must reference channel membership: " + mentionId);
                 }
             }
@@ -491,8 +489,8 @@ public class ChatService {
         ChatChannel channel = chatChannelRepository.findByIdAndWorkspaceIdAndProjectId(channelId, workspaceId, projectId)
                 .orElseThrow(() -> ChatException.channelNotFound("Chat channel not found: " + channelId));
 
-        if (scope != null && isClientOnly(scope) && isInternalChannel(channel)) {
-            throw ChatException.clientRestricted("CLIENT-only member cannot enter internal channel");
+        if (scope != null) {
+            requireChannelRole(scope, channel.getType());
         }
 
         if (!chatChannelMemberRepository.existsByChannelIdAndUserId(channelId, principal.userId())) {
@@ -507,21 +505,36 @@ public class ChatService {
             UUID workspaceId,
             UUID projectId) {
         if (projectId != null) {
-            return accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+            return accessPolicy.requireProjectAccess(principal, workspaceId, projectId);
         }
         accessPolicy.requireWorkspaceMember(principal, workspaceId);
         return null;
     }
 
-    private static boolean isClientOnly(ProjectScope scope) {
-        return scope.hasRole(ProjectRole.CLIENT)
-                && !scope.hasRole(ProjectRole.PM)
-                && !scope.hasRole(ProjectRole.DEVELOPER)
-                && !scope.hasRole(ProjectRole.VIEWER);
+    private boolean hasChannelRole(UUID projectId, UUID userId, ChatChannel.Type type) {
+        return Boolean.TRUE.equals(jdbcTemplate.queryForObject("""
+                SELECT CASE WHEN ?
+                    THEN ds_has_project_role(?, ?, 'PM') OR ds_has_project_role(?, ?, 'CLIENT')
+                    ELSE ds_has_project_role(?, ?, 'PM') OR ds_has_project_role(?, ?, 'DEVELOPER')
+                         OR ds_has_project_role(?, ?, 'VIEWER')
+                END
+                """, Boolean.class, type == ChatChannel.Type.CLIENT_PM,
+                projectId, userId, projectId, userId, projectId, userId, projectId, userId, projectId, userId));
     }
 
-    private static boolean isInternalChannel(ChatChannel channel) {
-        ChatChannel.Type type = channel.getType();
-        return type == ChatChannel.Type.TEAM || type == ChatChannel.Type.TASK || type == ChatChannel.Type.PROJECT;
+    private static boolean canAccessChannel(ProjectScope scope, ChatChannel.Type type) {
+        if (type == ChatChannel.Type.CLIENT_PM) {
+            return scope.hasRole(ProjectRole.PM) || scope.hasRole(ProjectRole.CLIENT);
+        }
+        return !scope.isClientOnly();
+    }
+
+    private static void requireChannelRole(ProjectScope scope, ChatChannel.Type type) {
+        if (!canAccessChannel(scope, type)) {
+            if (type == ChatChannel.Type.CLIENT_PM) {
+                throw ChatException.accessDenied("CLIENT_PM channel requires CLIENT or PM role");
+            }
+            throw ChatException.clientRestricted("CLIENT-only member cannot enter internal channel");
+        }
     }
 }

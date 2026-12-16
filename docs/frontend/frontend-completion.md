@@ -40,7 +40,25 @@ Trong Account, chọn **Language** để dùng **English** hoặc **Tiếng Vi�
 - PM chọn kỳ báo cáo, lưu hoặc sửa nháp trên máy chủ, so sánh lịch đã lưu, duyệt phiên bản và công bố. Lịch sử lấy tối đa 20 phiên bản, bao gồm baseline hiện tại. PM có thể chia sẻ một bản tóm tắt và hai mốc forecast với Client. Client Portal có Roadmap và Reports, tải bản công bố dạng PDF hoặc Excel.
 - GitHub & CI kết nối bằng thông tin repository đã được cấp cho dự án. Đọc [GitHub & CI](../github-ci.md) để biết cấu hình workspace thật và các tính năng riêng của profile thử nghiệm.
 
-Bản phát hành lưu nội dung Client dưới trường `client_publication` từ migration V013. Client Portal giữ tiêu đề cho các báo cáo cũ chưa có bản công bố riêng. Các API legacy tiếp tục phục vụ hợp đồng báo cáo đã công bố trước đây. Migration mới trong các nhánh chưa hợp nhất phải có phiên bản cao hơn migration đã chạy trên môi trường triển khai.
+### Portal bàn giao và giao diện theo vai trò
+
+| Vai trò | Màn hình và dữ liệu |
+| --- | --- |
+| Client | Client Portal gồm Roadmap, Phạm vi hợp đồng, Báo cáo và Yêu cầu thay đổi. Thanh tiến độ tính từ số mốc đã nghiệm thu trên tổng số mốc công bố. Hạn cam kết và ngày dự báo hoàn thành được hiển thị riêng. |
+| Thành viên dự án | Điều hướng Workspace và Project theo quyền. PM công bố thông tin bàn giao, theo dõi báo cáo, công bố milestone và gửi nghiệm thu. |
+| System Admin | Sidebar vận hành hệ thống và biểu đồ phân bố trạng thái tài khoản, tác vụ nền. Quyền System Admin không thay thế quyền PM hoặc Client trong dự án. |
+
+PM mở **Client portal** từ thanh điều hướng dự án, chọn **Publish client brief**, nhập tóm tắt phạm vi, điều kiện nghiệm thu và thông tin dự kiến bàn giao, rồi công bố. Client xem phiên bản công bố gần nhất. Nội dung yêu cầu được viết riêng cho khách hàng. API chặn ghi đè khi có phiên bản mới hơn.
+
+Sau khi công bố một milestone, PM mở **Milestones** và chọn **Send for client review**. Client có thể nghiệm thu hoặc yêu cầu chỉnh sửa với nhận xét. PM đọc phản hồi trong Milestones, cập nhật mô tả công bố và gửi mốc đã chỉnh sửa để nghiệm thu lại. Hạn cam kết của mốc được giữ cố định trong luồng chỉnh sửa này. Mục **Change requests** cho phép Client gửi và theo dõi yêu cầu của mình. Việc phê duyệt hoặc thay đổi hạn cam kết tiếp tục theo luồng PM và xác nhận của Client.
+
+Các API nội bộ của Backlog, Requirements và Sprint nằm ngoài phạm vi Client. Danh sách thành viên chỉ trả thông tin của chính Client. Bản xuất Client dùng bản công bố riêng. Báo cáo cũ chưa có nội dung được công bố riêng chỉ hiển thị tiêu đề thay thế. Tệp xuất nội bộ của PM giữ chi tiết trong phạm vi nội bộ.
+
+Kiểm thử trình duyệt với backend và PostgreSQL thử nghiệm đã chạy qua quy trình công bố, yêu cầu chỉnh sửa, nghiệm thu lại và tạo yêu cầu thay đổi. Kiểm tra bao gồm giao diện Client trên mobile và nền sáng, bảng điều khiển Admin theo ngôn ngữ đã chọn, cùng các API bị giới hạn theo vai trò. Maven verify chạy đủ 1.091 ca và frontend unit test chạy đủ 124 ca. Lint và production build hoàn tất. Bộ Playwright chạy đủ 192 ca. Bốn ca cần thử lại và đều đạt khi chạy riêng từng nhóm desktop, mobile.
+
+Thiết kế dựa trên WF-09, WF-16, FC-07.03 và UI-16. [Workflow tác nhân](https://docs.google.com/document/d/1zlWj2YOhR0yQh62FBhNOGuUMCn5hSjZINpwwmcpqA5I/edit#heading=h.wr52gq3j7um) · [Đặc tả DevSphere](https://docs.google.com/document/d/18eQtFFBIu5cESJvwLIiVHGIvE2KeDb9cVXvIqPwFxCA/edit)
+
+Bản phát hành lưu nội dung Client dưới trường `client_publication` từ migration V013. Client Portal giữ tiêu đề cho các báo cáo cũ chưa có bản công bố riêng. Các API báo cáo trả nội dung nội bộ cho đúng vai trò và sử dụng bản công bố khi Client tải PDF hoặc Excel. Kênh chat của Client giới hạn ở kênh PM–Client thuộc dự án. Migration mới trong các nhánh chưa hợp nhất phải có phiên bản cao hơn migration đã chạy trên môi trường triển khai.
 
 ## Google OAuth và GitHub Identity
 

@@ -122,7 +122,7 @@ class RequirementServiceTest {
 
         assertThat(response).isNotNull();
         assertThat(response.id()).isEqualTo(reqId);
-        verify(accessPolicy).requireProjectMember(pmPrincipal, workspaceId, projectId);
+        verify(accessPolicy).requireInternalProjectAccess(pmPrincipal, workspaceId, projectId);
     }
 
     @Test

@@ -178,7 +178,7 @@ class StompJwtChannelInterceptorTest {
     @DisplayName("SUBSCRIBE to chat topic allows active internal member and records workspace subscription")
     void subscribeChatAllowsActiveInternalMember() {
         sessionRegistry.registerAuthenticatedSession("ws-1", userId, authSessionId);
-        when(accessPolicy.requireProjectMember(principal, workspaceId, projectId))
+        when(accessPolicy.requireProjectAccess(principal, workspaceId, projectId))
                 .thenReturn(new ProjectScope(workspaceId, projectId, userId, Set.of(ProjectRole.DEVELOPER)));
         when(jdbcTemplate.query(anyString(), any(RowMapper.class), eq(channelId), eq(workspaceId), eq(projectId), eq(userId)))
                 .thenReturn(List.of("TEAM"));
@@ -195,12 +195,18 @@ class StompJwtChannelInterceptorTest {
         String dest = "/topic/workspaces/" + workspaceId + "/projects/" + projectId + "/chat/" + channelId;
 
         // CLIENT-only on TEAM channel -> denied
-        when(accessPolicy.requireProjectMember(principal, workspaceId, projectId))
+        when(accessPolicy.requireProjectAccess(principal, workspaceId, projectId))
                 .thenReturn(new ProjectScope(workspaceId, projectId, userId, Set.of(ProjectRole.CLIENT)));
         when(jdbcTemplate.query(anyString(), any(RowMapper.class), eq(channelId), eq(workspaceId), eq(projectId), eq(userId)))
                 .thenReturn(List.of("TEAM"));
 
         assertThatThrownBy(() -> interceptor.preSend(subscribeMessage("ws-1", "sub-chat", dest), channel))
+                .isInstanceOf(AccessDeniedException.class)
+                .hasMessageContaining("CLIENT-only");
+
+        when(jdbcTemplate.query(anyString(), any(RowMapper.class), eq(channelId), eq(workspaceId), eq(projectId), eq(userId)))
+                .thenReturn(List.of("PRIVATE"));
+        assertThatThrownBy(() -> interceptor.preSend(subscribeMessage("ws-1", "sub-private", dest), channel))
                 .isInstanceOf(AccessDeniedException.class)
                 .hasMessageContaining("CLIENT-only");
 
@@ -356,7 +362,7 @@ class StompJwtChannelInterceptorTest {
     @DisplayName("SUBSCRIBE to chat channel with unknown channel type is strictly default-denied")
     void subscribeUnknownChatChannelTypeIsDenied() {
         String dest = "/topic/workspaces/" + workspaceId + "/projects/" + projectId + "/chat/" + channelId;
-        when(accessPolicy.requireProjectMember(principal, workspaceId, projectId))
+        when(accessPolicy.requireProjectAccess(principal, workspaceId, projectId))
                 .thenReturn(new ProjectScope(workspaceId, projectId, userId, Set.of(ProjectRole.PM)));
         when(jdbcTemplate.query(anyString(), any(RowMapper.class), eq(channelId), eq(workspaceId), eq(projectId), eq(userId)))
                 .thenReturn(List.of("UNKNOWN_CUSTOM_TYPE"));

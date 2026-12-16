@@ -78,7 +78,7 @@ class ChatServiceTest {
     @Test
     @DisplayName("createChannel: TASK channel requires workItemId")
     void createChannelTaskRequiresWorkItem() {
-        when(accessPolicy.requireProjectMember(principal, workspaceId, projectId))
+        when(accessPolicy.requireProjectAccess(principal, workspaceId, projectId))
                 .thenReturn(new ProjectScope(workspaceId, projectId, callerUserId, Set.of(ProjectRole.PM)));
 
         assertThatThrownBy(() -> chatService.createChannel(principal, workspaceId, projectId, ChatChannel.Type.TASK, "task-channel", null))
@@ -89,7 +89,7 @@ class ChatServiceTest {
     @Test
     @DisplayName("createChannel: Non-TASK channel rejects workItemId")
     void createChannelNonTaskRejectsWorkItem() {
-        when(accessPolicy.requireProjectMember(principal, workspaceId, projectId))
+        when(accessPolicy.requireProjectAccess(principal, workspaceId, projectId))
                 .thenReturn(new ProjectScope(workspaceId, projectId, callerUserId, Set.of(ProjectRole.PM)));
 
         assertThatThrownBy(() -> chatService.createChannel(principal, workspaceId, projectId, ChatChannel.Type.PROJECT, "project-channel", UUID.randomUUID()))
@@ -100,7 +100,7 @@ class ChatServiceTest {
     @Test
     @DisplayName("createChannel: CLIENT-only creator is blocked from internal channels")
     void createChannelClientOnlyBlockedFromInternal() {
-        when(accessPolicy.requireProjectMember(principal, workspaceId, projectId))
+        when(accessPolicy.requireProjectAccess(principal, workspaceId, projectId))
                 .thenReturn(new ProjectScope(workspaceId, projectId, callerUserId, Set.of(ProjectRole.CLIENT)));
 
         assertThatThrownBy(() -> chatService.createChannel(principal, workspaceId, projectId, ChatChannel.Type.TEAM, "team-internal", null))
@@ -109,9 +109,32 @@ class ChatServiceTest {
     }
 
     @Test
+    @DisplayName("Existing membership in a private channel grants no access after a downgrade to CLIENT")
+    void clientCannotReadOrListPrivateChannel() {
+        UUID channelId = UUID.randomUUID();
+        ChatChannel privateChannel = new ChatChannel();
+        privateChannel.setId(channelId);
+        privateChannel.setType(ChatChannel.Type.PRIVATE);
+        ChatChannel sharedChannel = new ChatChannel();
+        sharedChannel.setType(ChatChannel.Type.CLIENT_PM);
+        when(accessPolicy.requireProjectAccess(principal, workspaceId, projectId))
+                .thenReturn(new ProjectScope(workspaceId, projectId, callerUserId, Set.of(ProjectRole.CLIENT)));
+        when(chatChannelRepository.findUserChannels(workspaceId, projectId, callerUserId))
+                .thenReturn(List.of(privateChannel, sharedChannel));
+        when(chatChannelRepository.findByIdAndWorkspaceIdAndProjectId(channelId, workspaceId, projectId))
+                .thenReturn(Optional.of(privateChannel));
+
+        assertThat(chatService.listChannels(principal, workspaceId, projectId)).containsExactly(sharedChannel);
+        assertThatThrownBy(() -> chatService.listMessages(principal, workspaceId, projectId, channelId, PageRequest.of(0, 20)))
+                .isInstanceOf(ChatException.class)
+                .hasMessageContaining("CLIENT-only member cannot enter internal channel");
+        verifyNoInteractions(chatMessageRepository);
+    }
+
+    @Test
     @DisplayName("createChannel: Success creates channel and automatically adds creator as member")
     void createChannelSuccess() {
-        when(accessPolicy.requireProjectMember(principal, workspaceId, projectId))
+        when(accessPolicy.requireProjectAccess(principal, workspaceId, projectId))
                 .thenReturn(new ProjectScope(workspaceId, projectId, callerUserId, Set.of(ProjectRole.DEVELOPER)));
 
         ChatChannel channel = new ChatChannel();
@@ -135,7 +158,7 @@ class ChatServiceTest {
         UUID channelId = UUID.randomUUID();
         UUID targetUser = UUID.randomUUID();
 
-        when(accessPolicy.requireProjectMember(principal, workspaceId, projectId))
+        when(accessPolicy.requireProjectAccess(principal, workspaceId, projectId))
                 .thenReturn(new ProjectScope(workspaceId, projectId, callerUserId, Set.of(ProjectRole.DEVELOPER)));
 
         ChatChannel channel = new ChatChannel();
@@ -157,7 +180,7 @@ class ChatServiceTest {
         UUID channelId = UUID.randomUUID();
         UUID targetUser = UUID.randomUUID();
 
-        when(accessPolicy.requireProjectMember(principal, workspaceId, projectId))
+        when(accessPolicy.requireProjectAccess(principal, workspaceId, projectId))
                 .thenReturn(new ProjectScope(workspaceId, projectId, callerUserId, Set.of(ProjectRole.PM)));
 
         ChatChannel channel = new ChatChannel();
@@ -227,11 +250,16 @@ class ChatServiceTest {
         ChatChannel channel = new ChatChannel();
         channel.setId(channelId);
         channel.setName("dev-chat");
+        channel.setType(ChatChannel.Type.TEAM);
+        when(accessPolicy.requireProjectAccess(principal, workspaceId, projectId))
+                .thenReturn(new ProjectScope(workspaceId, projectId, callerUserId, Set.of(ProjectRole.DEVELOPER)));
         when(chatChannelRepository.findByIdAndWorkspaceIdAndProjectId(channelId, workspaceId, projectId))
                 .thenReturn(Optional.of(channel));
 
         when(chatChannelMemberRepository.existsByChannelIdAndUserId(channelId, callerUserId)).thenReturn(true);
         when(chatChannelMemberRepository.existsByChannelIdAndUserId(channelId, mentionedUser)).thenReturn(true);
+        when(jdbcTemplate.queryForObject(contains("SELECT CASE WHEN ?"), eq(Boolean.class), any(Object[].class)))
+                .thenReturn(true);
 
         ChatMessage msg = new ChatMessage();
         msg.setId(UUID.randomUUID());

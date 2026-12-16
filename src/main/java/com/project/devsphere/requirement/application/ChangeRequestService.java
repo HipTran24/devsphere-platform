@@ -45,7 +45,7 @@ public class ChangeRequestService {
             UUID workspaceId,
             UUID projectId,
             CreateChangeRequest request) {
-        accessPolicy.requireAnyProjectRole(principal, workspaceId, projectId, Set.of(ProjectRole.CLIENT, ProjectRole.PM));
+        ProjectScope scope = accessPolicy.requireAnyProjectRole(principal, workspaceId, projectId, Set.of(ProjectRole.CLIENT, ProjectRole.PM));
 
         if (request == null || request.title() == null || request.title().isBlank()) {
             throw WorkspaceProjectException.validationFailed("Title is required");
@@ -65,6 +65,9 @@ public class ChangeRequestService {
 
         // Validate target requirement if provided
         if (request.targetRequirementId() != null) {
+            if (scope.isClientOnly()) {
+                throw WorkspaceProjectException.validationFailed("A client change request can reference published scope in its description.");
+            }
             String verifyTargetSql = "SELECT count(*) FROM requirements WHERE id = ? AND project_id = ? AND kind = 'REQUIREMENT'";
             Integer targetCount = jdbcTemplate.queryForObject(verifyTargetSql, Integer.class, request.targetRequirementId(), projectId);
             if (targetCount == null || targetCount == 0) {
@@ -154,7 +157,7 @@ public class ChangeRequestService {
             SessionService.Principal principal,
             UUID workspaceId,
             UUID projectId) {
-        ProjectScope scope = accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+        ProjectScope scope = accessPolicy.requireProjectAccess(principal, workspaceId, projectId);
 
         boolean isPm = scope.hasRole(ProjectRole.PM);
 
@@ -181,7 +184,7 @@ public class ChangeRequestService {
         return jdbcTemplate.query(sql.toString(), (rs, rowNum) -> {
             String impactStr = rs.getString("impact_json");
             String decisionReason = null;
-            if (impactStr != null && !impactStr.isBlank()) {
+            if (isPm && impactStr != null && !impactStr.isBlank()) {
                 try {
                     Map<?, ?> map = objectMapper.readValue(impactStr, Map.class);
                     decisionReason = (String) map.get("decisionReason");
@@ -199,9 +202,9 @@ public class ChangeRequestService {
                     rs.getString("change_request_status"),
                     rs.getString("parent_requirement_id") != null ? UUID.fromString(rs.getString("parent_requirement_id")) : null,
                     UUID.fromString(rs.getString("requested_by")),
-                    rs.getString("approved_by") != null ? UUID.fromString(rs.getString("approved_by")) : null,
+                    isPm && rs.getString("approved_by") != null ? UUID.fromString(rs.getString("approved_by")) : null,
                     decisionReason,
-                    rs.getString("proposal_id") != null ? UUID.fromString(rs.getString("proposal_id")) : null,
+                    isPm && rs.getString("proposal_id") != null ? UUID.fromString(rs.getString("proposal_id")) : null,
                     toInstant(rs.getTimestamp("created_at")),
                     toInstant(rs.getTimestamp("updated_at")),
                     rs.getLong("version")

@@ -31,6 +31,7 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Base64;
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -38,6 +39,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -261,6 +263,90 @@ public class ClientPortalIntegrationTest {
     class ZeroDataLeakTests {
 
         @Test
+        void clientReadsOnlyTheBriefPublishedByTheProjectManager() throws Exception {
+            UUID pm = createUser("brief-pm@example.test", "Brief PM", "ACTIVE", "USER");
+            UUID client = createUser("brief-client@example.test", "Brief Client", "ACTIVE", "USER");
+            UUID workspace = createWorkspace(pm, "brief-workspace", "Brief workspace");
+            addWorkspaceMember(workspace, client, "MEMBER");
+            UUID project = createProject(workspace, "BRIEF", "Delivery project", pm);
+            addProjectMemberWithRole(project, workspace, client, "CLIENT", pm);
+            String clientAuth = "Bearer " + issueAccessToken(client);
+            String pmAuth = "Bearer " + issueAccessToken(pm);
+            String projectPath = "/workspaces/" + workspace + "/projects/" + project;
+            String brief = "/api/v1/client-portal" + projectPath + "/brief";
+            String body = """
+                    {
+                      "summary": "Deliver the customer reporting service",
+                      "requirements": [{"title": "Monthly statements", "acceptance": "Client can export the approved statement"}],
+                      "forecastFinish": "2027-01-15", "riskLevel": "AT_RISK", "riskSummary": "Awaiting sample data"
+                    }
+                    """;
+            jdbc.update("UPDATE projects SET objective = ? WHERE id = ?", "Internal budget and negotiation notes", project);
+
+            mvc.perform(get(brief).header(HttpHeaders.AUTHORIZATION, clientAuth))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.publication").doesNotExist());
+            mvc.perform(put(brief).header(HttpHeaders.AUTHORIZATION, clientAuth)
+                            .contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isForbidden());
+
+            var published = mvc.perform(put(brief).header(HttpHeaders.AUTHORIZATION, pmAuth)
+                            .contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.revision").isNotEmpty()).andReturn();
+            String revision = json.readTree(published.getResponse().getContentAsString()).path("revision").asText();
+            mvc.perform(get(brief).header(HttpHeaders.AUTHORIZATION, clientAuth))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.publication.forecastFinish").value("2027-01-15"))
+                    .andExpect(jsonPath("$.publication.riskLevel").value("AT_RISK"))
+                    .andExpect(jsonPath("$.publication.requirements[0].title").value("Monthly statements"));
+            mvc.perform(put(brief).header(HttpHeaders.AUTHORIZATION, pmAuth)
+                            .contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isConflict());
+            var update = json.readValue(body, com.fasterxml.jackson.databind.node.ObjectNode.class)
+                    .put("expectedRevision", revision).put("forecastFinish", "2027-01-17");
+            mvc.perform(put(brief).header(HttpHeaders.AUTHORIZATION, pmAuth)
+                            .contentType(MediaType.APPLICATION_JSON).content(update.toString()))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.publication.forecastFinish").value("2027-01-17"));
+            mvc.perform(get("/api/v1/client-portal" + projectPath + "/overview").header(HttpHeaders.AUTHORIZATION, clientAuth))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.objective").doesNotExist())
+                    .andExpect(jsonPath("$.publishedReportsCount").value(0));
+            mvc.perform(get("/api/v1" + projectPath).header(HttpHeaders.AUTHORIZATION, clientAuth))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.objective").doesNotExist());
+            mvc.perform(get("/api/v1" + projectPath).header(HttpHeaders.AUTHORIZATION, pmAuth))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.objective").value("Internal budget and negotiation notes"));
+            mvc.perform(get("/api/v1" + projectPath + "/members").header(HttpHeaders.AUTHORIZATION, clientAuth))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1))
+                    .andExpect(jsonPath("$[0].userId").value(client.toString()));
+            mvc.perform(get("/api/v1/workspaces/{w}/members", workspace).header(HttpHeaders.AUTHORIZATION, clientAuth))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1));
+            mvc.perform(get("/api/v1" + projectPath + "/work-items").header(HttpHeaders.AUTHORIZATION, clientAuth))
+                    .andExpect(status().isForbidden());
+            String internalItem = "/api/v1" + projectPath + "/work-items/" + UUID.randomUUID();
+            mvc.perform(patch(internalItem + "/status").header(HttpHeaders.AUTHORIZATION, clientAuth)
+                            .contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"IN_PROGRESS\"}"))
+                    .andExpect(status().isForbidden());
+            mvc.perform(patch(internalItem + "/blocked").header(HttpHeaders.AUTHORIZATION, clientAuth)
+                            .contentType(MediaType.APPLICATION_JSON).content("{\"isBlocked\":false}"))
+                    .andExpect(status().isForbidden());
+            mvc.perform(get("/api/v1" + projectPath + "/reports/" + revision).header(HttpHeaders.AUTHORIZATION, clientAuth))
+                    .andExpect(status().isNotFound());
+            mvc.perform(get("/api/v1/client-portal/workspaces/{w}/projects/{p}/brief", UUID.randomUUID(), project)
+                            .header(HttpHeaders.AUTHORIZATION, clientAuth))
+                    .andExpect(status().isForbidden());
+            jdbc.update("""
+                    UPDATE project_member_roles SET revoked_at = now()
+                    WHERE project_id = ? AND role = 'CLIENT'
+                      AND project_member_id IN (SELECT id FROM project_members WHERE project_id = ? AND user_id = ?)
+                    """, project, project, client);
+            mvc.perform(get(brief).header(HttpHeaders.AUTHORIZATION, clientAuth)).andExpect(status().isForbidden());
+            mvc.perform(get("/api/v1" + projectPath + "/work-items").header(HttpHeaders.AUTHORIZATION, clientAuth))
+                    .andExpect(status().isForbidden());
+            mvc.perform(get("/api/v1/workspaces/{w}/members", workspace).header(HttpHeaders.AUTHORIZATION, clientAuth))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1));
+        }
+
+        @Test
         @DisplayName("Client overview endpoint returns only published milestones and reports, strictly hiding internal data")
         void testClientOverviewZeroDataLeak() throws Exception {
             UUID owner = createUser("owner-leak@example.test", "Owner Leak", "ACTIVE", "USER");
@@ -447,6 +533,47 @@ public class ClientPortalIntegrationTest {
 
             String acceptanceStatus = jdbc.queryForObject("SELECT acceptance_status FROM milestones WHERE id = ?", String.class, milestoneId);
             assertThat(acceptanceStatus).isEqualTo("CHANGES_REQUESTED");
+
+            String pmAuth = "Bearer " + issueAccessToken(pm);
+            String clientAuth = "Bearer " + clientToken;
+            String milestonePath = "/api/v1/workspaces/" + workspaceId + "/projects/" + projectId + "/milestones";
+            String portalPath = "/api/v1/client-portal/workspaces/" + workspaceId + "/projects/" + projectId;
+            MvcResult pmList = mvc.perform(get(milestonePath).header(HttpHeaders.AUTHORIZATION, pmAuth))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$[0].latestClientFeedback").value("Missing export to PDF feature"))
+                    .andReturn();
+            mvc.perform(get(portalPath + "/milestones").header(HttpHeaders.AUTHORIZATION, clientAuth))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$[0].latestClientFeedback").doesNotExist());
+            long reviewedVersion = json.readTree(pmList.getResponse().getContentAsString()).get(0).get("version").asLong();
+
+            MvcResult revised = mvc.perform(patch(milestonePath + "/" + milestoneId).header(HttpHeaders.AUTHORIZATION, pmAuth)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(json.writeValueAsString(new UpdateProjectMilestoneRequest(
+                                    "Beta Delivery", "The PDF export is now included", LocalDate.of(2026, 12, 20), reviewedVersion))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.description").value("The PDF export is now included"))
+                    .andReturn();
+            long revisedVersion = json.readTree(revised.getResponse().getContentAsString()).get("version").asLong();
+            MvcResult submitted = mvc.perform(patch(milestonePath + "/" + milestoneId + "/publish").header(HttpHeaders.AUTHORIZATION, pmAuth)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(json.writeValueAsString(new PublishMilestoneRequest(true, revisedVersion, true))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.acceptanceStatus").value("PENDING_REVIEW"))
+                    .andReturn();
+            long submittedVersion = json.readTree(submitted.getResponse().getContentAsString()).get("version").asLong();
+
+            for (var oldDecision : List.of(new ReviewMilestoneRequest("ACCEPTED", "Review of old copy"),
+                    new ReviewMilestoneRequest("ACCEPTED", "Review of old copy", reviewedVersion))) {
+                mvc.perform(post(portalPath + "/milestones/" + milestoneId + "/review").header(HttpHeaders.AUTHORIZATION, clientAuth)
+                                .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(oldDecision)))
+                        .andExpect(status().isConflict());
+            }
+            mvc.perform(post(portalPath + "/milestones/" + milestoneId + "/review").header(HttpHeaders.AUTHORIZATION, clientAuth)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(json.writeValueAsString(new ReviewMilestoneRequest("ACCEPTED", "Verified PDF", submittedVersion))))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.acceptanceStatus").value("ACCEPTED"));
+
         }
 
         @Test

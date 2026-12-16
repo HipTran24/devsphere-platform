@@ -73,13 +73,15 @@ class ChangeRequestServiceTest {
     @DisplayName("submitChangeRequest fails if target requirement does not exist in project")
     void submitChangeRequestTargetNotFound() {
         UUID targetId = UUID.randomUUID();
+        when(accessPolicy.requireAnyProjectRole(pmPrincipal, workspaceId, projectId, Set.of(ProjectRole.CLIENT, ProjectRole.PM)))
+                .thenReturn(new ProjectScope(workspaceId, projectId, pmPrincipal.userId(), Set.of(ProjectRole.PM)));
         when(jdbcTemplate.queryForObject(contains("FROM projects WHERE id = ?"), eq(Integer.class), eq(projectId), eq(workspaceId)))
                 .thenReturn(1);
         when(jdbcTemplate.queryForObject(contains("FROM requirements WHERE id = ?"), eq(Integer.class), eq(targetId), eq(projectId)))
                 .thenReturn(0);
 
         assertThatThrownBy(() -> changeRequestService.submitChangeRequest(
-                clientPrincipal,
+                pmPrincipal,
                 workspaceId,
                 projectId,
                 new CreateChangeRequest("CR Title", "desc", targetId)
@@ -116,7 +118,7 @@ class ChangeRequestServiceTest {
     @Test
     @DisplayName("listChangeRequests: PM sees all change requests in project")
     void listChangeRequestsAsPm() {
-        when(accessPolicy.requireProjectMember(pmPrincipal, workspaceId, projectId))
+        when(accessPolicy.requireProjectAccess(pmPrincipal, workspaceId, projectId))
                 .thenReturn(new ProjectScope(workspaceId, projectId, pmPrincipal.userId(), Set.of(ProjectRole.PM)));
 
         changeRequestService.listChangeRequests(pmPrincipal, workspaceId, projectId);
@@ -127,7 +129,7 @@ class ChangeRequestServiceTest {
     @Test
     @DisplayName("listChangeRequests: CLIENT sees only their own change requests")
     void listChangeRequestsAsClient() {
-        when(accessPolicy.requireProjectMember(clientPrincipal, workspaceId, projectId))
+        when(accessPolicy.requireProjectAccess(clientPrincipal, workspaceId, projectId))
                 .thenReturn(new ProjectScope(workspaceId, projectId, clientPrincipal.userId(), Set.of(ProjectRole.CLIENT)));
 
         changeRequestService.listChangeRequests(clientPrincipal, workspaceId, projectId);

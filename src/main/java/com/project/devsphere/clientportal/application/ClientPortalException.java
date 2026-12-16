@@ -42,7 +42,7 @@ public class ClientPortalException extends RuntimeException {
     }
 
     public static ClientPortalException milestoneNotEditable() {
-        return new ClientPortalException(HttpStatus.CONFLICT, "MILESTONE_NOT_EDITABLE", "Only unpublished planned milestones with no client review can be edited.");
+        return new ClientPortalException(HttpStatus.CONFLICT, "MILESTONE_NOT_EDITABLE", "Edit a private draft or update the description of a milestone awaiting corrections.");
     }
 
     public static ClientPortalException invalidDecision(String message) {

@@ -22,6 +22,10 @@ public record ProjectScope(UUID workspaceId, UUID projectId, UUID userId, Set<Pr
         return role != null && roles.contains(role);
     }
 
+    public boolean isClientOnly() {
+        return roles.size() == 1 && hasRole(ProjectRole.CLIENT);
+    }
+
     public boolean hasAnyRole(Set<ProjectRole> candidateRoles) {
         if (candidateRoles == null || candidateRoles.isEmpty()) {
             return false;

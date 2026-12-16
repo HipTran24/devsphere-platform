@@ -23,6 +23,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.Cache;
 import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -76,7 +77,7 @@ public class ClientPortalService {
             UUID workspaceId,
             UUID projectId) {
 
-        accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+        accessPolicy.requireProjectAccess(principal, workspaceId, projectId);
 
         Cache summaryCache = cacheManager != null
                 ? cacheManager.getCache(DevSphereCacheManager.CACHE_PROJECT_SUMMARY)
@@ -85,21 +86,22 @@ public class ClientPortalService {
         if (summaryCache != null) {
             ClientProjectOverviewResponse cached = summaryCache.get(cacheKey, ClientProjectOverviewResponse.class);
             if (cached != null) {
-                return cached;
+                return new ClientProjectOverviewResponse(cached.projectId(), cached.projectName(), cached.projectKey(),
+                        null, null, cached.status(), cached.plannedStart(), cached.committedDeadline(),
+                        cached.publishedMilestonesCount(), cached.acceptedMilestonesCount(), cached.publishedReportsCount(),
+                        cached.milestones(), cached.reports());
             }
         }
 
         // Fetch high-level project information only (Zero Data Leak: no git, no PRs, no CI, no capacity)
         Map<String, Object> projectRow = jdbcTemplate.queryForMap("""
-                SELECT name, project_key, description, objective, status, planned_start, committed_deadline
+                SELECT name, project_key, status, planned_start, committed_deadline
                 FROM projects
                 WHERE id = ? AND workspace_id = ?
                 """, projectId, workspaceId);
 
         String projectName = (String) projectRow.get("name");
         String projectKey = (String) projectRow.get("project_key");
-        String description = (String) projectRow.get("description");
-        String objective = (String) projectRow.get("objective");
         String status = (String) projectRow.get("status");
         LocalDate plannedStart = projectRow.get("planned_start") instanceof Date d ? d.toLocalDate() : null;
         LocalDate committedDeadline = projectRow.get("committed_deadline") instanceof Date d ? d.toLocalDate() : null;
@@ -125,7 +127,7 @@ public class ClientPortalService {
                         rs.getBoolean("published_to_client"),
                         rs.getString("accepted_by") != null ? UUID.fromString(rs.getString("accepted_by")) : null,
                         rs.getTimestamp("accepted_at") != null ? rs.getTimestamp("accepted_at").toInstant() : null,
-                        rs.getLong("version")
+                        rs.getLong("version"), null
                 ),
                 projectId
         );
@@ -139,6 +141,7 @@ public class ClientPortalService {
                 SELECT id, project_id, type, period_start, period_end, status, published_at, client_publication
                 FROM reports
                 WHERE project_id = ? AND visible_to_client = true AND status = 'PUBLISHED'
+                  AND (client_publication ->> 'kind') IS DISTINCT FROM 'CLIENT_BRIEF'
                 ORDER BY period_end DESC
                 """,
                 (rs, rowNum) -> new PublishedReportResponse(
@@ -158,8 +161,8 @@ public class ClientPortalService {
                 projectId,
                 projectName,
                 projectKey,
-                description,
-                objective,
+                null,
+                null,
                 status,
                 plannedStart,
                 committedDeadline,
@@ -181,7 +184,7 @@ public class ClientPortalService {
             UUID workspaceId,
             UUID projectId) {
 
-        accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+        accessPolicy.requireProjectAccess(principal, workspaceId, projectId);
 
         return jdbcTemplate.query("""
                 SELECT id, project_id, code, name, description, due_date, forecast_date, status, acceptance_status,
@@ -203,7 +206,7 @@ public class ClientPortalService {
                         rs.getBoolean("published_to_client"),
                         rs.getString("accepted_by") != null ? UUID.fromString(rs.getString("accepted_by")) : null,
                         rs.getTimestamp("accepted_at") != null ? rs.getTimestamp("accepted_at").toInstant() : null,
-                        rs.getLong("version")
+                        rs.getLong("version"), null
                 ),
                 projectId
         );
@@ -216,6 +219,12 @@ public class ClientPortalService {
             UUID milestoneId,
             String decision,
             String comments) {
+        return reviewMilestone(principal, workspaceId, projectId, milestoneId, decision, comments, null);
+    }
+
+    public MilestoneReviewReceiptResponse reviewMilestone(
+            SessionService.Principal principal, UUID workspaceId, UUID projectId, UUID milestoneId,
+            String decision, String comments, Long expectedVersion) {
 
         // Caller MUST hold the CLIENT role
         accessPolicy.requireProjectRole(principal, workspaceId, projectId, ProjectRole.CLIENT);
@@ -226,19 +235,30 @@ public class ClientPortalService {
         if (!Boolean.TRUE.equals(milestone.getPublishedToClient())) {
             throw ClientPortalException.notPublished("Milestone is not published to client: " + milestoneId);
         }
+        List<Object> history = acceptanceHistory(milestone);
+        boolean versionedSubmission = history.stream().anyMatch(entry ->
+                entry instanceof Map<?, ?> review && "SUBMITTED".equals(review.get("decision")));
+        if ((versionedSubmission || expectedVersion != null) && !Objects.equals(milestone.getVersion(), expectedVersion)) {
+            throw ClientPortalException.milestoneVersionConflict();
+        }
 
         String normDecision = decision != null ? decision.trim().toUpperCase(Locale.ROOT) : "";
         if (!"ACCEPTED".equals(normDecision) && !"CHANGES_REQUESTED".equals(normDecision)) {
             throw ClientPortalException.invalidDecision("Decision must be ACCEPTED or CHANGES_REQUESTED, got: " + decision);
         }
+        if (milestone.getAcceptanceStatus() != Milestone.AcceptanceStatus.PENDING_REVIEW
+                && (milestone.getAcceptanceStatus() != Milestone.AcceptanceStatus.NOT_SUBMITTED
+                    || milestone.getStatus() != Milestone.Status.READY_FOR_ACCEPTANCE)) {
+            throw new ClientPortalException(HttpStatus.CONFLICT, "MILESTONE_NOT_IN_REVIEW", "This milestone is not awaiting client review.");
+        }
+        if ("CHANGES_REQUESTED".equals(normDecision) && (comments == null || comments.isBlank())) {
+            throw ClientPortalException.invalidDecision("Describe the changes you need.");
+        }
 
         Instant now = Instant.now();
-        List<Object> history = milestone.getAcceptanceHistory() != null
-                ? new ArrayList<>(milestone.getAcceptanceHistory())
-                : new ArrayList<>();
-
         Map<String, Object> historyEntry = new LinkedHashMap<>();
         historyEntry.put("decision", normDecision);
+        historyEntry.put("milestoneVersion", Objects.toString(milestone.getVersion(), null));
         historyEntry.put("actorId", principal.userId().toString());
         historyEntry.put("comments", comments != null ? comments : "");
         historyEntry.put("timestamp", now.toString());
@@ -254,7 +274,12 @@ public class ClientPortalService {
             milestone.setAcceptanceStatus(Milestone.AcceptanceStatus.CHANGES_REQUESTED);
         }
 
-        milestoneRepository.save(milestone);
+        try {
+            milestoneRepository.save(milestone);
+            milestoneRepository.flush();
+        } catch (OptimisticLockingFailureException exception) {
+            throw ClientPortalException.milestoneVersionConflict();
+        }
         evictProjectCaches(projectId);
 
         return new MilestoneReviewReceiptResponse(
@@ -306,18 +331,26 @@ public class ClientPortalService {
         if (!Objects.equals(milestone.getVersion(), request.expectedVersion())) {
             throw ClientPortalException.milestoneVersionConflict();
         }
-        if (Boolean.TRUE.equals(milestone.getPublishedToClient())
-                || milestone.getStatus() != Milestone.Status.PLANNED
-                || milestone.getAcceptanceStatus() != Milestone.AcceptanceStatus.NOT_SUBMITTED) {
+        boolean draft = !Boolean.TRUE.equals(milestone.getPublishedToClient())
+                && milestone.getStatus() == Milestone.Status.PLANNED
+                && milestone.getAcceptanceStatus() == Milestone.AcceptanceStatus.NOT_SUBMITTED;
+        boolean revision = Boolean.TRUE.equals(milestone.getPublishedToClient())
+                && milestone.getAcceptanceStatus() == Milestone.AcceptanceStatus.CHANGES_REQUESTED;
+        String name = request.name().trim();
+        if (!draft && (!revision || !Objects.equals(milestone.getName(), name)
+                || !Objects.equals(milestone.getDueDate(), request.dueDate()))) {
             throw ClientPortalException.milestoneNotEditable();
         }
-        milestone.setName(request.name().trim());
+        milestone.setName(name);
         milestone.setDescription(request.description());
         milestone.setDueDate(request.dueDate());
         try {
             milestoneRepository.flush();
         } catch (OptimisticLockingFailureException ex) {
             throw ClientPortalException.milestoneVersionConflict();
+        }
+        if (revision) {
+            evictProjectCaches(projectId);
         }
         return PublishedMilestoneResponse.from(milestone);
     }
@@ -328,7 +361,8 @@ public class ClientPortalService {
             UUID projectId,
             UUID milestoneId,
             boolean publish,
-            Long expectedVersion) {
+            Long expectedVersion,
+            boolean submitForReview) {
 
         accessPolicy.requireProjectRole(principal, workspaceId, projectId, ProjectRole.PM);
 
@@ -339,6 +373,31 @@ public class ClientPortalService {
             throw ClientPortalException.milestoneVersionConflict();
         }
 
+        if (submitForReview) {
+            if (!publish || expectedVersion == null) {
+                throw ClientPortalException.invalidDecision("Publish the milestone and provide its current version to request review.");
+            }
+            if (milestone.getAcceptanceStatus() != Milestone.AcceptanceStatus.NOT_SUBMITTED
+                    && milestone.getAcceptanceStatus() != Milestone.AcceptanceStatus.CHANGES_REQUESTED) {
+                throw new ClientPortalException(HttpStatus.CONFLICT, "MILESTONE_REVIEW_ALREADY_STARTED",
+                        "This milestone is already awaiting review or has been accepted.");
+            }
+            List<Object> history = acceptanceHistory(milestone);
+            Map<String, Object> submission = new LinkedHashMap<>();
+            submission.put("decision", "SUBMITTED");
+            submission.put("actorId", principal.userId().toString());
+            submission.put("timestamp", Instant.now().toString());
+            // The audit object is untyped JSON. Store the version as text so numeric coercion
+            // on reload does not make Hibernate flush the same revision a second time.
+            submission.put("milestoneVersion", Long.toString(expectedVersion + 1));
+            submission.put("name", milestone.getName());
+            submission.put("description", milestone.getDescription());
+            submission.put("dueDate", milestone.getDueDate().toString());
+            history.add(submission);
+            milestone.setAcceptanceHistory(history);
+            milestone.setStatus(Milestone.Status.READY_FOR_ACCEPTANCE);
+            milestone.setAcceptanceStatus(Milestone.AcceptanceStatus.PENDING_REVIEW);
+        }
         milestone.setPublishedToClient(publish);
         try {
             milestoneRepository.flush();
@@ -347,6 +406,11 @@ public class ClientPortalService {
         }
         evictProjectCaches(projectId);
         return PublishedMilestoneResponse.from(milestone);
+    }
+
+    private List<Object> acceptanceHistory(Milestone milestone) {
+        return milestone.getAcceptanceHistory() == null
+                ? new ArrayList<>() : new ArrayList<>(milestone.getAcceptanceHistory());
     }
 
     private Map<String, Object> parsePublication(String publication) {

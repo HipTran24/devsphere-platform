@@ -1,9 +1,11 @@
 package com.project.devsphere.clientportal.api.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.project.devsphere.project.domain.Milestone;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Map;
 import java.util.UUID;
 
 public record PublishedMilestoneResponse(
@@ -19,7 +21,8 @@ public record PublishedMilestoneResponse(
         boolean publishedToClient,
         UUID acceptedBy,
         Instant acceptedAt,
-        Long version
+        Long version,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String latestClientFeedback
 ) {
     public static PublishedMilestoneResponse from(Milestone m) {
         return new PublishedMilestoneResponse(
@@ -35,7 +38,21 @@ public record PublishedMilestoneResponse(
                 Boolean.TRUE.equals(m.getPublishedToClient()),
                 m.getAcceptedBy(),
                 m.getAcceptedAt(),
-                m.getVersion()
+                m.getVersion(),
+                latestClientFeedback(m)
         );
+    }
+
+    private static String latestClientFeedback(Milestone milestone) {
+        if (milestone.getAcceptanceHistory() == null) {
+            return null;
+        }
+        for (Object entry : milestone.getAcceptanceHistory().reversed()) {
+            if (entry instanceof Map<?, ?> review && "CHANGES_REQUESTED".equals(review.get("decision"))
+                    && review.get("comments") instanceof String text && !text.isBlank()) {
+                return text;
+            }
+        }
+        return null;
     }
 }

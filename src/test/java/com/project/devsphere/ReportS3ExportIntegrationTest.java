@@ -309,9 +309,9 @@ public class ReportS3ExportIntegrationTest {
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + clientToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(2))
-                .andExpect(jsonPath("$[?(@.type=='WEEKLY')].content.summary").value("Real weekly milestone delivery"))
-                .andExpect(jsonPath("$[?(@.type=='SPRINT')].content.summary").value("Real sprint 8 wrap-up"))
-                .andExpect(jsonPath("$[?(@.type=='SPRINT')].content.metrics.completed").value(15));
+                .andExpect(jsonPath("$[?(@.type=='WEEKLY')].content.summary").value("Published Report"))
+                .andExpect(jsonPath("$[?(@.type=='SPRINT')].content.summary").value("Published Report"))
+                .andExpect(jsonPath("$[?(@.type=='SPRINT')].content.metrics").isEmpty());
 
         mvc.perform(get("/api/v1/workspaces/{w}/projects/{p}/reports", workspaceId, projectId)
                         .param("type", "SPRINT")
@@ -319,7 +319,7 @@ public class ReportS3ExportIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(1))
                 .andExpect(jsonPath("$[0].type").value("SPRINT"))
-                .andExpect(jsonPath("$[0].content.summary").value("Real sprint 8 wrap-up"));
+                .andExpect(jsonPath("$[0].content.summary").value("Published Report"));
     }
 
     @Test
@@ -342,7 +342,7 @@ public class ReportS3ExportIntegrationTest {
         String pmToken = issueAccessToken(pm);
         String clientToken = issueAccessToken(client);
 
-        // 1. Export published report as PDF -> uploaded to S3, CLIENT_SHARED, CLEAN
+        // 1. PM export retains the internal snapshot and stays private.
         MvcResult pdfRes = mvc.perform(post("/api/v1/workspaces/{w}/projects/{p}/reports/{r}/export-attachment",
                         workspaceId, projectId, publishedReport)
                         .param("format", "PDF")
@@ -363,7 +363,7 @@ public class ReportS3ExportIntegrationTest {
 
         var pdfRow = jdbc.queryForMap("SELECT kind, storage_key, sha256, file_size, visibility, scan_status, report_id FROM attachments WHERE id = ?", pdfAttachmentId);
         assertThat(pdfRow.get("kind")).isEqualTo("REPORT_EXPORT");
-        assertThat(pdfRow.get("visibility")).isEqualTo("CLIENT_SHARED");
+        assertThat(pdfRow.get("visibility")).isEqualTo("INTERNAL");
         assertThat(pdfRow.get("scan_status")).isEqualTo("CLEAN");
         assertThat(pdfRow.get("report_id")).isEqualTo(publishedReport);
         assertThat(pdfRow.get("sha256")).isEqualTo(pdfSha);
@@ -394,7 +394,7 @@ public class ReportS3ExportIntegrationTest {
         assertThat(sha256Hex(storedXlsx)).isEqualTo(xlsxRow.get("sha256"));
         assertThat(readZipEntry(storedXlsx, "xl/worksheets/sheet1.xml")).contains("&apos;=CMD()");
 
-        // 3. CLIENT blocked on draft export-attachment, allowed on published download
+        // 3. Client can create and download their own public copy.
         mvc.perform(post("/api/v1/workspaces/{w}/projects/{p}/reports/{r}/export-attachment",
                         workspaceId, projectId, draftReport)
                         .param("format", "PDF")
@@ -404,8 +404,22 @@ public class ReportS3ExportIntegrationTest {
         mvc.perform(get("/api/v1/workspaces/{w}/projects/{p}/attachments/{a}/download",
                         workspaceId, projectId, pdfAttachmentId)
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + clientToken))
+                .andExpect(status().isForbidden());
+        MvcResult clientCopy = mvc.perform(post("/api/v1/workspaces/{w}/projects/{p}/reports/{r}/export-attachment",
+                        workspaceId, projectId, publishedReport)
+                        .param("format", "XLSX")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + clientToken))
+                .andExpect(status().isCreated()).andReturn();
+        UUID clientAttachment = UUID.fromString(json.readTree(clientCopy.getResponse().getContentAsString()).get("attachmentId").asText());
+        var publicRow = jdbc.queryForMap("SELECT storage_key, visibility FROM attachments WHERE id = ?", clientAttachment);
+        assertThat(publicRow.get("visibility")).isEqualTo("CLIENT_SHARED");
+        assertThat(readZipEntry(S3_STORE.get("/devsphere-attachments/" + publicRow.get("storage_key")), "xl/worksheets/sheet1.xml"))
+                .contains("Published Report").doesNotContain("CMD()", "Published sprint report");
+        mvc.perform(get("/api/v1/workspaces/{w}/projects/{p}/attachments/{a}/download",
+                        workspaceId, projectId, clientAttachment)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + clientToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.attachmentId").value(pdfAttachmentId.toString()))
+                .andExpect(jsonPath("$.attachmentId").value(clientAttachment.toString()))
                 .andExpect(jsonPath("$.downloadUrl").isNotEmpty());
     }
 

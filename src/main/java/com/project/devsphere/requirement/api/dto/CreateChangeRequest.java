@@ -9,7 +9,7 @@ public record CreateChangeRequest(
         @Size(max = 220, message = "Title must not exceed 220 characters")
         String title,
 
-        String description,
+        @Size(max = 2000, message = "Description must not exceed 2000 characters") String description,
 
         UUID targetRequirementId
 ) {

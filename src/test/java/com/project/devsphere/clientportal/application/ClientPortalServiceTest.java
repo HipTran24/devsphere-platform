@@ -65,7 +65,7 @@ class ClientPortalServiceTest {
     @DisplayName("getClientProjectOverview returns only published data with Zero Data Leak")
     void overviewReturnsPublishedDataZeroLeak() {
         ProjectScope scope = new ProjectScope(workspaceId, projectId, clientPrincipal.userId(), Set.of(ProjectRole.CLIENT));
-        when(accessPolicy.requireProjectMember(clientPrincipal, workspaceId, projectId)).thenReturn(scope);
+        when(accessPolicy.requireProjectAccess(clientPrincipal, workspaceId, projectId)).thenReturn(scope);
 
         when(jdbcTemplate.queryForMap(anyString(), eq(projectId), eq(workspaceId))).thenReturn(Map.of(
                 "name", "Acme Mobile",
@@ -80,7 +80,7 @@ class ClientPortalServiceTest {
         when(jdbcTemplate.query(contains("FROM milestones"), any(RowMapper.class), eq(projectId))).thenReturn(List.of(
                 new PublishedMilestoneResponse(
                         UUID.randomUUID(), projectId, "M1", "Beta Release", "Beta to testers",
-                        LocalDate.of(2026, 11, 15), null, "READY_FOR_ACCEPTANCE", "NOT_SUBMITTED", true, null, null, 0L
+                        LocalDate.of(2026, 11, 15), null, "READY_FOR_ACCEPTANCE", "NOT_SUBMITTED", true, null, null, 0L, null
                 )
         ));
 

@@ -169,7 +169,7 @@ public class RequirementService {
             UUID workspaceId,
             UUID projectId,
             Requirement.Status statusFilter) {
-        accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+        accessPolicy.requireInternalProjectAccess(principal, workspaceId, projectId);
 
         StringBuilder sql = new StringBuilder("""
                 SELECT r.id, r.project_id, r.code, r.kind, r.parent_requirement_id, r.title, r.description,
@@ -221,7 +221,7 @@ public class RequirementService {
             UUID workspaceId,
             UUID projectId,
             UUID requirementId) {
-        accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+        accessPolicy.requireInternalProjectAccess(principal, workspaceId, projectId);
 
         String sql = """
                 SELECT r.id, r.project_id, r.code, r.kind, r.parent_requirement_id, r.title, r.description,

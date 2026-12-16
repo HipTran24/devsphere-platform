@@ -2167,8 +2167,15 @@ button.branchToggle,
     min-height: 44px;
 }
 
+@position-try --related-work-picker-within-viewport {
+    position-area: none;
+    inset: 0;
+    margin: auto;
+}
+
 .itemOptionMenu.workDetailPickerMenu[data-variant="related-work"] {
     width: min(360px, calc(100vw - 32px));
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline, --related-work-picker-within-viewport;
 }
 
 .workDetailPickerMenu[data-variant="related-work"]:popover-open,

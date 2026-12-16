@@ -3,10 +3,15 @@ package com.project.devsphere.project.application;
 import com.project.devsphere.identity.application.AccessPolicy;
 import com.project.devsphere.identity.application.SessionService;
 import com.project.devsphere.identity.domain.ProjectRole;
+import com.project.devsphere.realtime.application.RealtimeSessionRegistry;
 import com.project.devsphere.workspace.application.WorkspaceProjectException;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -25,10 +30,18 @@ public class ProjectRoleService {
 
     private final JdbcTemplate jdbcTemplate;
     private final AccessPolicy accessPolicy;
+    private final ObjectProvider<RealtimeSessionRegistry> realtimeSessionRegistry;
 
     public ProjectRoleService(JdbcTemplate jdbcTemplate, AccessPolicy accessPolicy) {
+        this(jdbcTemplate, accessPolicy, null);
+    }
+
+    @Autowired
+    public ProjectRoleService(JdbcTemplate jdbcTemplate, AccessPolicy accessPolicy,
+                              ObjectProvider<RealtimeSessionRegistry> realtimeSessionRegistry) {
         this.jdbcTemplate = Objects.requireNonNull(jdbcTemplate, "jdbcTemplate must not be null");
         this.accessPolicy = Objects.requireNonNull(accessPolicy, "accessPolicy must not be null");
+        this.realtimeSessionRegistry = realtimeSessionRegistry;
     }
 
     /**
@@ -56,9 +69,11 @@ public class ProjectRoleService {
                                                  AND pr.project_id = pm.project_id
                                                  AND pr.revoked_at IS NULL
                 WHERE pm.project_id = ?
+                  AND (NOT ? OR pm.user_id = ?)
                 ORDER BY pm.joined_at ASC
                 """;
 
+        boolean clientOnly = accessPolicy.hasRestrictedProjectAccessInWorkspace(principal, workspaceId);
         Map<UUID, MemberAccumulator> membersMap = new LinkedHashMap<>();
 
         jdbcTemplate.query(sql, rs -> {
@@ -84,7 +99,7 @@ public class ProjectRoleService {
                 } catch (IllegalArgumentException ignored) {
                 }
             }
-        }, projectId);
+        }, projectId, clientOnly, principal.userId());
 
         List<ProjectMemberDetails> result = new ArrayList<>();
         for (MemberAccumulator acc : membersMap.values()) {
@@ -252,6 +267,7 @@ public class ProjectRoleService {
                 );
             }
         }
+        scheduleRealtimeDisconnect(workspaceId, targetUserId);
     }
 
     /**
@@ -302,6 +318,19 @@ public class ProjectRoleService {
                 projectId,
                 targetUserId
         );
+        scheduleRealtimeDisconnect(workspaceId, targetUserId);
+    }
+
+    private void scheduleRealtimeDisconnect(UUID workspaceId, UUID userId) {
+        RealtimeSessionRegistry registry = realtimeSessionRegistry == null ? null : realtimeSessionRegistry.getIfAvailable();
+        if (registry != null) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    registry.disconnectUserFromWorkspace(workspaceId, userId);
+                }
+            });
+        }
     }
 
     private static Instant toInstant(Timestamp timestamp) {

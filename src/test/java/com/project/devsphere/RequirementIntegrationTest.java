@@ -650,14 +650,24 @@ public class RequirementIntegrationTest {
                             .header(HttpHeaders.AUTHORIZATION, "Bearer " + pmToken))
                     .andExpect(status().isOk());
 
-            // 2. Client submits CR targeting this requirement
-            MvcResult crResult = mvc.perform(post("/api/v1/workspaces/" + wsId + "/projects/" + prjId + "/change-requests")
+            // The Client cannot reference an internal requirement by identifier.
+            String path = "/api/v1/workspaces/" + wsId + "/projects/" + prjId + "/change-requests";
+            mvc.perform(post(path)
                             .header(HttpHeaders.AUTHORIZATION, "Bearer " + clientToken)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(json.writeValueAsString(Map.of(
                                     "title", "Support Apple Pay & Google Pay",
                                     "description", "Add digital wallet integration",
                                     "targetRequirementId", reqId.toString()
+                            )))).andExpect(status().isBadRequest());
+
+            // Client submits a request against the public scope in plain language.
+            MvcResult crResult = mvc.perform(post(path)
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + clientToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(json.writeValueAsString(Map.of(
+                                    "title", "Support Apple Pay & Google Pay",
+                                    "description", "Add digital wallet integration to the payment gateway"
                             ))))
                     .andExpect(status().isCreated())
                     .andReturn();
@@ -676,6 +686,12 @@ public class RequirementIntegrationTest {
                             .content(approveBody))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.changeRequestStatus").value("APPROVED"));
+
+            mvc.perform(get(path).header(HttpHeaders.AUTHORIZATION, "Bearer " + clientToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$[0].changeRequestStatus").value("APPROVED"))
+                    .andExpect(jsonPath("$[0].proposalId").doesNotExist())
+                    .andExpect(jsonPath("$[0].decisionReason").doesNotExist());
 
             // 4. TC-33 Assertions:
             // a) CR in requirements table has status APPROVED

@@ -138,6 +138,52 @@ paths:
   # =========================================================================
   # 2. Client Portal & Milestone Acceptance Endpoints
   # =========================================================================
+  /client-portal/workspaces/{workspaceId}/projects/{projectId}/brief:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      summary: Read the latest published client brief
+      operationId: getClientBrief
+      responses:
+        '200':
+          description: Publication envelope with nullable revision, publishedAt, and publication
+        '403':
+          $ref: '#/components/responses/ForbiddenProblem'
+    put:
+      summary: Publish client scope, acceptance criteria, ETA, and risk
+      description: The project PM publishes a new immutable revision. Supply the last revision or null for the first publication.
+      operationId: publishClientBrief
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [summary, requirements]
+              properties:
+                expectedRevision: { type: [string, 'null'], format: uuid }
+                summary: { type: string, maxLength: 2000 }
+                requirements:
+                  type: array
+                  maxItems: 20
+                  items:
+                    type: object
+                    required: [title, acceptance]
+                    properties:
+                      title: { type: string, maxLength: 150 }
+                      acceptance: { type: string, maxLength: 600 }
+                forecastFinish: { type: [string, 'null'], format: date }
+                riskLevel: { enum: [ON_TRACK, AT_RISK, DELAYED, null] }
+                riskSummary: { type: [string, 'null'], maxLength: 1000 }
+      responses:
+        '200':
+          description: Newly published revision
+        '403':
+          $ref: '#/components/responses/ForbiddenProblem'
+        '409':
+          description: The supplied revision is stale
+
   /client-portal/workspaces/{workspaceId}/projects/{projectId}/overview:
     get:
       summary: Get Client Project Overview (Zero Data Leak)
@@ -1181,7 +1227,7 @@ components:
           type: string
         acceptanceStatus:
           type: string
-          enum: [PENDING, ACCEPTED, REJECTED]
+          enum: [NOT_SUBMITTED, PENDING_REVIEW, CHANGES_REQUESTED, ACCEPTED]
         publishedToClient:
           type: boolean
         acceptedAt:
@@ -1190,8 +1236,12 @@ components:
         acceptedBy:
           type: string
           format: uuid
-        acceptanceNotes:
+        version:
+          type: integer
+          minimum: 0
+        latestClientFeedback:
           type: string
+          description: Included in project manager views when the Client has requested changes.
 
     PublishedReportResponse:
       type: object
@@ -1216,9 +1266,15 @@ components:
       properties:
         decision:
           type: string
-          enum: [ACCEPT, REQUEST_CHANGES]
-        notes:
+          enum: [ACCEPTED, CHANGES_REQUESTED]
+        comments:
           type: string
+          maxLength: 1500
+          description: Required when requesting changes.
+        expectedVersion:
+          type: integer
+          minimum: 0
+          description: Required for each versioned review request.
 
     MilestoneReviewReceiptResponse:
       type: object
@@ -1251,6 +1307,10 @@ components:
           format: int64
           minimum: 0
           description: Version of the milestone reviewed for publication. Optional for existing clients.
+        submitForReview:
+          type: boolean
+          default: false
+          description: Requires publishedToClient and expectedVersion. Opens or reopens client acceptance for this milestone.
 
     # --- Report Models ---
     CreateReportRequest:

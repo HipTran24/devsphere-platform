@@ -491,7 +491,7 @@ class ResilienceAndDispatcherPerfIntegrationTest {
                                 milestoneId, projectId, "M1", "Milestone 1", "Desc",
                                 LocalDate.of(2026, 12, 15), LocalDate.of(2026, 12, 16),
                                 "ACCEPTED", "ACCEPTED", true, UUID.randomUUID(),
-                                java.time.Instant.parse("2026-12-09T10:00:00Z"), 2L
+                                java.time.Instant.parse("2026-12-09T10:00:00Z"), 2L, null
                         )),
                         List.of(new PublishedReportResponse(
                                 reportId, projectId, "WEEKLY",

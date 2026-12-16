@@ -1,6 +1,7 @@
 package com.project.devsphere.storage.application;
 
 import com.project.devsphere.identity.application.AccessPolicy;
+import com.project.devsphere.identity.application.ProjectScope;
 import com.project.devsphere.identity.application.SessionService;
 import com.project.devsphere.identity.domain.ProjectRole;
 import com.project.devsphere.storage.api.dto.DownloadAttachmentResponse;
@@ -17,6 +18,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.util.Optional;
+import java.util.Set;
 import java.util.Set;
 import java.util.UUID;
 
@@ -49,6 +51,8 @@ class AttachmentServiceTest {
         projectId = UUID.randomUUID();
         callerUserId = UUID.randomUUID();
         principal = new SessionService.Principal(callerUserId, UUID.randomUUID(), "Alice", "USER");
+        lenient().when(accessPolicy.requireProjectAccess(principal, workspaceId, projectId))
+                .thenReturn(new ProjectScope(workspaceId, projectId, callerUserId, Set.of(ProjectRole.PM)));
     }
 
     @Test
@@ -166,15 +170,8 @@ class AttachmentServiceTest {
         when(attachmentRepository.findByIdAndWorkspaceIdAndProjectId(attachmentId, workspaceId, projectId))
                 .thenReturn(Optional.of(attachment));
 
-        // Caller is CLIENT-only
-        when(jdbcTemplate.queryForObject(contains("SELECT ds_has_project_role(?, ?, 'CLIENT')"), eq(Boolean.class), eq(projectId), eq(callerUserId)))
-                .thenReturn(true);
-        when(jdbcTemplate.queryForObject(contains("SELECT ds_has_project_role(?, ?, 'PM')"), eq(Boolean.class), eq(projectId), eq(callerUserId)))
-                .thenReturn(false);
-        when(jdbcTemplate.queryForObject(contains("SELECT ds_has_project_role(?, ?, 'DEVELOPER')"), eq(Boolean.class), eq(projectId), eq(callerUserId)))
-                .thenReturn(false);
-        when(jdbcTemplate.queryForObject(contains("SELECT ds_has_project_role(?, ?, 'VIEWER')"), eq(Boolean.class), eq(projectId), eq(callerUserId)))
-                .thenReturn(false);
+        when(accessPolicy.requireProjectAccess(principal, workspaceId, projectId))
+                .thenReturn(new ProjectScope(workspaceId, projectId, callerUserId, Set.of(ProjectRole.CLIENT)));
 
         assertThatThrownBy(() -> attachmentService.requestDownload(principal, workspaceId, projectId, attachmentId))
                 .isInstanceOf(StorageException.class)
@@ -194,14 +191,8 @@ class AttachmentServiceTest {
         when(attachmentRepository.findByIdAndWorkspaceIdAndProjectId(attachmentId, workspaceId, projectId))
                 .thenReturn(Optional.of(attachment));
 
-        when(jdbcTemplate.queryForObject(contains("SELECT ds_has_project_role(?, ?, 'CLIENT')"), eq(Boolean.class), eq(projectId), eq(callerUserId)))
-                .thenReturn(true);
-        when(jdbcTemplate.queryForObject(contains("SELECT ds_has_project_role(?, ?, 'PM')"), eq(Boolean.class), eq(projectId), eq(callerUserId)))
-                .thenReturn(false);
-        when(jdbcTemplate.queryForObject(contains("SELECT ds_has_project_role(?, ?, 'DEVELOPER')"), eq(Boolean.class), eq(projectId), eq(callerUserId)))
-                .thenReturn(false);
-        when(jdbcTemplate.queryForObject(contains("SELECT ds_has_project_role(?, ?, 'VIEWER')"), eq(Boolean.class), eq(projectId), eq(callerUserId)))
-                .thenReturn(false);
+        when(accessPolicy.requireProjectAccess(principal, workspaceId, projectId))
+                .thenReturn(new ProjectScope(workspaceId, projectId, callerUserId, Set.of(ProjectRole.CLIENT)));
 
         when(storageProvider.generatePresignedDownloadUrl("keys/clean.pdf", 300L))
                 .thenReturn("https://storage.devsphere.local/download/keys/clean.pdf");

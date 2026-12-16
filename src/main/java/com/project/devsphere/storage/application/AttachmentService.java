@@ -120,7 +120,11 @@ public class AttachmentService {
             UUID projectId,
             UploadRequestCommand command) {
 
-        ProjectScope scope = accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+        ProjectScope scope = accessPolicy.requireProjectAccess(principal, workspaceId, projectId);
+
+        if (scope.isClientOnly()) {
+            throw StorageException.accessDenied("Project attachment upload requires an internal role");
+        }
 
         if (command == null) {
             throw StorageException.validationFailed("Upload request command must not be null");
@@ -247,7 +251,7 @@ public class AttachmentService {
             Attachment.Visibility targetVisibility) {
 
         String verificationUrl = inReadTx(() -> {
-            ProjectScope scope = accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+            ProjectScope scope = accessPolicy.requireProjectAccess(principal, workspaceId, projectId);
 
             Attachment attachment = attachmentRepository.findByIdAndWorkspaceIdAndProjectId(attachmentId, workspaceId, projectId)
                     .orElseThrow(() -> StorageException.attachmentNotFound("Attachment not found: " + attachmentId));
@@ -256,7 +260,7 @@ public class AttachmentService {
                 throw StorageException.attachmentNotFound("Attachment has been deleted: " + attachmentId);
             }
 
-            requireChatConfirmation(attachment, scope, targetVisibility);
+            requireConfirmation(attachment, scope, targetVisibility);
             if (attachment.getKind() == Attachment.Kind.CHAT_FILE && attachment.getScanStatus() == Attachment.ScanStatus.CLEAN) {
                 return null;
             }
@@ -275,7 +279,7 @@ public class AttachmentService {
         }
 
         return inWriteTx(() -> {
-            ProjectScope scope = accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+            ProjectScope scope = accessPolicy.requireProjectAccess(principal, workspaceId, projectId);
 
             Attachment attachment = attachmentRepository.findByIdAndWorkspaceIdAndProjectId(attachmentId, workspaceId, projectId)
                     .orElseThrow(() -> StorageException.attachmentNotFound("Attachment not found: " + attachmentId));
@@ -284,7 +288,7 @@ public class AttachmentService {
                 throw StorageException.attachmentNotFound("Attachment has been deleted: " + attachmentId);
             }
 
-            requireChatConfirmation(attachment, scope, targetVisibility);
+            requireConfirmation(attachment, scope, targetVisibility);
             if (attachment.getKind() == Attachment.Kind.CHAT_FILE && attachment.getScanStatus() == Attachment.ScanStatus.CLEAN) {
                 return attachment;
             }
@@ -371,7 +375,7 @@ public class AttachmentService {
             UUID projectId,
             UUID attachmentId) {
 
-        ProjectScope scope = accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+        ProjectScope scope = accessPolicy.requireProjectAccess(principal, workspaceId, projectId);
 
         Attachment attachment = attachmentRepository.findByIdAndWorkspaceIdAndProjectId(attachmentId, workspaceId, projectId)
                 .orElseThrow(() -> StorageException.attachmentNotFound("Attachment not found: " + attachmentId));
@@ -386,7 +390,7 @@ public class AttachmentService {
                 throw StorageException.attachmentNotClean("Chat attachment has not been confirmed");
             }
         } else {
-            requireDownloadVisibility(principal, projectId, attachment);
+            requireDownloadVisibility(scope, attachment);
         }
 
         String downloadUrl = storageProvider.generatePresignedDownloadUrl(attachment.getStorageKey(), PRESIGNED_EXPIRY_SECONDS);
@@ -401,7 +405,7 @@ public class AttachmentService {
     @Transactional(readOnly = true)
     public List<ChatAttachmentMetadata> listChatAttachments(
             SessionService.Principal principal, UUID workspaceId, UUID projectId, UUID messageId) {
-        ProjectScope scope = accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+        ProjectScope scope = accessPolicy.requireProjectAccess(principal, workspaceId, projectId);
         requireChatMessage(scope, messageId, false);
         return jdbcTemplate.query("""
                 SELECT id, filename, content_type, file_size, scan_status
@@ -419,8 +423,11 @@ public class AttachmentService {
                 ), workspaceId, projectId, messageId, scope.userId());
     }
 
-    private void requireChatConfirmation(Attachment attachment, ProjectScope scope, Attachment.Visibility targetVisibility) {
+    private void requireConfirmation(Attachment attachment, ProjectScope scope, Attachment.Visibility targetVisibility) {
         if (attachment.getKind() != Attachment.Kind.CHAT_FILE) {
+            if (scope.isClientOnly() || (!scope.hasRole(ProjectRole.PM) && !scope.userId().equals(attachment.getUploadedBy()))) {
+                throw StorageException.accessDenied("Only the uploader or project manager can confirm this attachment");
+            }
             return;
         }
         requireChatMessage(scope, attachment.getChatMessageId(), true);
@@ -457,19 +464,16 @@ public class AttachmentService {
         }
     }
 
-    private void requireDownloadVisibility(SessionService.Principal principal, UUID projectId, Attachment attachment) {
-        // Role & Client barrier checks
-        Boolean isClient = jdbcTemplate.queryForObject("SELECT ds_has_project_role(?, ?, 'CLIENT')", Boolean.class, projectId, principal.userId());
-        Boolean isPm = jdbcTemplate.queryForObject("SELECT ds_has_project_role(?, ?, 'PM')", Boolean.class, projectId, principal.userId());
-        Boolean isDev = jdbcTemplate.queryForObject("SELECT ds_has_project_role(?, ?, 'DEVELOPER')", Boolean.class, projectId, principal.userId());
-        Boolean isViewer = jdbcTemplate.queryForObject("SELECT ds_has_project_role(?, ?, 'VIEWER')", Boolean.class, projectId, principal.userId());
-
-        boolean isClientOnly = Boolean.TRUE.equals(isClient) &&
-                !Boolean.TRUE.equals(isPm) &&
-                !Boolean.TRUE.equals(isDev) &&
-                !Boolean.TRUE.equals(isViewer);
-
-        if (isClientOnly) {
+    private void requireDownloadVisibility(ProjectScope scope, Attachment attachment) {
+        if (scope.isClientOnly()) {
+            if (attachment.getKind() == Attachment.Kind.REPORT_EXPORT
+                    && (!scope.userId().equals(attachment.getUploadedBy()) || !Boolean.TRUE.equals(jdbcTemplate.queryForObject("""
+                    SELECT EXISTS (
+                        SELECT 1 FROM reports WHERE id = ? AND project_id = ? AND visible_to_client AND status = 'PUBLISHED'
+                    )
+                    """, Boolean.class, attachment.getReportId(), scope.projectId())))) {
+                throw StorageException.accessDenied("Download the current publication from the Client Portal");
+            }
             if (attachment.getVisibility() == Attachment.Visibility.INTERNAL) {
                 throw StorageException.accessDenied("CLIENT role cannot access INTERNAL attachments");
             }

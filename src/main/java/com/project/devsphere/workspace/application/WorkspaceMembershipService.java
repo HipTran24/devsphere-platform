@@ -61,6 +61,7 @@ public class WorkspaceMembershipService {
                 FROM workspace_members wm
                 JOIN users u ON u.id = wm.user_id
                 WHERE wm.workspace_id = ?
+                  AND (NOT ? OR wm.user_id = ?)
                 ORDER BY wm.joined_at ASC
                 """;
 
@@ -71,7 +72,7 @@ public class WorkspaceMembershipService {
                 rs.getString("role"),
                 rs.getString("status"),
                 toInstant(rs.getTimestamp("joined_at"))
-        ), workspaceId);
+        ), workspaceId, accessPolicy.hasRestrictedProjectAccessInWorkspace(principal, workspaceId), principal.userId());
     }
 
     /**
