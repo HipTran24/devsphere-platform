@@ -65,7 +65,7 @@ class AlertRuleEngineTest {
         assertThat(settings.deadlineWarningDays()).isEqualTo(3);
         assertThat(settings.overdueGraceMinutes()).isEqualTo(60);
 
-        verify(accessPolicy).requireAnyProjectRole(pmPrincipal, workspaceId, projectId, Set.of(ProjectRole.PM, ProjectRole.DEVELOPER, ProjectRole.VIEWER));
+        verify(accessPolicy).requireAnyProjectRole(pmPrincipal, workspaceId, projectId, ProjectRole.INTERNAL);
     }
 
     @Test

@@ -80,6 +80,20 @@ public class AccessPolicy {
         return new WorkspaceScope(workspaceId, principal.userId(), isOwner);
     }
 
+    public boolean isClientOnlyWorkspaceMember(WorkspaceScope scope) {
+        if (scope.owner()) {
+            return false;
+        }
+        var roles = jdbcTemplate.queryForList("""
+                SELECT DISTINCT r.role
+                FROM projects p
+                JOIN project_members m ON m.project_id = p.id AND m.workspace_id = p.workspace_id
+                JOIN project_member_roles r ON r.project_id = p.id AND r.project_member_id = m.id
+                WHERE p.workspace_id = ? AND m.user_id = ? AND m.status = 'ACTIVE' AND r.revoked_at IS NULL
+                """, String.class, scope.workspaceId(), scope.userId());
+        return !roles.isEmpty() && roles.stream().allMatch(ProjectRole.CLIENT.name()::equals);
+    }
+
     /**
      * Enforces that the caller is the registered owner of the workspace and an active member.
      * Note: OWNER does not automatically grant PM or Project membership.
@@ -114,6 +128,33 @@ public class AccessPolicy {
 
         return new WorkspaceScope(workspaceId, principal.userId(), true);
     }
+
+    /**
+     * Allows the current Project Manager or registered Workspace Owner.
+     * Returns true for a caller who holds the PM role.
+     */
+    public boolean requireProjectManagerOrWorkspaceOwner(
+            SessionService.Principal principal, UUID workspaceId, UUID projectId) {
+        if (workspaceId == null || projectId == null) {
+            throw new AccessDeniedException(ACCESS_DENIED_MESSAGE);
+        }
+        validateCaller(principal);
+        var roles = jdbcTemplate.query("""
+                SELECT ds_has_project_role(p.id, wm.user_id, 'PM') AS project_manager,
+                       w.owner_id = wm.user_id AND wm.role = 'OWNER' AS workspace_owner
+                FROM projects p
+                JOIN workspaces w ON w.id = p.workspace_id
+                JOIN workspace_members wm ON wm.workspace_id = w.id AND wm.status = 'ACTIVE'
+                WHERE p.id = ? AND w.id = ? AND wm.user_id = ?
+                """, (rs, row) -> new ProjectManagementRole(rs.getBoolean("project_manager"),
+                rs.getBoolean("workspace_owner")), projectId, workspaceId, principal.userId());
+        if (roles.isEmpty() || (!roles.getFirst().projectManager() && !roles.getFirst().workspaceOwner())) {
+            throw new AccessDeniedException(ACCESS_DENIED_MESSAGE);
+        }
+        return roles.getFirst().projectManager();
+    }
+
+    private record ProjectManagementRole(boolean projectManager, boolean workspaceOwner) {}
 
     /**
      * Enforces that the caller is an active project member, verifying that the project
@@ -153,6 +194,7 @@ public class AccessPolicy {
         UUID projectMemberId = memberIds.get(0);
         Set<ProjectRole> activeRoles = loadActiveProjectRoles(projectId, projectMemberId);
 
+        if (activeRoles.isEmpty()) throw new AccessDeniedException(ACCESS_DENIED_MESSAGE);
         return new ProjectScope(workspaceId, projectId, principal.userId(), activeRoles);
     }
 
@@ -172,6 +214,12 @@ public class AccessPolicy {
             throw new AccessDeniedException(ACCESS_DENIED_MESSAGE);
         }
         return scope;
+    }
+
+    /** Authorizes a reader of internal project data. */
+    public ProjectScope requireInternalProjectMember(
+            SessionService.Principal principal, UUID workspaceId, UUID projectId) {
+        return requireAnyProjectRole(principal, workspaceId, projectId, ProjectRole.INTERNAL);
     }
 
     /**

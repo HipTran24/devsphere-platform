@@ -46,9 +46,15 @@ export function registrationErrorMessage(errors) {
     return errors.fullName || errors.email || errors.password || errors.confirmPassword || errors.terms || "";
 }
 
-export function validateLogin({ email, password }) {
+export function resolveSignInEmail(identifier, localAdminEmail) {
+    const value = identifier.trim();
+    return localAdminEmail && value.toLowerCase() === "admin" ? localAdminEmail : value;
+}
+
+export function validateLogin({ email, password }, localAdminEmail) {
     const errors = {};
-    const emailError = !email.trim() ? "Enter your email." : validateEmail(email) ? "Enter a valid email." : "";
+    const resolvedEmail = resolveSignInEmail(email, localAdminEmail);
+    const emailError = !resolvedEmail ? "Enter your email." : validateEmail(resolvedEmail) ? "Enter a valid email." : "";
     if (emailError) errors.email = emailError;
     if (!password) errors.password = "Enter your password.";
     return errors;

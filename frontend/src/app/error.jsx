@@ -1,12 +1,14 @@
 "use client";
 
 import Link from "next/link";
+import { useLocale } from "../features/appearance/LocaleProvider";
 import ErrorState from "../components/ui/ErrorState";
 import { formatUiError } from "../components/ui/uiStateHelpers";
 import uiStyles from "../components/ui/UiStates.module.css";
 import styles from "./StatePages.module.css";
 
 export default function AppError({ error, reset, retry }) {
+    const { t } = useLocale();
     const formatted = formatUiError(
         error,
         "We hit an unexpected error while loading this page. Try again or return to Sign In."
@@ -34,7 +36,7 @@ export default function AppError({ error, reset, retry }) {
                     retryLabel="Try again"
                     actions={
                         <Link href="/login" className={uiStyles.secondaryAction}>
-                            Back to Sign In
+                            {t("Back to Sign In")}
                         </Link>
                     }
                 />

@@ -25,6 +25,19 @@ public record ReportResponse(
         Instant updatedAt,
         Long version
 ) {
+    public static Map<String, Object> publishedContent(Map<String, Object> content) {
+        if (content != null && content.get("clientSummary") instanceof String summary && !summary.isBlank()) {
+            return Map.of("summary", summary);
+        }
+        return Map.of();
+    }
+
+    public ReportResponse forClient() {
+        return new ReportResponse(id, projectId, type, periodStart, periodEnd, status,
+                publishedContent(content), visibleToClient, null, null, null, null, publishedAt,
+                createdAt, updatedAt, null);
+    }
+
     public static ReportResponse from(Report r) {
         return new ReportResponse(
                 r.getId(),

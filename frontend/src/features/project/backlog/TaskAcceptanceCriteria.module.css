@@ -20,7 +20,7 @@
     padding: 10px;
     border: 1px solid var(--work-detail-border);
     border-radius: 8px;
-    background: light-dark(#f7faf9, #141417);
+    background: light-dark(var(--surface-inset), #141417);
 }
 
 .field {
@@ -53,7 +53,7 @@
 
 .field > :is(input, textarea):focus {
     border-color: var(--work-detail-border);
-    background: light-dark(#f4f7f6, #242428);
+    background: light-dark(var(--surface-hover), #242428);
 }
 
 .setting {
@@ -85,7 +85,7 @@ div.setting > button {
 }
 
 .evidenceEntry .field > :is(input, textarea) {
-    background: light-dark(#f7faf9, #141417);
+    background: light-dark(var(--surface-inset), #141417);
 }
 
 .evidenceEntry .field > :is(input, textarea):focus {
@@ -125,7 +125,7 @@ div.setting > button {
 }
 
 .summary:hover {
-    background: light-dark(#f4f7f6, #242428);
+    background: light-dark(var(--surface-hover), #242428);
 }
 
 .summary::marker {
@@ -450,7 +450,7 @@ div.reviewSetting > button {
 }
 
 .decisionBy[data-status="Not met"] > svg {
-    color: light-dark(#990a0a, #fca5a5);
+    color: light-dark(var(--status-danger), #fca5a5);
 }
 
 .changeDecision,
@@ -459,7 +459,7 @@ div.reviewSetting > button {
 }
 
 :is(.changeDecision, .notMetAction):hover:not(:disabled) {
-    background: light-dark(#f0f3f2, #363637);
+    background: light-dark(var(--surface-raised), #363637);
     color: var(--color-white);
 }
 
@@ -478,8 +478,9 @@ div.reviewSetting > button {
 }
 
 .decisionActions > .primaryDecision:hover:not(:disabled) {
-    border-color: color-mix(in srgb, var(--color-white) 55%, white);
-    background: color-mix(in srgb, var(--color-white) 55%, white);
+    border-color: light-dark(#095c4e, #ffffff);
+    background: light-dark(#095c4e, #ffffff);
+    color: light-dark(#ffffff, #000000);
     box-shadow: none;
 }
 

@@ -207,14 +207,15 @@ export function formatMinutes(minutes) {
 /**
  * Formats ISO or YYYY-MM-DD date range for sprint display.
  */
-export function formatDateRange(startDate, endDate) {
+export function formatDateRange(startDate, endDate, locale = 'en') {
   if (!startDate && !endDate) return 'No dates set';
+  const langTag = locale === 'vi' ? 'vi-VN' : 'en-US';
   try {
     const formatDate = (d) => {
       if (!d) return '';
       const date = new Date(d);
       if (isNaN(date.getTime())) return d;
-      return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+      return date.toLocaleDateString(langTag, { month: 'short', day: 'numeric', year: 'numeric' });
     };
     const startStr = formatDate(startDate);
     const endStr = formatDate(endDate);

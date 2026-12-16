@@ -2,6 +2,7 @@ package com.project.devsphere.storage.application;
 
 import com.project.devsphere.identity.application.AccessPolicy;
 import com.project.devsphere.identity.application.SessionService;
+import com.project.devsphere.identity.application.ProjectScope;
 import com.project.devsphere.identity.domain.ProjectRole;
 import com.project.devsphere.storage.api.dto.DownloadAttachmentResponse;
 import com.project.devsphere.storage.api.dto.UploadRequestCommand;
@@ -98,9 +99,6 @@ class AttachmentServiceTest {
                 Attachment.Kind.TASK_FILE, UUID.randomUUID(), Attachment.Visibility.CLIENT_SHARED
         );
 
-        when(jdbcTemplate.queryForObject(contains("work_items"), eq(Integer.class), any(), eq(projectId)))
-                .thenReturn(1);
-
         assertThatThrownBy(() -> attachmentService.requestUpload(principal, workspaceId, projectId, command))
                 .isInstanceOf(StorageException.class)
                 .hasMessageContaining("Attachment cannot have CLIENT_SHARED visibility while scan status is PENDING");
@@ -109,6 +107,8 @@ class AttachmentServiceTest {
     @Test
     @DisplayName("requestUpload: success generates storageKey and presigned upload URL")
     void requestUploadSuccess() {
+        when(accessPolicy.requireProjectMember(principal, workspaceId, projectId))
+                .thenReturn(new ProjectScope(workspaceId, projectId, callerUserId, Set.of(ProjectRole.PM)));
         UUID workItemId = UUID.randomUUID();
         UploadRequestCommand command = new UploadRequestCommand(
                 "spec.pdf", "application/pdf", 2048L, VALID_SHA,
@@ -137,11 +137,14 @@ class AttachmentServiceTest {
     @Test
     @DisplayName("confirmUpload: transitions scanStatus to CLEAN and can update visibility")
     void confirmUploadSuccess() {
+        when(accessPolicy.requireProjectMember(principal, workspaceId, projectId))
+                .thenReturn(new ProjectScope(workspaceId, projectId, callerUserId, Set.of(ProjectRole.PM)));
         UUID attachmentId = UUID.randomUUID();
         Attachment attachment = new Attachment();
         attachment.setId(attachmentId);
         attachment.setScanStatus(Attachment.ScanStatus.PENDING);
         attachment.setVisibility(Attachment.Visibility.INTERNAL);
+        attachment.setUploadedBy(callerUserId);
 
         when(attachmentRepository.findByIdAndWorkspaceIdAndProjectId(attachmentId, workspaceId, projectId))
                 .thenReturn(Optional.of(attachment));
@@ -167,14 +170,8 @@ class AttachmentServiceTest {
                 .thenReturn(Optional.of(attachment));
 
         // Caller is CLIENT-only
-        when(jdbcTemplate.queryForObject(contains("SELECT ds_has_project_role(?, ?, 'CLIENT')"), eq(Boolean.class), eq(projectId), eq(callerUserId)))
-                .thenReturn(true);
-        when(jdbcTemplate.queryForObject(contains("SELECT ds_has_project_role(?, ?, 'PM')"), eq(Boolean.class), eq(projectId), eq(callerUserId)))
-                .thenReturn(false);
-        when(jdbcTemplate.queryForObject(contains("SELECT ds_has_project_role(?, ?, 'DEVELOPER')"), eq(Boolean.class), eq(projectId), eq(callerUserId)))
-                .thenReturn(false);
-        when(jdbcTemplate.queryForObject(contains("SELECT ds_has_project_role(?, ?, 'VIEWER')"), eq(Boolean.class), eq(projectId), eq(callerUserId)))
-                .thenReturn(false);
+        when(accessPolicy.requireProjectMember(principal, workspaceId, projectId))
+                .thenReturn(new ProjectScope(workspaceId, projectId, callerUserId, Set.of(ProjectRole.CLIENT)));
 
         assertThatThrownBy(() -> attachmentService.requestDownload(principal, workspaceId, projectId, attachmentId))
                 .isInstanceOf(StorageException.class)
@@ -194,14 +191,8 @@ class AttachmentServiceTest {
         when(attachmentRepository.findByIdAndWorkspaceIdAndProjectId(attachmentId, workspaceId, projectId))
                 .thenReturn(Optional.of(attachment));
 
-        when(jdbcTemplate.queryForObject(contains("SELECT ds_has_project_role(?, ?, 'CLIENT')"), eq(Boolean.class), eq(projectId), eq(callerUserId)))
-                .thenReturn(true);
-        when(jdbcTemplate.queryForObject(contains("SELECT ds_has_project_role(?, ?, 'PM')"), eq(Boolean.class), eq(projectId), eq(callerUserId)))
-                .thenReturn(false);
-        when(jdbcTemplate.queryForObject(contains("SELECT ds_has_project_role(?, ?, 'DEVELOPER')"), eq(Boolean.class), eq(projectId), eq(callerUserId)))
-                .thenReturn(false);
-        when(jdbcTemplate.queryForObject(contains("SELECT ds_has_project_role(?, ?, 'VIEWER')"), eq(Boolean.class), eq(projectId), eq(callerUserId)))
-                .thenReturn(false);
+        when(accessPolicy.requireProjectMember(principal, workspaceId, projectId))
+                .thenReturn(new ProjectScope(workspaceId, projectId, callerUserId, Set.of(ProjectRole.CLIENT)));
 
         when(storageProvider.generatePresignedDownloadUrl("keys/clean.pdf", 300L))
                 .thenReturn("https://storage.devsphere.local/download/keys/clean.pdf");

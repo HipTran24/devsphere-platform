@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { loginHref, safeSignInDestination } from "../src/features/auth/sign-in-destination.js";
+import { loginHref, safeSignInDestination, signedInDestination } from "../src/features/auth/sign-in-destination.js";
 import { resolveProjectLink } from "../src/features/project/legacy-project-link.js";
 import { availableProjectLinks, projectHref } from "../src/features/project/project-routes.js";
 
@@ -8,6 +8,19 @@ const source = "11111111-1111-1111-1111-111111111111";
 const other = "22222222-2222-2222-2222-222222222222";
 const project = "33333333-3333-3333-3333-333333333333";
 const linked = "44444444-4444-4444-4444-444444444444";
+
+test("password sign-in and restored sessions use a role-aware default without losing a valid return link", () => {
+    const admin = { isReal: true, user: { systemRole: "ADMIN" } };
+    const user = { isReal: true, user: { systemRole: "USER" } };
+    assert.equal(signedInDestination(admin), "/admin");
+    assert.equal(signedInDestination(user), "/workspace-home");
+    assert.equal(signedInDestination({ ...admin, isReal: false }), "/workspace-home");
+    assert.equal(signedInDestination(admin, "/w/core/projects?section=chat"), "/w/core/projects?section=chat");
+    assert.equal(signedInDestination(admin, "//outside.example"), "/admin");
+    assert.equal(signedInDestination(user, "/admin"), "/admin");
+    assert.equal(safeSignInDestination("/admin"), undefined);
+    assert.equal(loginHref("/admin"), "/login?returnTo=%2Fadmin");
+});
 
 test("project navigation preserves exact targets and sign-in allows only known application routes", () => {
     const href = projectHref("core", "chat", { channel: linked, project });

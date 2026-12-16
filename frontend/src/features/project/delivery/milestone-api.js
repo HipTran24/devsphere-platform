@@ -3,7 +3,7 @@ import { ApiClientError, apiFetch } from "../../../lib/api-client.js";
 export function projectMilestoneApi(workspaceId, projectId) {
     const path = `/api/v1/workspaces/${workspaceId}/projects/${projectId}/milestones`;
     return {
-        list: () => apiFetch(path, { cache: "no-store" }),
+        list: (signal) => apiFetch(path, { signal, cache: "no-store" }),
         create: ({ code, name, description, dueDate }) => apiFetch(path, {
             method: "POST", body: { code, name, description, dueDate },
         }),

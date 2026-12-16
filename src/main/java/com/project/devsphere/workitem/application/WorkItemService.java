@@ -113,10 +113,21 @@ public class WorkItemService {
             UUID projectId,
             CreateWorkItemRequest request) {
 
-        accessPolicy.requireAnyProjectRole(principal, workspaceId, projectId, Set.of(ProjectRole.PM, ProjectRole.DEVELOPER));
+        ProjectScope scope = accessPolicy.requireAnyProjectRole(principal, workspaceId, projectId, Set.of(ProjectRole.PM, ProjectRole.DEVELOPER, ProjectRole.QA));
 
         if (request == null || request.type() == null || request.title() == null || request.title().isBlank()) {
             throw WorkspaceProjectException.validationFailed("Type and title must be provided");
+        }
+
+        if (!scope.hasRole(ProjectRole.PM)) {
+            boolean bug = request.type() == WorkItem.Type.BUG;
+            boolean ownSubtask = scope.hasRole(ProjectRole.DEVELOPER)
+                    && request.type() == WorkItem.Type.SUBTASK && request.parentId() != null
+                    && principal.userId().equals(fetchWorkItem(projectId, request.parentId()).assigneeId());
+            if ((!bug && !ownSubtask) || request.assigneeId() != null || request.sprintId() != null
+                    || request.milestoneId() != null || request.requirementId() != null || request.dueAt() != null) {
+                throw WorkspaceProjectException.accessDenied("Only PM can plan, schedule, or assign work items.");
+            }
         }
 
         UUID id = UUID.randomUUID();
@@ -199,7 +210,7 @@ public class WorkItemService {
             UUID parentId,
             UUID requirementId) {
 
-        accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+        accessPolicy.requireInternalProjectMember(principal, workspaceId, projectId);
 
         StringBuilder sql = new StringBuilder("""
                 SELECT id, project_id, item_key, parent_id, requirement_id, sprint_id, milestone_id,
@@ -250,7 +261,7 @@ public class WorkItemService {
             UUID projectId,
             UUID workItemId) {
 
-        accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+        accessPolicy.requireInternalProjectMember(principal, workspaceId, projectId);
         return fetchWorkItem(projectId, workItemId);
     }
 
@@ -285,9 +296,18 @@ public class WorkItemService {
             UUID workItemId,
             UpdateWorkItemRequest request) {
 
-        accessPolicy.requireAnyProjectRole(principal, workspaceId, projectId, Set.of(ProjectRole.PM, ProjectRole.DEVELOPER));
+        ProjectScope scope = accessPolicy.requireAnyProjectRole(principal, workspaceId, projectId, Set.of(ProjectRole.PM, ProjectRole.DEVELOPER));
 
         WorkItemResponse current = getWorkItemForUpdate(workspaceId, projectId, workItemId);
+
+        if (!scope.hasRole(ProjectRole.PM)
+                && (!principal.userId().equals(current.assigneeId()) || request.title() != null
+                || request.description() != null || request.priority() != null || request.storyPoints() != null
+                || request.estimateMinutes() != null || request.labels() != null || request.parentId() != null
+                || request.sprintId() != null || request.milestoneId() != null
+                || request.requirementId() != null || request.dueAt() != null)) {
+            throw WorkspaceProjectException.accessDenied("Developers can only update remaining time on their assigned work.");
+        }
 
         if (current.version() != null && !Objects.equals(current.version(), request.expectedVersion())) {
             throw WorkspaceProjectException.planStale("Work item version conflict");
@@ -476,7 +496,7 @@ public class WorkItemService {
             UUID workItemId,
             TransitionStatusRequest request) {
 
-        ProjectScope scope = accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+        ProjectScope scope = accessPolicy.requireInternalProjectMember(principal, workspaceId, projectId);
 
         WorkItemResponse current = getWorkItemForUpdate(workspaceId, projectId, workItemId);
 
@@ -489,7 +509,7 @@ public class WorkItemService {
         }
 
         boolean isPm = scope.hasRole(ProjectRole.PM);
-        boolean isAssignee = principal.userId().equals(current.assigneeId());
+        boolean isAssignee = scope.hasRole(ProjectRole.DEVELOPER) && principal.userId().equals(current.assigneeId());
 
         if (!isPm && !isAssignee) {
             throw WorkspaceProjectException.accessDenied("Only assigned developer or PM can update work item status");
@@ -626,7 +646,7 @@ public class WorkItemService {
             UUID workItemId,
             BlockWorkItemRequest request) {
 
-        ProjectScope scope = accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+        ProjectScope scope = accessPolicy.requireInternalProjectMember(principal, workspaceId, projectId);
 
         WorkItemResponse current = getWorkItemForUpdate(workspaceId, projectId, workItemId);
 
@@ -639,7 +659,7 @@ public class WorkItemService {
         }
 
         boolean isPm = scope.hasRole(ProjectRole.PM);
-        boolean isAssignee = principal.userId().equals(current.assigneeId());
+        boolean isAssignee = scope.hasRole(ProjectRole.DEVELOPER) && principal.userId().equals(current.assigneeId());
 
         if (!isPm && !isAssignee) {
             throw WorkspaceProjectException.accessDenied("Only assigned developer or PM can change blocked state");
@@ -684,7 +704,7 @@ public class WorkItemService {
             UUID workspaceId,
             UUID projectId) {
 
-        accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+        accessPolicy.requireInternalProjectMember(principal, workspaceId, projectId);
 
         String sql = """
                 SELECT id, project_id, item_key, parent_id, requirement_id, sprint_id, milestone_id,

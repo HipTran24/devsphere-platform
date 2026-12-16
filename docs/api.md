@@ -58,16 +58,26 @@ DevSphere enforces live PostgreSQL authorization via `AccessPolicy` (never cache
 
 | Tier | Role | Capabilities & Guardrails |
 |---|---|---|
-| **System** | `ADMIN` | Full `/api/v1/admin/**` access: user status/session eviction, webhook retry, AI usage, outbox/Quartz/cache/resilience/backup/retention ops, audit log export. Does not bypass tenant workspace/project membership unless explicitly granted. |
+| **System** | `ADMIN` | Full `/api/v1/admin/**` access: resource inventory, user status/session eviction, webhook retry, AI usage, outbox/Quartz/cache/resilience/backup/retention ops, audit log export. Does not bypass tenant workspace/project membership unless explicitly granted. |
 | **System** | `USER` | Standard authenticated account; gains tenant access only via Workspace/Project membership. |
 | **Workspace** | `OWNER` | Manages workspace settings, invitations, ownership transfer, project creation, PM nominations (`pm-assignments`), and project archival (`POST .../archive`). Cannot perform PM-only task/sprint/plan mutations unless also holding active `PM` role. |
 | **Workspace** | `MEMBER` | Eligible to be granted Project roles within the workspace. |
-| **Project** | `PM` | Single active PM per project. Manages project metadata, activate/hold/complete transitions, role grants (`DEVELOPER`/`CLIENT`/`VIEWER`), requirements, backlog/sprints, capacity, CP-SAT proposals/approval/apply, GitHub repo sync, task acceptance (`DONE`), milestone publish, and report publish. |
+| **Project** | `PM` | Single active PM per project. Manages project metadata, activate/hold/complete transitions, role grants for non-PM profiles, requirements, backlog/sprints, capacity, CP-SAT proposals/approval/apply, GitHub repo sync, task acceptance (`DONE`), milestone publish, and report publish. |
 | **Project** | `DEVELOPER` | Views project artifacts, updates assigned work items (`TO_DO -> IN_PROGRESS -> IN_REVIEW`), submits author-independent PR code reviews (`CODE_REVIEW`), runs AI jobs, participates in internal chat. |
-| **Project** | `CLIENT` | **Zero-Data-Leak Boundary**: Accesses `/api/v1/client-portal/**`, `CLIENT_PM` chat channels, published reports (`visible_to_client = true AND status = 'PUBLISHED'`), milestone acceptance (`ACCEPT`/`CHANGES_REQUESTED`), deadline confirmation, and change requests. Receives `403` on internal backlog, GitHub, CI, code review, alerts, capacity, and admin endpoints. |
+| **Project** | `CLIENT` | **Zero-Data-Leak Boundary**: Accesses `/api/v1/client-portal/**`, `CLIENT_PM` chat channels, published reports (`visible_to_client = true AND status = 'PUBLISHED'`), milestone acceptance (`ACCEPT`/`CHANGES_REQUESTED`), deadline confirmation, and change requests scoped to their own submissions. Receives `403` on internal backlog, GitHub, CI, code review, alerts, capacity, and admin endpoints. |
+| **Project** | `PO` | Drafts and approves requirements and decides Change Requests. |
+| **Project** | `BA` | Creates and updates draft requirements. |
+| **Project** | `QA` | Reports bugs and verifies acceptance criteria. Final work handoff remains a PM operation. |
+| **Project** | `SCRUM_MASTER` | Creates, edits, starts, and closes sprints and manages sprint scope. |
 | **Project** | `VIEWER` | Read-only access to internal project views (backlog, sprints, reports, monitoring); denied all mutating operations (`403`). |
 
 ---
+
+Project invite payloads accept a `role` and an optional `position` of 1–80 characters after trimming. Invitations apply the selected role and position only after the recipient accepts. Workspace Owners may send named invitations. PM can list and manage all invitations. Workspace Owners without PM can manage their own named invitations. The member API returns active positions keyed by base role.
+
+Client report responses expose the published `content.clientSummary` value as `content.summary`. Direct PDF and XLSX exports enforce the same projection for Client-only accounts and for previews with `clientView=true`. Published reports with no client summary still expose their published period and type. Internal report exports generated before V012 were moved to internal visibility. Client-only accounts receive their own entry from the workspace and project roster endpoints. `GET .../plan-proposals/pending-deadline-reviews` returns the proposal ID and proposed date only for the designated Client on the current project revision.
+
+`GET /api/v1/admin/resources?page=0` returns resource counts and a page of up to 20 workspace inventory entries. Inventory includes workspace name, state, project key and state, active membership count, and last update time. The endpoint requires System Admin and responds with `Cache-Control: no-store`.
 
 ## 4. Cross-Cutting Contract Rules
 
@@ -130,6 +140,8 @@ DevSphere enforces live PostgreSQL authorization via `AccessPolicy` (never cache
 
 ### 5.7 System Administration & Operations (4)
 32. `AccountAdministrationController` (`/api/v1/admin`): `GET /users`, `GET /users/{userId}`, `GET /users/{userId}/sessions`, `POST /users/{userId}/sessions/revoke`, `GET /overview`, `PATCH /users/{userId}/status`, `GET /audit-logs`, `GET /audit-logs/summary`, `GET /audit-logs/export`
+
+`GET /api/v1/admin/audit-logs/summary` trả về `totalEvents`, `actions` và `daily`. Mỗi phần tử trong `daily` có `date` theo UTC và `count`. Kết quả bao gồm các ngày có số đếm 0 trong khoảng truy vấn và được sắp xếp theo ngày tăng dần.
 33. `AdminWebhookController` (`/api/v1/admin/webhooks`): `GET`, `GET /stats`, `POST /{eventId}/retry`
 34. `AdminAiGovernanceController` (`/api/v1/admin/ai`): `GET /usage`
 35. `OperationsAdminController` (`/api/v1/admin/operations`): `GET /health`, `GET /realtime`, `GET /cache/stats`, `POST /cache/evict`, `GET /resilience`, `POST /resilience/{name}/reset`, `GET /jobs`, `POST /jobs/{jobId}/retry`, `POST /jobs/{jobId}/requeue`, `POST /jobs/dispatch`, `GET /outbox/stats`, `GET /quartz/triggers`, `POST /quartz/triggers/{jobName}/trigger`, `GET /backups`, `POST /backups/verify`, `POST /maintenance/purge-expired`, `POST /seed-demo`

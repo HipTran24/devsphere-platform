@@ -91,6 +91,30 @@ test('Remember me persists demo session in another tab; logout revokes access', 
     await page.getByRole('menuitem',{name:'Sign out',exact:true}).click();
     await expect(page).toHaveURL(/\/login$/);
     await expect(another).toHaveURL(/\/login$/);
+    await another.goBack();
+    await expect(another.getByRole('table', {name:'My Workspaces',exact:true})).toBeHidden();
+    await another.goto('/workspace-home');
+    await expect(another).toHaveURL(/\/login/);
+});
+
+test('restoring a cached protected page checks the logout marker before showing it', async ({page}) => {
+    await login(page, true);
+    const workspace = page.getByRole('table', {name:'My Workspaces',exact:true});
+    await expect(workspace).toBeVisible();
+    const hiddenWhileCached = await page.evaluate(() => {
+        window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+        return getComputedStyle(document.body).visibility === 'hidden';
+    });
+    expect(hiddenWhileCached).toBe(true);
+    // Writing from this document avoids a storage event before the restoration handler runs.
+    await page.evaluate(() => {
+        localStorage.setItem('devsphere.auth.signed-out', 'logged-out-in-another-tab');
+        window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    });
+    await expect(workspace).toBeHidden();
+    await expect(page).toHaveURL(/\/login/);
+    await login(page, true);
+    await expect(workspace).toBeVisible();
 });
 
 test('unchecked Remember me is tab-only; expired demo session cannot open workspace', async ({page,context}) => {

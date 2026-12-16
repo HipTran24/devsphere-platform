@@ -35,7 +35,7 @@
 
 .badgeFailed {
   background: rgba(239, 68, 68, 0.12);
-  color: light-dark(#990a0a, #f87171);
+  color: light-dark(var(--status-danger), #f87171);
   border-color: rgba(239, 68, 68, 0.3);
 }
 
@@ -46,7 +46,7 @@
 
 .badgePending {
   background: rgba(245, 158, 11, 0.12);
-  color: light-dark(#99710a, #fbbf24);
+  color: light-dark(var(--status-warning), #fbbf24);
   border-color: rgba(245, 158, 11, 0.3);
 }
 
@@ -60,12 +60,12 @@
   top: calc(100% + 6px);
   left: 0;
   z-index: 50;
-  width: 290px;
-  background: light-dark(#f6f9f8, #18181b);
-  border: 1px solid light-dark(#c4d3cf, #3f3f46);
+  width: min(244px, calc(100vw - 48px));
+  background: var(--surface-panel, light-dark(#ffffff, #18181b));
+  border: 1px solid light-dark(var(--line-subtle), #3f3f46);
   border-radius: 8px;
   padding: 14px;
-  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.6), 0 8px 10px -6px rgba(0, 0, 0, 0.4);
+  box-shadow: var(--shadow-popover, 0 10px 25px -5px rgba(0, 0, 0, 0.6), 0 8px 10px -6px rgba(0, 0, 0, 0.4));
   color: light-dark(#292e2c, #e4e4e7);
   display: flex;
   flex-direction: column;
@@ -88,14 +88,14 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  border-bottom: 1px solid light-dark(#c4d3cf, #27272a);
+  border-bottom: 1px solid light-dark(var(--line-subtle), #27272a);
   padding-bottom: 8px;
 }
 
 .flyoutTitle {
   font-size: 13px;
   font-weight: 700;
-  color: light-dark(#222725, #f4f4f5);
+  color: light-dark(var(--text-main), #f4f4f5);
   margin: 0;
   display: flex;
   align-items: center;
@@ -105,7 +105,7 @@
 .closeButton {
   background: none;
   border: none;
-  color: light-dark(#494e4c, #a1a1aa);
+  color: light-dark(var(--text-muted), #a1a1aa);
   cursor: pointer;
   padding: 2px;
   border-radius: 4px;
@@ -115,8 +115,8 @@
 }
 
 .closeButton:hover {
-  color: light-dark(#222725, #f4f4f5);
-  background: light-dark(#f3f6f5, #27272a);
+  color: light-dark(var(--text-main), #f4f4f5);
+  background: light-dark(var(--surface-hover), #27272a);
 }
 
 .closeButton:focus-visible {
@@ -159,12 +159,12 @@
 }
 
 .statusError {
-  color: light-dark(#990a0a, #f87171);
+  color: light-dark(var(--status-danger), #f87171);
   background: rgba(239, 68, 68, 0.15);
 }
 
 .statusWarning {
-  color: light-dark(#99710a, #fbbf24);
+  color: light-dark(var(--status-warning), #fbbf24);
   background: rgba(245, 158, 11, 0.15);
 }
 
@@ -181,7 +181,7 @@
 .blockersTitle {
   font-size: 11px;
   font-weight: 700;
-  color: light-dark(#990a0a, #fca5a5);
+  color: light-dark(var(--status-danger), #fca5a5);
   text-transform: uppercase;
   letter-spacing: 0.05em;
   margin: 0;
@@ -191,7 +191,7 @@
   margin: 0;
   padding-left: 16px;
   font-size: 12px;
-  color: light-dark(#990a0a, #fecaca);
+  color: light-dark(var(--status-danger), #fecaca);
   display: flex;
   flex-direction: column;
   gap: 4px;

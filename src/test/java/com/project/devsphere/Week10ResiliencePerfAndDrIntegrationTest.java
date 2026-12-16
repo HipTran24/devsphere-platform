@@ -625,7 +625,7 @@ class Week10ResiliencePerfAndDrIntegrationTest {
                 .isZero();
         assertThat(restoreOut.output()).contains("RESTORE VERIFICATION DRILL: PASS");
         assertThat(restoreOut.output()).contains("Base tables verified: 37", "Verified public.project_invitations");
-        assertThat(restoreOut.output()).containsPattern("Latest Flyway migration status: 0?11:(?:true|t)\\R");
+        assertThat(restoreOut.output()).containsPattern("Latest Flyway migration status: 0?12:(?:true|t)\\R");
 
         Matcher rowMatcher = Pattern.compile("Restored entity rows: users=(\\d+) projects=(\\d+) work_items=(\\d+)")
                 .matcher(restoreOut.output());

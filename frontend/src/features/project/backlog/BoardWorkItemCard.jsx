@@ -1,5 +1,7 @@
 import { Check, Ellipsis, Flag, Pencil, TriangleAlert, UserRound, X } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState } from "react";
+import { useLocale } from "../../appearance/LocaleProvider";
+import { formatLocaleDate } from "../../appearance/locale";
 import { avatarInitials, avatarStyle } from "../../../lib/avatar";
 import { priorityIcons } from "./work-item-priority";
 import { isWorkItemOverdue } from "./work-item-dates";
@@ -9,12 +11,11 @@ import { WorkItemActionMenu, WorkItemAssigneeOptions, WorkItemPriorityOptions } 
 import backlogStyles from "./ProjectBacklogTree.module.css";
 import styles from "./ProjectBoard.module.css";
 
-const dueDateFormat = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
-
 export default function BoardWorkItemCard({
     item, itemKey, personForItem, today, canEdit, assigneeChoices, getForecast, onUpdate, blockedReason, subtaskAlerts,
     sprintPeers, sprintNames, boundsRef, onMoveTo, onReorder, onOpen, canDrag, isDragging, onDragStart, onDragEnd,
 }) {
+    const { locale, t } = useLocale();
     const menuId = useId();
     const priorityId = `${menuId}-priority`;
     const assigneeId = `${menuId}-assignee`;
@@ -94,18 +95,18 @@ export default function BoardWorkItemCard({
                 onClick={(event) => onOpen(event, item.id)} onDragStart={onDragStart} onDragEnd={onDragEnd}>
                 <span className={styles.cardTitle}>{item.title}</span>
                 {(hasDueDate || item.type === "Bug") && <span className={styles.dueDate}>
-                    {hasDueDate && <time dateTime={item.dueDate}>{dueDateFormat.format(dueDate)}</time>}
-                    {overdue && <span className={styles.overdueIcon} role="img" aria-label="Overdue" title="Overdue">
+                    {hasDueDate && <time dateTime={item.dueDate}>{formatLocaleDate(locale, dueDate, { month: "short", day: "numeric", year: "numeric", timeZone: "UTC", englishVariant: "US" }, "")}</time>}
+                    {overdue && <span className={styles.overdueIcon} role="img" aria-label={t("Overdue")} title={t("Overdue")}>
                         <TriangleAlert size={13} aria-hidden="true" />
                     </span>}
                     {item.type === "Bug" && <span className={backlogStyles.bugBadge}>Bug</span>}
                 </span>}
                 {(blocked || showOverdueBadge) && <span className={styles.cardAlerts}>
                     {blocked && <span className={styles.alertBadge} title={blockedReason || undefined}>
-                        <Flag size={13} aria-hidden="true" /> Blocked
+                        <Flag size={13} aria-hidden="true" /> {t("Blocked")}
                     </span>}
                     {showOverdueBadge && <span className={styles.alertBadge}>
-                        <TriangleAlert size={13} aria-hidden="true" /> Overdue
+                        <TriangleAlert size={13} aria-hidden="true" /> {t("Overdue")}
                     </span>}
                 </span>}
                 <span className={styles.cardFooter}>

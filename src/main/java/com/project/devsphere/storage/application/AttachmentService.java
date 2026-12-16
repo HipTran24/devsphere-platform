@@ -35,8 +35,10 @@ public class AttachmentService {
     private static final Pattern SHA256_PATTERN = Pattern.compile("^[0-9a-f]{64}$");
     private static final long PRESIGNED_EXPIRY_SECONDS = 300L; // 5 minutes, the storage adapters' maximum
 
-    private static final Set<ProjectRole> CHAT_WRITERS = Set.of(ProjectRole.PM, ProjectRole.DEVELOPER);
-    private static final Set<ProjectRole> CHAT_READERS = Set.of(ProjectRole.PM, ProjectRole.DEVELOPER, ProjectRole.VIEWER);
+    private static final Set<ProjectRole> CHAT_WRITERS = Set.of(
+            ProjectRole.PM, ProjectRole.DEVELOPER, ProjectRole.PO, ProjectRole.QA, ProjectRole.BA, ProjectRole.SCRUM_MASTER);
+    private static final Set<ProjectRole> FILE_UPLOADERS = Set.of(ProjectRole.PM, ProjectRole.DEVELOPER, ProjectRole.QA);
+    private static final Set<ProjectRole> CHAT_READERS = ProjectRole.INTERNAL;
 
     private static final Set<String> ALLOWED_MIME_TYPES = Set.of(
             "image/png",
@@ -149,6 +151,15 @@ public class AttachmentService {
             throw StorageException.invalidParentTarget("Parent ID is required for attachment");
         }
 
+        // Visibility constraint: CHECK (visibility <> 'CLIENT_SHARED' OR scan_status = 'CLEAN')
+        // While scan_status is PENDING, visibility cannot be CLIENT_SHARED.
+        if (command.visibility() == Attachment.Visibility.CLIENT_SHARED) {
+            throw StorageException.validationFailed("Attachment cannot have CLIENT_SHARED visibility while scan status is PENDING");
+        }
+
+        if (command.kind() != Attachment.Kind.CHAT_FILE && !scope.hasAnyRole(FILE_UPLOADERS)) {
+            throw StorageException.accessDenied("Project file upload requires a contributor role");
+        }
         UUID workItemId = null;
         UUID chatMessageId = null;
         UUID reportId = null;
@@ -189,12 +200,6 @@ public class AttachmentService {
                     throw StorageException.invalidParentTarget("CI run not found in this project: " + ciRunId);
                 }
             }
-        }
-
-        // Visibility constraint: CHECK (visibility <> 'CLIENT_SHARED' OR scan_status = 'CLEAN')
-        // While scan_status is PENDING, visibility cannot be CLIENT_SHARED.
-        if (command.visibility() == Attachment.Visibility.CLIENT_SHARED) {
-            throw StorageException.validationFailed("Attachment cannot have CLIENT_SHARED visibility while scan status is PENDING");
         }
 
         String sanitizedFilename = command.filename() != null
@@ -256,7 +261,7 @@ public class AttachmentService {
                 throw StorageException.attachmentNotFound("Attachment has been deleted: " + attachmentId);
             }
 
-            requireChatConfirmation(attachment, scope, targetVisibility);
+            requireConfirmation(attachment, scope, targetVisibility);
             if (attachment.getKind() == Attachment.Kind.CHAT_FILE && attachment.getScanStatus() == Attachment.ScanStatus.CLEAN) {
                 return null;
             }
@@ -284,7 +289,7 @@ public class AttachmentService {
                 throw StorageException.attachmentNotFound("Attachment has been deleted: " + attachmentId);
             }
 
-            requireChatConfirmation(attachment, scope, targetVisibility);
+            requireConfirmation(attachment, scope, targetVisibility);
             if (attachment.getKind() == Attachment.Kind.CHAT_FILE && attachment.getScanStatus() == Attachment.ScanStatus.CLEAN) {
                 return attachment;
             }
@@ -386,7 +391,7 @@ public class AttachmentService {
                 throw StorageException.attachmentNotClean("Chat attachment has not been confirmed");
             }
         } else {
-            requireDownloadVisibility(principal, projectId, attachment);
+            requireDownloadVisibility(scope, attachment);
         }
 
         String downloadUrl = storageProvider.generatePresignedDownloadUrl(attachment.getStorageKey(), PRESIGNED_EXPIRY_SECONDS);
@@ -419,16 +424,19 @@ public class AttachmentService {
                 ), workspaceId, projectId, messageId, scope.userId());
     }
 
-    private void requireChatConfirmation(Attachment attachment, ProjectScope scope, Attachment.Visibility targetVisibility) {
-        if (attachment.getKind() != Attachment.Kind.CHAT_FILE) {
-            return;
+    private void requireConfirmation(Attachment attachment, ProjectScope scope, Attachment.Visibility targetVisibility) {
+        if (attachment.getKind() == Attachment.Kind.CHAT_FILE) {
+            requireChatMessage(scope, attachment.getChatMessageId(), true);
+        } else if (!scope.hasAnyRole(FILE_UPLOADERS)) {
+            throw StorageException.accessDenied("Project file confirmation requires a contributor role");
         }
-        requireChatMessage(scope, attachment.getChatMessageId(), true);
         if (!scope.userId().equals(attachment.getUploadedBy())) {
             throw StorageException.accessDenied("Only the uploader can confirm this attachment");
         }
-        if (targetVisibility == Attachment.Visibility.CLIENT_SHARED) {
-            throw StorageException.accessDenied("Chat attachments must stay internal");
+        if (targetVisibility == Attachment.Visibility.CLIENT_SHARED &&
+                (!scope.hasRole(ProjectRole.PM) || attachment.getKind() == Attachment.Kind.CHAT_FILE
+                        || attachment.getKind() == Attachment.Kind.REPORT_EXPORT)) {
+            throw StorageException.accessDenied("This file cannot be shared using upload confirmation");
         }
         if (attachment.getScanStatus() == Attachment.ScanStatus.REJECTED) {
             throw StorageException.attachmentNotClean("This attachment was rejected");
@@ -449,6 +457,7 @@ public class AttachmentService {
                                                 AND cm.workspace_id = c.workspace_id AND cm.project_id = c.project_id
                     WHERE m.id = ? AND m.workspace_id = ? AND m.project_id = ?
                       AND cm.user_id = ? AND m.deleted_at IS NULL
+                      AND (c.type <> 'CLIENT_PM' OR ds_has_project_role(m.project_id, cm.user_id, 'PM'))
                       AND (NOT ? OR (c.archived_at IS NULL AND m.sender_kind = 'USER' AND m.sender_id = ?))
                 )
                 """, Boolean.class, messageId, scope.workspaceId(), scope.projectId(), scope.userId(), writing, scope.userId());
@@ -457,17 +466,8 @@ public class AttachmentService {
         }
     }
 
-    private void requireDownloadVisibility(SessionService.Principal principal, UUID projectId, Attachment attachment) {
-        // Role & Client barrier checks
-        Boolean isClient = jdbcTemplate.queryForObject("SELECT ds_has_project_role(?, ?, 'CLIENT')", Boolean.class, projectId, principal.userId());
-        Boolean isPm = jdbcTemplate.queryForObject("SELECT ds_has_project_role(?, ?, 'PM')", Boolean.class, projectId, principal.userId());
-        Boolean isDev = jdbcTemplate.queryForObject("SELECT ds_has_project_role(?, ?, 'DEVELOPER')", Boolean.class, projectId, principal.userId());
-        Boolean isViewer = jdbcTemplate.queryForObject("SELECT ds_has_project_role(?, ?, 'VIEWER')", Boolean.class, projectId, principal.userId());
-
-        boolean isClientOnly = Boolean.TRUE.equals(isClient) &&
-                !Boolean.TRUE.equals(isPm) &&
-                !Boolean.TRUE.equals(isDev) &&
-                !Boolean.TRUE.equals(isViewer);
+    private void requireDownloadVisibility(ProjectScope scope, Attachment attachment) {
+        boolean isClientOnly = scope.hasRole(ProjectRole.CLIENT) && !scope.hasAnyRole(ProjectRole.INTERNAL);
 
         if (isClientOnly) {
             if (attachment.getVisibility() == Attachment.Visibility.INTERNAL) {

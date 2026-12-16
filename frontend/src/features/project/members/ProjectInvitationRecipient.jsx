@@ -2,11 +2,13 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useLocale } from "../../appearance/LocaleProvider";
 import { useAuth } from "../../auth/components/AuthProvider";
 import { displayRole, recipientInvitation } from "./project-invitations-api";
 import styles from "../ProjectPage.module.css";
 
 export default function ProjectInvitationRecipient({ id }) {
+    const { t, translateError } = useLocale();
     const { ready, session, logout } = useAuth();
     const userId = session?.user.id;
     const [result, setResult] = useState(null);
@@ -41,35 +43,35 @@ export default function ProjectInvitationRecipient({ id }) {
     return (
         <main className={styles.page}>
             <section className={styles.panel} aria-labelledby="project-invitation-title">
-                <h1 id="project-invitation-title">Project invitation</h1>
-                {!ready ? <p role="status">Loading session…</p> : !session?.isReal ? (
+                <h1 id="project-invitation-title">{t("Project invitation")}</h1>
+                {!ready ? <p role="status">{t("Loading session…")}</p> : !session?.isReal ? (
                     <>
-                        <p>Sign in with the verified email address that received this invitation.</p>
-                        <Link href={`/login?invitation=${id}`} className="devsphere-button devsphere-button-primary">Sign in</Link>
-                        <p>Need an account? <Link href="/register">Create an account</Link>, verify your email, then reopen the invitation.</p>
+                        <p>{t("Sign in with the verified email address that received this invitation.")}</p>
+                        <Link href={`/login?invitation=${id}`} className="devsphere-button devsphere-button-primary">{t("Sign in")}</Link>
+                        <p>{t("Need an account?")} <Link href="/register">{t("Create an account")}</Link></p>
                     </>
                 ) : loadError ? (
                     <>
-                        <p role="alert">{loadError}</p>
-                        <button className="devsphere-button" type="button" onClick={logout}>Sign out to switch accounts</button>
+                        <p role="alert">{translateError(loadError)}</p>
+                        <button className="devsphere-button" type="button" onClick={logout}>{t("Sign out to switch accounts")}</button>
                     </>
-                ) : !invite ? <p role="status">Loading invitation…</p> : (
+                ) : !invite ? <p role="status">{t("Loading invitation…")}</p> : (
                     <>
-                        <p>Project <strong>{invite.projectName}</strong> · Workspace <strong>{invite.workspaceSlug}</strong></p>
-                        <p>Invited role {displayRole(invite.role)} · Status {invite.status.toLowerCase()}</p>
+                        <p>{t("Project")} <strong>{invite.projectName}</strong> · {t("Workspace")} <strong>{invite.workspaceSlug}</strong></p>
+                        <p>{t("Invited role")} {invite.position ? `${invite.position} (${t(displayRole(invite.role))})` : t(displayRole(invite.role))} · {t("Status")} {t(invite.status)}</p>
                         {invite.status === "PENDING" && (
                             <div className={styles.actions}>
                                 <button type="button" disabled={pending} className="devsphere-button devsphere-button-primary"
-                                    onClick={() => respond("accept")}>Accept invitation</button>
+                                    onClick={() => respond("accept")}>{t("Accept invitation")}</button>
                                 <button type="button" disabled={pending} className="devsphere-button"
-                                    onClick={() => respond("decline")}>Decline invitation</button>
+                                    onClick={() => respond("decline")}>{t("Decline invitation")}</button>
                             </div>
                         )}
                         {invite.status === "ACCEPTED" && (
                             <Link className="devsphere-button devsphere-button-primary"
-                                href={`/w/${encodeURIComponent(invite.workspaceSlug)}/projects?section=members`}>Open project members</Link>
+                                href={`/w/${encodeURIComponent(invite.workspaceSlug)}/projects?section=members`}>{t("Open project members")}</Link>
                         )}
-                        {error && <p role="alert">{error}</p>}
+                        {error && <p role="alert">{translateError(error)}</p>}
                     </>
                 )}
             </section>

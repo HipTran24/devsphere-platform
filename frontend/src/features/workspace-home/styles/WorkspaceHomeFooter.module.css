@@ -27,7 +27,7 @@
     place-items: center;
     width: 36px;
     height: 36px;
-    border: 1px solid light-dark(#c4d3cf, #30302e);
+    border: 1px solid light-dark(var(--line-subtle), #30302e);
     border-radius: 50%;
     background: color-mix(in srgb, var(--color-white) 4%, transparent);
     color: var(--color-text-secondary);
@@ -35,7 +35,7 @@
 
 .socialIcon:hover {
     opacity: 1;
-    background: light-dark(#f4f7f6, #262626);
+    background: light-dark(var(--surface-hover), #262626);
     color: var(--color-white);
 }
 
@@ -46,6 +46,14 @@ span.socialIcon {
 .copyright {
     justify-self: end;
     font-size: 13px;
+}
+
+:global(html[data-theme="light"]) .footer {
+    background: var(--surface-canvas);
+}
+
+:global(html[data-theme="light"]) .socialIcon {
+    background: var(--surface-panel);
 }
 
 @media (max-width: 640px) {

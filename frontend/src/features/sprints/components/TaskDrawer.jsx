@@ -254,9 +254,9 @@ export default function TaskDrawer({
 
             {isBlocked ? (
               <div className={styles.blockedBox} role="alert">
-                <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                  <AlertTriangle size={15} color="#f87171" aria-hidden="true" />
-                  <strong style={{ fontSize: "13px", color: "#fca5a5" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "6px", color: "var(--color-error)" }}>
+                  <AlertTriangle size={15} aria-hidden="true" />
+                  <strong style={{ fontSize: "13px" }}>
                     Work item is currently blocked
                   </strong>
                 </div>
@@ -278,7 +278,7 @@ export default function TaskDrawer({
               <form onSubmit={handleConfirmBlock} className={styles.blockForm}>
                 <label
                   htmlFor="blocker-reason"
-                  style={{ fontSize: "12px", color: "#d4d4d8", fontWeight: 600 }}
+                  style={{ fontSize: "12px", color: "var(--color-text)", fontWeight: 600 }}
                 >
                   Mandatory Blocker Reason:
                 </label>

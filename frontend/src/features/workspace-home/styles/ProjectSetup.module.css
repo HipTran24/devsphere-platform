@@ -297,7 +297,7 @@
 
 .panel input:not([type="radio"]),
 .panel textarea {
-    --setup-field-border: color-mix(in srgb, var(--color-white) 20%, transparent);
+    --setup-field-border: light-dark(var(--line-control, #6d8880), color-mix(in srgb, var(--color-white) 20%, transparent));
     width: 100%;
     min-width: 0;
     min-height: 42px;
@@ -306,7 +306,6 @@
     border-radius: 8px;
     background: var(--color-background);
     color: var(--color-white);
-    color-scheme: dark;
     font: inherit;
 }
 
@@ -317,7 +316,6 @@
 .panel input:not([type="radio"]):focus,
 .panel textarea:focus {
     border-color: var(--color-primary);
-    outline: none;
 }
 
 .pmCard:has(.pmEmailDetails) > .pmOption {
@@ -379,7 +377,7 @@
 }
 
 .workspaceHomeLink:hover {
-    background: light-dark(#f0f3f2, #363637);
+    background: light-dark(var(--surface-raised), #363637);
     color: var(--color-white);
 }
 

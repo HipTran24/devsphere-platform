@@ -31,6 +31,7 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Base64;
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -242,7 +243,7 @@ public class ClientPortalIntegrationTest {
                     visible_to_client, generated_by, approved_by, published_at,
                     created_at, updated_at, version
                 ) VALUES (
-                    ?, ?, ?, ?, ?, ?, '{"summary":"Sprint Report","velocity":42}'::jsonb,
+                    ?, ?, ?, ?, ?, ?, '{"summary":"Sprint Report","clientSummary":"Public release progress","velocity":42}'::jsonb,
                     ?, ?, ?, ?,
                     ?, ?, 0
                 )
@@ -324,6 +325,8 @@ public class ClientPortalIntegrationTest {
                             .header(HttpHeaders.AUTHORIZATION, "Bearer " + clientToken))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.projectId").value(projectId.toString()))
+                    .andExpect(jsonPath("$.description").doesNotExist())
+                    .andExpect(jsonPath("$.plannedStart").doesNotExist())
                     .andExpect(jsonPath("$.publishedMilestonesCount").value(1))
                     .andExpect(jsonPath("$.acceptedMilestonesCount").value(0))
                     .andExpect(jsonPath("$.publishedReportsCount").value(1))
@@ -333,6 +336,28 @@ public class ClientPortalIntegrationTest {
                     .andReturn();
 
             String responseBody = result.getResponse().getContentAsString();
+
+            String projectPath = "/api/v1/workspaces/" + workspaceId + "/projects/" + projectId;
+            for (String endpoint : List.of("/work-items", "/backlog", "/sprints", "/requirements")) {
+                mvc.perform(get(projectPath + endpoint).header(HttpHeaders.AUTHORIZATION, "Bearer " + clientToken))
+                        .andExpect(status().isForbidden());
+            }
+            mvc.perform(get(projectPath + "/reports/" + pubReport).header(HttpHeaders.AUTHORIZATION, "Bearer " + clientToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.content.summary").value("Public release progress"))
+                    .andExpect(jsonPath("$.content.velocity").doesNotExist());
+            var export = mvc.perform(get(projectPath + "/reports/" + pubReport + "/export")
+                            .queryParam("clientView", "true").header(HttpHeaders.AUTHORIZATION, "Bearer " + issueAccessToken(pm)))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+            assertThat(export).contains("Public release progress").doesNotContain("velocity", "Sprint Report");
+            mvc.perform(get(projectPath + "/reports/" + draftReport + "/export")
+                            .queryParam("clientView", "true").header(HttpHeaders.AUTHORIZATION, "Bearer " + issueAccessToken(pm)))
+                    .andExpect(status().isForbidden());
+            mvc.perform(get("/api/v1/workspaces/{w}/members", workspaceId).header(HttpHeaders.AUTHORIZATION, "Bearer " + clientToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.length()").value(1))
+                    .andExpect(jsonPath("$[0].userId").value(client.toString()));
+            assertThat(responseBody).contains("Public release progress").doesNotContain("velocity");
 
             // Strict Zero Data Leak Assertions:
             // 1. Unpublished milestone M2 must NOT appear

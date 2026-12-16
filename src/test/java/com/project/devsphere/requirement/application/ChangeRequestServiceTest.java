@@ -108,7 +108,7 @@ class ChangeRequestServiceTest {
         assertThat(response.status()).isEqualTo("DRAFT");
         assertThat(response.requestedBy()).isEqualTo(userId);
 
-        verify(accessPolicy).requireAnyProjectRole(clientPrincipal, workspaceId, projectId, Set.of(ProjectRole.CLIENT, ProjectRole.PM));
+        verify(accessPolicy).requireAnyProjectRole(clientPrincipal, workspaceId, projectId, Set.of(ProjectRole.CLIENT, ProjectRole.PM, ProjectRole.PO));
         verify(jdbcTemplate).update(contains("INSERT INTO requirements"), any(), any(), eq("CR-1"), any(), eq("CR Title"), eq("Detailed scope change"), eq(userId), any(), any());
         verify(jdbcTemplate).update(contains("INSERT INTO requirement_versions"), any(), any(), any(), eq("Detailed scope change"), any());
     }
@@ -116,7 +116,7 @@ class ChangeRequestServiceTest {
     @Test
     @DisplayName("listChangeRequests: PM sees all change requests in project")
     void listChangeRequestsAsPm() {
-        when(accessPolicy.requireProjectMember(pmPrincipal, workspaceId, projectId))
+        when(accessPolicy.requireAnyProjectRole(pmPrincipal, workspaceId, projectId, Set.of(ProjectRole.PM, ProjectRole.PO, ProjectRole.CLIENT)))
                 .thenReturn(new ProjectScope(workspaceId, projectId, pmPrincipal.userId(), Set.of(ProjectRole.PM)));
 
         changeRequestService.listChangeRequests(pmPrincipal, workspaceId, projectId);
@@ -127,7 +127,7 @@ class ChangeRequestServiceTest {
     @Test
     @DisplayName("listChangeRequests: CLIENT sees only their own change requests")
     void listChangeRequestsAsClient() {
-        when(accessPolicy.requireProjectMember(clientPrincipal, workspaceId, projectId))
+        when(accessPolicy.requireAnyProjectRole(clientPrincipal, workspaceId, projectId, Set.of(ProjectRole.PM, ProjectRole.PO, ProjectRole.CLIENT)))
                 .thenReturn(new ProjectScope(workspaceId, projectId, clientPrincipal.userId(), Set.of(ProjectRole.CLIENT)));
 
         changeRequestService.listChangeRequests(clientPrincipal, workspaceId, projectId);
@@ -210,7 +210,7 @@ class ChangeRequestServiceTest {
         assertThat(response.changeRequestStatus()).isEqualTo("APPROVED");
         assertThat(response.proposalId()).isNotNull();
 
-        verify(accessPolicy).requireProjectRole(pmPrincipal, workspaceId, projectId, ProjectRole.PM);
+        verify(accessPolicy).requireAnyProjectRole(pmPrincipal, workspaceId, projectId, Set.of(ProjectRole.PM, ProjectRole.PO));
         verify(jdbcTemplate).update(contains("UPDATE requirements"), eq("APPROVED"), eq("APPROVED"), eq(pmPrincipal.userId()), anyString(), any(), eq(crId), eq(projectId));
         // TC-33: Inserts draft plan_proposals without altering project baseline
         verify(jdbcTemplate).update(contains("INSERT INTO plan_proposals"), eq(response.proposalId()), eq(projectId), eq(3L), eq(crId), eq(pmPrincipal.userId()), any(), any());

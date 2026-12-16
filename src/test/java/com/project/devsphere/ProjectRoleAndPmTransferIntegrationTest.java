@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.project.devsphere.identity.domain.SessionTokens;
+import com.project.devsphere.realtime.application.RealtimeSessionRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -21,6 +22,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.socket.CloseStatus;
+import org.springframework.web.socket.WebSocketSession;
 
 import java.security.SecureRandom;
 import java.time.OffsetDateTime;
@@ -31,6 +34,9 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -52,6 +58,7 @@ public class ProjectRoleAndPmTransferIntegrationTest {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private TransactionTemplate tx;
     @Autowired private SessionTokens sessionTokens;
+    @Autowired private RealtimeSessionRegistry realtime;
     @MockitoBean private JavaMailSender mailSender;
 
     private final ObjectMapper json = new ObjectMapper().registerModule(new JavaTimeModule());
@@ -154,8 +161,8 @@ public class ProjectRoleAndPmTransferIntegrationTest {
                 );
                 jdbc.update(
                         "INSERT INTO project_member_roles (id, project_id, project_member_id, role, granted_by, granted_at, accepted_by, accepted_at) " +
-                                "VALUES (?, ?, ?, 'PM', ?, ?, ?, ?)",
-                        UUID.randomUUID(), projectId, memberId, pmUserId, now, pmUserId, now
+                                "VALUES (?, ?, ?, 'PM', ?, now(), ?, now())",
+                        UUID.randomUUID(), projectId, memberId, pmUserId, pmUserId
                 );
             }
             return projectId;
@@ -547,12 +554,22 @@ public class ProjectRoleAndPmTransferIntegrationTest {
             UUID assignmentId = UUID.fromString(json.readTree(propResult.getResponse().getContentAsString()).get("id").asText());
             Long currentVersion = jdbc.queryForObject("SELECT version FROM projects WHERE id = ?", Long.class, projectId);
 
+            var formerPmSocket = mock(WebSocketSession.class);
+            String socketId = UUID.randomUUID().toString();
+            when(formerPmSocket.getId()).thenReturn(socketId);
+            when(formerPmSocket.isOpen()).thenReturn(true);
+            realtime.registerWebSocketSession(formerPmSocket);
+            realtime.registerAuthenticatedSession(socketId, outgoingPmId, UUID.randomUUID());
+            realtime.recordWorkspaceSubscription(socketId, workspaceId);
+
             // 2. Candidate accepts nomination
             mvc.perform(post("/api/v1/workspaces/" + workspaceId + "/projects/" + projectId + "/pm-assignments/" + assignmentId + "/accept")
                             .header(HttpHeaders.AUTHORIZATION, "Bearer " + candidateToken)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(json.writeValueAsString(Map.of("expectedVersion", currentVersion))))
                     .andExpect(status().isOk());
+
+            verify(formerPmSocket).close(CloseStatus.POLICY_VIOLATION);
 
             // 3. Post-acceptance invariants verification:
             // a) New PM has active PM role

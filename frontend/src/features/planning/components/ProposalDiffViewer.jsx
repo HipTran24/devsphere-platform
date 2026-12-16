@@ -150,7 +150,7 @@ export default function ProposalDiffViewer({
             </span>
             <span
               className={styles.metricValue}
-              style={{ color: changesCommittedDeadline ? "#f87171" : "#34d399" }}
+              style={{ color: changesCommittedDeadline ? "var(--color-error)" : "var(--status-good)" }}
             >
               {formatDate(currentProp?.currentCommittedDeadline || "2026-12-15")}
             </span>
@@ -198,7 +198,7 @@ export default function ProposalDiffViewer({
         <div className={styles.sectionHeader}>
           <h3 className={styles.sectionTitle}>
             <span>Work Item Schedule Comparison</span>
-            <span style={{ fontSize: "0.8125rem", color: "var(--text-secondary)", fontWeight: 400 }}>
+            <span style={{ fontSize: "0.8125rem", color: "var(--color-text-secondary)", fontWeight: 400 }}>
               ({summary.delayedCount || 0} delayed, {summary.advancedCount || 0} earlier,{" "}
               {summary.unchangedCount || 0} unchanged)
             </span>
@@ -286,7 +286,7 @@ export default function ProposalDiffViewer({
                         {item.proposedAssignee}
                       </span>
                       {item.assigneeChanged && (
-                        <span style={{ fontSize: "0.6875rem", color: "#fbbf24" }}>
+                        <span style={{ fontSize: "0.6875rem", color: "var(--status-warning)" }}>
                           (was {item.currentAssignee})
                         </span>
                       )}

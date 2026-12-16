@@ -50,7 +50,7 @@ public class AlertRuleEngine {
             UUID workspaceId,
             UUID projectId) {
 
-        accessPolicy.requireAnyProjectRole(principal, workspaceId, projectId, Set.of(ProjectRole.PM, ProjectRole.DEVELOPER, ProjectRole.VIEWER));
+        accessPolicy.requireAnyProjectRole(principal, workspaceId, projectId, ProjectRole.INTERNAL);
 
         return loadRuleSettings(projectId);
     }

@@ -145,6 +145,7 @@ Execute the deployment script on the EC2 host:
   - `GET /api/v1/admin/operations/resilience` — returns state, failure thresholds, active calls, and short-circuit/bulkhead counts for `ai` and `github`.
   - `POST /api/v1/admin/operations/resilience/{name}/reset` — resets `ai` or `github` circuit breaker to `CLOSED` and records `CIRCUIT_BREAKER_RESET`.
 - **Platform Overview & User/Session Eviction**:
+  - `GET /api/v1/admin/resources` — aggregate inventory and paginated workspace metadata across the installation.
   - `GET /api/v1/admin/overview` — aggregate user, workspace, project, auth session, live WebSocket, and job queue stats.
   - `GET /api/v1/admin/users/{userId}` & `GET /api/v1/admin/users/{userId}/sessions` — user summary and redacted active session metadata (no token hashes).
   - `POST /api/v1/admin/users/{userId}/sessions/revoke` — revokes DB `auth_sessions`, emits `ADMIN_USER_SESSIONS_REVOKED`, and closes live STOMP WebSocket sessions (`CloseStatus.POLICY_VIOLATION`).

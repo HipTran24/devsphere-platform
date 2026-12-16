@@ -135,6 +135,50 @@ try {
     await candidatePage.getByRole("button", { name: "Accept", exact: true }).click();
     await expect(candidatePage.getByRole("link", { name: "AI Planning", exact: true })).toBeVisible();
     console.log("PASS workspace navigation, exact legacy notifications, linked Gantt tasks, Sprint, Portal and mobile channel isolation. Pending PM nominee can open Settings and see newly granted navigation after acceptance.");
+
+    const live = await browser.newPage();
+    const liveApi = fixtureApi("PM");
+    await live.clock.install();
+    await configure(live, liveApi);
+    let workspaceReads = 0;
+    let workspaceStatus = 200;
+    await live.route("**/api/v1/workspaces?**", (route) => {
+        workspaceReads++;
+        return route.fulfill({ status: workspaceStatus, json: liveApi.get("/api/v1/workspaces") });
+    });
+    await live.goto(base + "/workspace-home");
+    const workspaces = live.getByRole("table", { name: "My Workspaces" });
+    await expect(workspaces.getByRole("link", { name: "Navigation Core", exact: true })).toBeVisible();
+    liveApi.set("/api/v1/workspaces", { items: [{ ...workspace, name: "Navigation Updated" }], totalPages: 1 });
+    workspaceStatus = 503;
+    await live.clock.fastForward(31_000);
+    await expect.poll(() => workspaceReads).toBeGreaterThan(1);
+    await expect(workspaces.getByRole("link", { name: "Navigation Core", exact: true })).toBeVisible();
+    workspaceStatus = 200;
+    await live.clock.fastForward(31_000);
+    await expect(workspaces.getByRole("link", { name: "Navigation Updated", exact: true })).toBeVisible();
+    await workspaces.getByRole("link", { name: "Navigation Updated", exact: true }).click();
+    await live.getByRole("link", { name: "Backlog", exact: true }).click();
+    const filter = live.getByRole("searchbox", { name: "Search backlog" });
+    await filter.fill("Validate");
+    await expect(live.getByRole("button", { name: /Validate production release/ })).toBeVisible();
+    await live.getByRole("button", { name: "New work item" }).click();
+    const draft = live.getByRole("textbox", { name: "Title", exact: true });
+    await draft.fill("Keep my draft");
+    liveApi.set(scope + "/work-items", [{ ...task, title: "Validate updated work", version: 1 }]);
+    await live.clock.fastForward(31_000);
+    await expect(live.getByRole("button", { name: /Validate updated work/ })).toBeVisible();
+    await expect(filter).toHaveValue("Validate");
+    await expect(draft).toHaveValue("Keep my draft");
+    liveApi.set(scope + "/work-items", [{ ...task, title: "Validate after reconnect", version: 2 }]);
+    await live.clock.fastForward(1500);
+    await live.evaluate(() => window.dispatchEvent(new Event("online")));
+    await expect(live.getByRole("button", { name: /Validate after reconnect/ })).toBeVisible();
+    await live.route("**" + scope + "/work-items", (route) => route.fulfill({ status: 403, json: { detail: "Access removed" } }));
+    await live.clock.fastForward(31_000);
+    await expect(live.getByRole("button", { name: /Validate after reconnect/ })).toHaveCount(0);
+    await expect(filter).toHaveValue("Validate");
+    console.log("PASS foreground polling and reconnect update live workspace and Backlog data without reloading, preserve the draft and search, recover from 503, and remove stale data after 403.");
 } finally {
     await browser.close();
 }

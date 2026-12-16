@@ -7,15 +7,15 @@
     margin: auto;
     padding: var(--dialog-padding);
     overflow: auto;
-    border: 0;
+    border: 1px solid var(--line-subtle);
     border-radius: 16px;
     background: var(--color-card);
     color: var(--color-text);
-    color-scheme: dark;
+    box-shadow: var(--shadow-dialog, 0 22px 54px rgb(0 0 0 / 55%));
 }
 
 .dialog::backdrop {
-    background: light-dark(rgb(252 255 254 / 0.7), rgb(0 0 0 / 70%));
+    background: var(--scrim-backdrop, rgb(0 0 0 / 70%));
 }
 
 .header {
@@ -79,7 +79,7 @@
     width: 100%;
     min-height: 44px;
     padding: 10px 12px;
-    border: 1px solid color-mix(in srgb, var(--color-text) 22%, transparent);
+    border: 1px solid light-dark(var(--line-control, #6d8880), color-mix(in srgb, var(--color-text) 22%, transparent));
     border-radius: 8px;
     background: color-mix(in srgb, var(--color-background) 28%, var(--color-card));
     color: var(--color-text);
@@ -96,7 +96,6 @@
 .input:focus:not([aria-invalid="true"]),
 .url:has(input:focus:not([aria-invalid="true"])) {
     border-color: var(--color-primary);
-    outline: none;
 }
 
 .input[aria-invalid="true"],
@@ -104,9 +103,13 @@
     border-bottom-color: var(--color-error);
 }
 
-.input[aria-invalid="true"]:focus,
 .url input:focus {
     outline: none;
+}
+
+.url:has(input:focus-visible) {
+    outline: 2px solid var(--focus-ring-color, var(--color-primary));
+    outline-offset: 2px;
 }
 
 textarea.input {

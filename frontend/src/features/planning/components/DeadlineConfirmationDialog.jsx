@@ -14,7 +14,13 @@ import useFocusTrap from "../../../hooks/useFocusTrap";
 import { formatDate } from "../utils/planning-utils";
 import styles from "../styles/DeadlineConfirmationDialog.module.css";
 
-export default function DeadlineConfirmationDialog({
+export default function DeadlineConfirmationDialog(props) {
+  const { isOpen = false, proposal } = props;
+  if (!isOpen || !proposal) return null;
+  return <DeadlineConfirmationDialogInner key={proposal.id || "dialog"} {...props} />;
+}
+
+function DeadlineConfirmationDialogInner({
   isOpen = false,
   proposal,
   deadlineGating,
@@ -38,8 +44,6 @@ export default function DeadlineConfirmationDialog({
     onEscape: onClose,
     restoreFocus: true,
   });
-
-  if (!isOpen || !proposal) return null;
 
   const requiresConfirmation = Boolean(deadlineGating?.requiresConfirmation);
   const slippingMilestones = deadlineGating?.slippingMilestones || [];
@@ -138,7 +142,7 @@ export default function DeadlineConfirmationDialog({
 
                 {slippingMilestones.length > 0 && (
                   <div className={styles.slippingList}>
-                    <span style={{ fontSize: "0.75rem", color: "#94a3b8", fontWeight: 600 }}>
+                    <span style={{ fontSize: "0.75rem", color: "var(--color-text-secondary)", fontWeight: 600 }}>
                       Slipping Milestones:
                     </span>
                     {slippingMilestones.map((m) => (
@@ -171,7 +175,7 @@ export default function DeadlineConfirmationDialog({
                       style={{
                         display: "block",
                         fontSize: "0.75rem",
-                        color: "var(--text-secondary)",
+                        color: "var(--color-text-secondary)",
                         marginBottom: 4,
                       }}
                     >

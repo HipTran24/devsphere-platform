@@ -26,8 +26,10 @@ export function safeNotificationLink(value) {
     if (typeof value !== 'string' || !value.startsWith('/') || value.startsWith('//') || /[\\\u0000-\u0020\u007f]/u.test(value)) return null;
     try {
         const url = new URL(value, 'https://devsphere.invalid');
-        if (url.origin !== 'https://devsphere.invalid' || url.pathname.startsWith('/api/')) return null;
-        return `${url.pathname}${url.search}${url.hash}`;
+        const { pathname, search, hash } = url;
+        if (url.origin !== 'https://devsphere.invalid' || !pathname.startsWith('/') || pathname.startsWith('//')
+            || pathname === '/api' || pathname.startsWith('/api/')) return null;
+        return `${pathname}${search}${hash}`;
     } catch { return null; }
 }
 

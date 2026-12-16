@@ -2,6 +2,7 @@
 
 import { Layers, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
+import { useLocale } from "../../appearance/LocaleProvider";
 import ErrorState from "../../../components/ui/ErrorState";
 import { formatUiError } from "../../../components/ui/uiStateHelpers";
 import { workspaceSlugInUse } from "../demo-workspaces";
@@ -23,6 +24,7 @@ function makeSlug(name) {
 }
 
 export default function CreateWorkspaceDialog({ className, workspaces, onCreate, demo = true }) {
+    const { t, translateError } = useLocale();
     const id = useId();
     const triggerRef = useRef(null);
     const dialogRef = useRef(null);
@@ -126,7 +128,7 @@ export default function CreateWorkspaceDialog({ className, workspaces, onCreate,
                 aria-haspopup="dialog"
                 onClick={openDialog}
             >
-                Create workspace
+                {t("Create workspace")}
             </button>
             <dialog
                 ref={dialogRef}
@@ -140,12 +142,12 @@ export default function CreateWorkspaceDialog({ className, workspaces, onCreate,
                 <div className={styles.header}>
                     <h2 id={`${id}-title`}>
                         <Layers size={20} aria-hidden="true" />
-                        Create workspace
+                        {t("Create workspace")}
                     </h2>
                     <button
                         type="button"
                         className="devsphere-button"
-                        aria-label="Close create workspace"
+                        aria-label={t("Close create workspace")}
                         disabled={submitting}
                         onClick={closeDialog}
                     >
@@ -167,14 +169,14 @@ export default function CreateWorkspaceDialog({ className, workspaces, onCreate,
 
                 <form className={styles.form} onSubmit={submit} noValidate aria-busy={submitting}>
                     <div className={styles.field}>
-                        <label htmlFor={`${id}-name`}>Workspace name</label>
+                        <label htmlFor={`${id}-name`}>{t("Workspace name")}</label>
                         <input
                             id={`${id}-name`}
                             ref={nameRef}
                             className={styles.input}
                             value={name}
                             maxLength={nameLimit}
-                            placeholder="e.g. My Team"
+                            placeholder={t("e.g. My Team")}
                             required
                             disabled={submitting}
                             aria-invalid={nameError}
@@ -187,7 +189,7 @@ export default function CreateWorkspaceDialog({ className, workspaces, onCreate,
                     </div>
 
                     <div className={styles.field}>
-                        <label htmlFor={`${id}-slug`}>Workspace URL</label>
+                        <label htmlFor={`${id}-slug`}>{t("Workspace URL")}</label>
                         <div className={styles.url} data-empty={!slugInputValue}>
                             <span id={`${id}-prefix`}>/w/</span>
                             <input
@@ -195,7 +197,7 @@ export default function CreateWorkspaceDialog({ className, workspaces, onCreate,
                                 ref={slugRef}
                                 value={slugInputValue}
                                 maxLength={slugLimit}
-                                placeholder={suggestedSlug || "your-workspace"}
+                                placeholder={suggestedSlug || t("your-workspace")}
                                 spellCheck={false}
                                 disabled={submitting}
                                 aria-invalid={urlError}
@@ -212,26 +214,26 @@ export default function CreateWorkspaceDialog({ className, workspaces, onCreate,
                     </div>
 
                     <div className={styles.field}>
-                        <label htmlFor={`${id}-description`}>Description</label>
+                        <label htmlFor={`${id}-description`}>{t("Description")}</label>
                         <textarea
                             id={`${id}-description`}
                             name="description"
                             className={styles.input}
                             disabled={submitting}
-                            placeholder="What will this workspace be used for?"
+                            placeholder={t("What will this workspace be used for?")}
                         />
                     </div>
 
                     <p id={errorId} className={styles.error} aria-live="polite" aria-atomic="true" hidden={!error}>
-                        {error?.message}
+                        {error ? translateError(error.message) : null}
                     </p>
-                    <p className={styles.owner}>You’ll be the owner of this workspace.</p>
+                    <p className={styles.owner}>{t("You’ll be the owner of this workspace.")}</p>
                     <div className={styles.actions}>
                         <button type="button" className="devsphere-button" disabled={submitting} onClick={closeDialog}>
-                            Cancel
+                            {t("Cancel")}
                         </button>
                         <button type="submit" className="devsphere-button devsphere-button-primary" disabled={submitting}>
-                            {submitting ? "Creating…" : "Create"}
+                            {t(submitting ? "Creating…" : "Create")}
                         </button>
                     </div>
                 </form>

@@ -1,5 +1,6 @@
 "use client";
 
+import { useLocale } from "../../appearance/LocaleProvider";
 import { ArrowLeft, ArrowRight, Check, FolderOpen, Mail, UserRoundCheck } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -30,6 +31,7 @@ export default function ProjectSetup({ slug }) {
 }
 
 function DemoProjectSetup({ slug, session }) {
+    const { t } = useLocale();
     const router = useRouter();
     const userEmail = session.user.email;
     useWorkspaceUpdates();
@@ -129,35 +131,35 @@ function DemoProjectSetup({ slug, session }) {
 
     const workspaceHomeLink = (
         <Link href={homeHref} className={`devsphere-button ${styles.workspaceHomeLink}`}>
-            <ArrowLeft size={16} aria-hidden="true" /> Workspace Home
+            <ArrowLeft size={16} aria-hidden="true" /> {t("Workspace Home")}
         </Link>
     );
 
     return (
-        <main className={styles.page} aria-label="Project setup">
+        <main className={styles.page} aria-label={t("Project setup")}>
             {!canSetUp ? (
                 <>
-                    <h1>Project setup is unavailable</h1>
+                    <h1>{t("Project setup is unavailable")}</h1>
                     {workspaceHomeLink}
                 </>
             ) : (
                 <>
-                    <ol className={styles.steps} aria-label="Setup steps">
+                    <ol className={styles.steps} aria-label={t("Setup steps")}>
                         <li data-complete={Boolean(project)} aria-current={!project ? "step" : undefined}
-                            aria-label={project ? "Project details, completed" : undefined}>
+                            aria-label={project ? t("Project details, completed") : undefined}>
                             <span className={styles.stepMarker} aria-hidden="true">
                                 <span className={styles.stepNumber}>1</span>
                                 <Check className={styles.stepCheck} size={18} strokeWidth={3} />
                             </span>
-                            <span>Project details</span>
+                            <span>{t("Project details")}</span>
                         </li>
                         <li data-complete={setupComplete} aria-current={project && !setupComplete ? "step" : undefined}
-                            aria-label={setupComplete ? "Assign PM, completed" : undefined}>
+                            aria-label={setupComplete ? t("Assign PM, completed") : undefined}>
                             <span className={styles.stepMarker} aria-hidden="true">
                                 <span className={styles.stepNumber}>2</span>
                                 <Check className={styles.stepCheck} size={18} strokeWidth={3} />
                             </span>
-                            <span>Assign PM</span>
+                            <span>{t("Assign PM")}</span>
                         </li>
                     </ol>
 
@@ -165,20 +167,20 @@ function DemoProjectSetup({ slug, session }) {
                         <form className={styles.panel} aria-labelledby="assign-pm" onSubmit={assignPm}>
                             <header className={styles.detailsHeader}>
                                 <div className={styles.assignmentHeading}>
-                                    <h2 id="assign-pm"><UserRoundCheck size={22} aria-hidden="true" /> Assign PM</h2>
+                                    <h2 id="assign-pm"><UserRoundCheck size={22} aria-hidden="true" /> {t("Assign PM")}</h2>
                                     <p>{project.projectKey} · {project.name}</p>
                                 </div>
-                                <span className={styles.modelBadge}>Planning</span>
+                                <span className={styles.modelBadge}>{t("Planning")}</span>
                             </header>
                             {assignment ? (
                                 <div className={styles.assignmentStatus} role="status">
-                                    <strong>{pending ? "Pending acceptance" : "PM assigned"}</strong>
+                                    <strong>{t(pending ? "Pending acceptance" : "PM assigned")}</strong>
                                     <p>{pending
-                                        ? `${assignment.displayName} must accept to become PM.`
-                                        : `${assignment.displayName} is the project manager.`}</p>
+                                        ? t("{name} must accept to become PM.", { name: assignment.displayName })
+                                        : t("{name} is the project manager.", { name: assignment.displayName })}</p>
                                     {pending && !pending.id && (
                                         <button type="button" className="devsphere-button" disabled={saving} onClick={restorePendingAssignment}>
-                                            Restore pending assignment
+                                            {t("Restore pending assignment")}
                                         </button>
                                     )}
                                 </div>
@@ -187,15 +189,15 @@ function DemoProjectSetup({ slug, session }) {
                                     <div className={styles.pmCard}>
                                         <label className={styles.pmOption}>
                                             <input type="radio" name="pmChoice" value="self" checked={pmChoice === "self"} onChange={() => setPmChoice("self")} />
-                                            <span><strong>Assign myself</strong><small>Become the project manager.</small></span>
+                                            <span><strong>{t("Assign myself")}</strong><small>{t("Become the project manager.")}</small></span>
                                         </label>
                                     </div>
                                     <div className={styles.pmCard}>
                                         <label className={styles.pmOption}>
                                             <input type="radio" name="pmChoice" value="nominate" checked={pmChoice === "nominate"} onChange={() => setPmChoice("nominate")} />
                                             <span>
-                                                <strong>Assign someone else</strong>
-                                                <small id={pmEmailHintId}>Setup completes after they accept the PM role.</small>
+                                                <strong>{t("Assign someone else")}</strong>
+                                                <small id={pmEmailHintId}>{t("Setup completes after they accept the PM role.")}</small>
                                             </span>
                                         </label>
                                         {pmChoice === "nominate" && (
@@ -203,7 +205,7 @@ function DemoProjectSetup({ slug, session }) {
                                                 <div className={styles.pmEmailInput}>
                                                     <Mail size={16} aria-hidden="true" />
                                                     <input type="email" name="candidateEmail" value={candidateEmail} required maxLength={254}
-                                                        aria-label="PM email" aria-describedby={pmEmailHintId} placeholder="name@example.com"
+                                                        aria-label={t("PM email")} aria-describedby={pmEmailHintId} placeholder={t("name@example.com")}
                                                         onChange={(event) => setCandidateEmail(event.target.value)} />
                                                 </div>
                                             </div>
@@ -212,15 +214,15 @@ function DemoProjectSetup({ slug, session }) {
                                 </fieldset>
                             )}
                             {!assignment && project.lastPmResponse?.status === "DECLINED" && (
-                                <p role="status">{project.lastPmResponse.displayName} declined the PM assignment.</p>
+                                <p role="status">{t("{name} declined the PM assignment.", { name: project.lastPmResponse.displayName })}</p>
                             )}
-                            {validation && <p className={styles.error} role="alert">{validation.message}</p>}
+                            {validation && <p className={styles.error} role="alert">{t(validation.message)}</p>}
                             <div className={styles.actions}>
                                 {workspaceHomeLink}
                                 {!assignment && (
                                     <button type="submit" className="devsphere-button devsphere-button-primary"
                                         disabled={saving || (pmChoice !== "self" && !(pmChoice === "nominate" && candidateEmail.trim()))}>
-                                        Confirm
+                                        {t("Confirm")}
                                     </button>
                                 )}
                             </div>
@@ -230,45 +232,45 @@ function DemoProjectSetup({ slug, session }) {
                             <header className={styles.detailsHeader}>
                                 <h2 id="project-details">
                                     <FolderOpen size={22} aria-hidden="true" />
-                                    Project details
+                                    {t("Project details")}
                                 </h2>
                                 <span className={styles.modelBadge}>Agile / Scrum</span>
                             </header>
                             <div className={styles.pair}>
-                                <label>Project name
+                                <label>{t("Project name")}
                                     <input name="name" value={name} onChange={(event) => setName(event.target.value)}
-                                        placeholder="e.g. Customer Portal" maxLength={160} required {...errorAttributes("name")} />
+                                        placeholder={t("e.g. Customer Portal")} maxLength={160} required {...errorAttributes("name")} />
                                 </label>
-                                <label>Project key
+                                <label>{t("Project key")}
                                     <input name="projectKey" value={projectKey} onChange={(event) => setKeyDraft(event.target.value.toUpperCase())}
                                         onBlur={() => { if (keyDraft === "") setKeyDraft(null); }}
-                                        placeholder="e.g. CP" pattern="[A-Z][A-Z0-9]*" maxLength={16} required {...errorAttributes("projectKey")} />
+                                        placeholder={t("e.g. CP")} pattern="[A-Z][A-Z0-9]*" maxLength={16} required {...errorAttributes("projectKey")} />
                                 </label>
                             </div>
-                            <label>Description
-                                <textarea name="description" rows={3} placeholder="Describe the project scope" />
+                            <label>{t("Description")}
+                                <textarea name="description" rows={3} placeholder={t("Describe the project scope")} />
                             </label>
-                            <label>Objective
-                                <textarea name="objective" rows={3} placeholder="What should this project achieve?" required {...errorAttributes("objective")} />
+                            <label>{t("Objective")}
+                                <textarea name="objective" rows={3} placeholder={t("What should this project achieve?")} required {...errorAttributes("objective")} />
                             </label>
                             <div className={styles.pair}>
-                                <label>Planned start
+                                <label>{t("Planned start")}
                                     <input name="plannedStart" type="date" required {...errorAttributes("plannedStart")} />
                                 </label>
-                                <label>Committed deadline
+                                <label>{t("Committed deadline")}
                                     <input name="committedDeadline" type="date" required {...errorAttributes("committedDeadline")} />
                                 </label>
                             </div>
-                            <label>Time zone
+                            <label>{t("Time zone")}
                                 <input name="timezone" defaultValue={Intl.DateTimeFormat().resolvedOptions().timeZone} required {...errorAttributes("timezone")} />
                             </label>
                             <p id={errorId} className={styles.error} aria-live="polite" aria-atomic="true" hidden={!validation}>
-                                {validation?.message}
+                                {t(validation?.message)}
                             </p>
                             <div className={styles.actions}>
                                 {workspaceHomeLink}
                                 <button type="submit" className="devsphere-button devsphere-button-primary" disabled={saving}>
-                                    Create project <ArrowRight size={16} aria-hidden="true" />
+                                    {t("Create project")} <ArrowRight size={16} aria-hidden="true" />
                                 </button>
                             </div>
                         </form>

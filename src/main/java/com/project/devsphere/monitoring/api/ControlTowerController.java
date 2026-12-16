@@ -17,7 +17,6 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 import java.util.Objects;
-import java.util.Set;
 import java.util.UUID;
 
 @RestController
@@ -52,7 +51,7 @@ public class ControlTowerController {
             @PathVariable UUID workspaceId,
             @PathVariable UUID projectId) {
 
-        accessPolicy.requireAnyProjectRole(principal, workspaceId, projectId, Set.of(ProjectRole.PM, ProjectRole.DEVELOPER, ProjectRole.VIEWER));
+        accessPolicy.requireAnyProjectRole(principal, workspaceId, projectId, ProjectRole.INTERNAL);
 
         CpmAnalyzer.CpmAnalysisResult result = cpmAnalyzer.analyzeProject(projectId);
         return ResponseEntity.ok(result.toGraphResponse());

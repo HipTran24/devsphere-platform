@@ -54,13 +54,14 @@ public class WorkspaceMembershipService {
      */
     @Transactional(readOnly = true)
     public List<WorkspaceMemberDetails> listMembers(SessionService.Principal principal, UUID workspaceId) {
-        accessPolicy.requireWorkspaceMember(principal, workspaceId);
+        var scope = accessPolicy.requireWorkspaceMember(principal, workspaceId);
+        boolean clientOnly = accessPolicy.isClientOnlyWorkspaceMember(scope);
 
         String sql = """
                 SELECT wm.user_id, u.email, u.display_name, wm.role, wm.status, wm.joined_at
                 FROM workspace_members wm
                 JOIN users u ON u.id = wm.user_id
-                WHERE wm.workspace_id = ?
+                WHERE wm.workspace_id = ? AND (NOT ? OR wm.user_id = ?)
                 ORDER BY wm.joined_at ASC
                 """;
 
@@ -71,7 +72,7 @@ public class WorkspaceMembershipService {
                 rs.getString("role"),
                 rs.getString("status"),
                 toInstant(rs.getTimestamp("joined_at"))
-        ), workspaceId);
+        ), workspaceId, clientOnly, principal.userId());
     }
 
     /**

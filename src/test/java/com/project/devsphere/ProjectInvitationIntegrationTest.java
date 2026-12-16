@@ -180,6 +180,94 @@ class ProjectInvitationIntegrationTest {
         assertThat(dispatcher.dispatchKind(JobKind.PROJECT_INVITATION_EMAIL, 25).succeeded()).isEqualTo(1);
     }
 
+    @Test
+    void namedQaPositionKeepsItsProfileThroughAcceptance() throws Exception {
+        Account pm = account();
+        Account qa = account();
+        Scope scope = project(pm);
+        var receipt = mvc.perform(post(scope.path()).header("Authorization", pm.bearer())
+                        .contentType("application/json").content(json.writeValueAsString(Map.of(
+                                "email", qa.email(), "role", "QA", "position", " Release Test Lead "))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.position").value("Release Test Lead"))
+                .andReturn().getResponse().getContentAsString();
+        UUID inviteId = UUID.fromString(json.readTree(receipt).get("id").asText());
+
+        mvc.perform(post(recipientPath(inviteId) + "/accept").header("Authorization", qa.bearer()))
+                .andExpect(status().isOk());
+        mvc.perform(get(scope.path().replace("/invitations", "/members")).header("Authorization", qa.bearer()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.userId=='" + qa.id() + "')].positions.QA").value("Release Test Lead"));
+    }
+
+    @Test
+    void projectCreatorWithoutPmCanInviteANamedPosition() throws Exception {
+        Account owner = account();
+        Account recipient = account();
+        Scope scope = project(owner, false);
+        createInvite(scope, owner, recipient.email(), "QA").andExpect(status().isForbidden());
+
+        var body = mvc.perform(post(scope.path()).header("Authorization", owner.bearer())
+                        .contentType("application/json").content(json.writeValueAsString(Map.of(
+                                "email", recipient.email(), "role", "BA", "position", "Implementation Analyst"))))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        UUID id = UUID.fromString(json.readTree(body).get("id").asText());
+
+        mvc.perform(get(scope.path()).header("Authorization", owner.bearer()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].position").value("Implementation Analyst"));
+        mvc.perform(post(recipientPath(id) + "/accept").header("Authorization", recipient.bearer()))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void invitedSpecialistsCanUseOnlyTheirAssignedWorkflow() throws Exception {
+        Account pm = account();
+        Account qa = account();
+        Account ba = account();
+        Account po = account();
+        Account scrumMaster = account();
+        Scope scope = project(pm);
+        acceptInvite(scope, pm, qa, "QA");
+        acceptInvite(scope, pm, ba, "BA");
+        acceptInvite(scope, pm, po, "PO");
+        acceptInvite(scope, pm, scrumMaster, "SCRUM_MASTER");
+
+        String base = scope.path().replace("/invitations", "");
+        mvc.perform(post(base + "/work-items").header("Authorization", qa.bearer())
+                        .contentType("application/json").content("""
+                                {"type":"BUG","title":"Verify release blocker"}
+                                """))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.type").value("BUG"));
+        mvc.perform(post(base + "/work-items").header("Authorization", qa.bearer())
+                        .contentType("application/json").content("""
+                                {"type":"TASK","title":"Plan an internal task"}
+                                """))
+                .andExpect(status().isForbidden());
+
+        var requirement = mvc.perform(post(base + "/requirements").header("Authorization", ba.bearer())
+                        .contentType("application/json").content("""
+                                {"title":"Define the release scope"}
+                                """))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        String approvePath = base + "/requirements/" + json.readTree(requirement).get("id").asText() + "/approve";
+        mvc.perform(post(approvePath).header("Authorization", ba.bearer())).andExpect(status().isForbidden());
+        mvc.perform(post(approvePath).header("Authorization", po.bearer())).andExpect(status().isOk());
+
+        var start = java.time.LocalDate.now().plusDays(1);
+        var sprint = json.writeValueAsString(Map.of("name", "Release Sprint", "startDate", start,
+                "endDate", start.plusDays(14)));
+        mvc.perform(post(base + "/sprints").header("Authorization", qa.bearer())
+                        .contentType("application/json").content(sprint)).andExpect(status().isForbidden());
+        mvc.perform(post(base + "/sprints").header("Authorization", scrumMaster.bearer())
+                        .contentType("application/json").content(sprint)).andExpect(status().isCreated());
+    }
+
+    private void acceptInvite(Scope scope, Account pm, Account recipient, String role) throws Exception {
+        UUID id = invite(scope, pm, recipient.email(), role);
+        mvc.perform(post(recipientPath(id) + "/accept").header("Authorization", recipient.bearer()))
+                .andExpect(status().isOk());
+    }
+
     private record Account(UUID id, String email, String bearer) {}
     private record Scope(UUID workspace, UUID project) {
         String path() { return "/api/v1/workspaces/" + workspace + "/projects/" + project + "/invitations"; }
@@ -201,13 +289,17 @@ class ProjectInvitationIntegrationTest {
     }
 
     private Scope project(Account pm) throws Exception {
+        return project(pm, true);
+    }
+
+    private Scope project(Account pm, boolean selfAssignPm) throws Exception {
         String slug = "invite-" + UUID.randomUUID();
         var ws = mvc.perform(post("/api/v1/workspaces").header("Authorization", pm.bearer())
                         .contentType("application/json").content(json.writeValueAsString(Map.of("name", "Invitation Test", "slug", slug))))
                 .andExpect(status().isCreated()).andReturn().getResponse();
         UUID workspaceId = UUID.fromString(json.readTree(ws.getContentAsString()).get("id").asText());
         var project = mvc.perform(post("/api/v1/workspaces/" + workspaceId + "/projects").header("Authorization", pm.bearer())
-                        .contentType("application/json").content(json.writeValueAsString(Map.of("name", "Project", "projectKey", "INV", "selfAssignPm", true))))
+                        .contentType("application/json").content(json.writeValueAsString(Map.of("name", "Project", "projectKey", "INV", "selfAssignPm", selfAssignPm))))
                 .andExpect(status().isCreated()).andReturn().getResponse();
         return new Scope(workspaceId, UUID.fromString(json.readTree(project.getContentAsString()).get("id").asText()));
     }

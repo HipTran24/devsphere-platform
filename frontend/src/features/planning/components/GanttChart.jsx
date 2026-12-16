@@ -237,26 +237,8 @@ export default function GanttChart({
           {/* Sprints Boundary Row */}
           {sprints.length > 0 && (
             <div className={styles.sprintsRegionTrack} aria-label="Sprint Boundaries">
-              <div
-                style={{
-                  position: "sticky",
-                  left: 0,
-                  width: 260,
-                  minWidth: 260,
-                  zIndex: 20,
-                  padding: "0 12px",
-                  fontSize: "0.6875rem",
-                  fontWeight: 700,
-                  textTransform: "uppercase",
-                  color: "#93c5fd",
-                  backgroundColor: "#14171d",
-                  borderRight: "1px solid rgba(255,255,255,0.08)",
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 6,
-                }}
-              >
-                <Calendar size={13} />
+              <div className={styles.sprintsStickyLabel}>
+                <Calendar size={13} aria-hidden="true" />
                 <span>Sprints</span>
               </div>
               <div style={{ position: "relative", flex: 1, height: "100%" }}>
@@ -333,7 +315,12 @@ export default function GanttChart({
           )}
 
           {/* SVG Dependency Connectors */}
-          <svg className={styles.dependencySvgOverlay} aria-hidden="true">
+          <svg
+            className={styles.dependencySvgOverlay}
+            viewBox={`0 0 1000 ${Math.max(120, baseOffset + tasks.length * rowHeight)}`}
+            preserveAspectRatio="none"
+            aria-hidden="true"
+          >
             <defs>
               <marker
                 id="arrow-normal"
@@ -344,7 +331,7 @@ export default function GanttChart({
                 markerHeight="6"
                 orient="auto-start-reverse"
               >
-                <path d="M 0 0 L 10 5 L 0 10 z" fill="#94a3b8" opacity="0.6" />
+                <path d="M 0 0 L 10 5 L 0 10 z" fill="#94a3b8" opacity="0.7" />
               </marker>
               <marker
                 id="arrow-critical"
@@ -360,12 +347,15 @@ export default function GanttChart({
             </defs>
 
             {dependencyLines.map((line) => {
-              // Stepped orthogonal bezier path: start from x1, horizontal midpoint, vertical step, end at x2
-              const pathData = `M ${line.x1Pct}% ${line.y1} C ${(line.x1Pct + line.x2Pct) / 2}% ${line.y1}, ${(line.x1Pct + line.x2Pct) / 2}% ${line.y2}, ${line.x2Pct}% ${line.y2}`;
+              const x1 = line.x1Pct * 10;
+              const x2 = line.x2Pct * 10;
+              const xm = (x1 + x2) / 2;
+              const pathData = `M ${x1} ${line.y1} C ${xm} ${line.y1}, ${xm} ${line.y2}, ${x2} ${line.y2}`;
               return (
                 <path
                   key={line.id}
                   d={pathData}
+                  vectorEffect="non-scaling-stroke"
                   className={`${styles.depPath} ${line.isCritical ? styles.depPathCritical : ""}`}
                   markerEnd={line.isCritical ? "url(#arrow-critical)" : "url(#arrow-normal)"}
                 />
@@ -394,6 +384,28 @@ export default function GanttChart({
           )}
         </div>
       </div>
+
+      {activeMilestone && (
+        <div className={styles.milestonePopover} role="region" aria-label="Selected milestone details">
+          <div className={styles.milestonePopoverInfo}>
+            <MilestoneIcon size={16} aria-hidden="true" />
+            <div>
+              <strong>{activeMilestone.name}</strong>
+              <span>
+                Target: {formatDate(activeMilestone.targetDate)}
+                {activeMilestone.status ? ` · ${activeMilestone.status}` : ""}
+              </span>
+            </div>
+          </div>
+          <button
+            type="button"
+            className={styles.segmentBtn}
+            onClick={() => setActiveMilestone(null)}
+          >
+            Close
+          </button>
+        </div>
+      )}
     </div>
   );
 }

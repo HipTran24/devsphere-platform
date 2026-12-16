@@ -1,3 +1,6 @@
+"use client";
+
+import { useLocale } from "../../features/appearance/LocaleProvider";
 import styles from "./UiStates.module.css";
 
 const DEFAULT_COUNTS = {
@@ -13,9 +16,11 @@ export default function LoadingState({
     count,
     className = "",
 }) {
+    const { t } = useLocale();
     const resolvedVariant = DEFAULT_COUNTS[variant] ? variant : "page";
     const itemCount = Math.max(1, count ?? DEFAULT_COUNTS[resolvedVariant]);
     const items = Array.from({ length: itemCount }, (_, index) => index);
+    const displayLabel = t(label);
 
     if (resolvedVariant === "inline") {
         return (
@@ -24,10 +29,10 @@ export default function LoadingState({
                 role="status"
                 aria-live="polite"
                 aria-busy="true"
-                aria-label={label}
+                aria-label={displayLabel}
             >
                 <span className={`${styles.loadingDot} ${styles.skeletonBlock}`} aria-hidden="true" />
-                <span>{label}</span>
+                <span>{displayLabel}</span>
             </div>
         );
     }
@@ -39,9 +44,9 @@ export default function LoadingState({
                 role="status"
                 aria-live="polite"
                 aria-busy="true"
-                aria-label={label}
+                aria-label={displayLabel}
             >
-                <span className={styles.srOnly}>{label}</span>
+                <span className={styles.srOnly}>{displayLabel}</span>
                 {items.map((item) => (
                     <div key={item} className={styles.loadingListRow} aria-hidden="true">
                         <span className={`${styles.skeletonBlock} ${styles.loadingAvatar}`} />
@@ -63,9 +68,9 @@ export default function LoadingState({
                 role="status"
                 aria-live="polite"
                 aria-busy="true"
-                aria-label={label}
+                aria-label={displayLabel}
             >
-                <span className={styles.srOnly}>{label}</span>
+                <span className={styles.srOnly}>{displayLabel}</span>
                 {items.map((item) => (
                     <div key={item} className={styles.loadingCard} aria-hidden="true">
                         <span className={`${styles.skeletonBlock} ${styles.loadingCardTitle}`} />
@@ -84,9 +89,9 @@ export default function LoadingState({
             role="status"
             aria-live="polite"
             aria-busy="true"
-            aria-label={label}
+            aria-label={displayLabel}
         >
-            <span className={styles.srOnly}>{label}</span>
+            <span className={styles.srOnly}>{displayLabel}</span>
             <div className={styles.loadingHeader} aria-hidden="true">
                 <span className={`${styles.skeletonBlock} ${styles.loadingTitleBar}`} />
                 <span className={`${styles.skeletonBlock} ${styles.loadingActionBar}`} />

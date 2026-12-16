@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useLocale } from "../../appearance/LocaleProvider";
+import useRefreshableResource from "../../../hooks/useRefreshableResource";
 import LoadingState from "../../../components/ui/LoadingState";
 import EmptyState from "../../../components/ui/EmptyState";
 import ErrorState from "../../../components/ui/ErrorState";
@@ -8,26 +10,9 @@ import { formatUiError } from "../../../components/ui/uiStateHelpers";
 import { label } from "./delivery-model";
 import styles from "./Delivery.module.css";
 
-export function useDeliveryData(load, refresh = 0) {
-    const [result, setResult] = useState(null);
-    const [attempt, setAttempt] = useState(0);
-
-    useEffect(() => {
-        let active = true;
-        load().then(
-            (value) => { if (active) setResult({ load, refresh, attempt, value }); },
-            (error) => { if (active) setResult({ load, refresh, attempt, error }); },
-        );
-        return () => { active = false; };
-    }, [load, refresh, attempt]);
-
-    const current = result?.load === load && result.refresh === refresh && result.attempt === attempt;
-    return {
-        value: current ? result.value : undefined,
-        error: current ? result.error : undefined,
-        loading: !current,
-        retry: () => setAttempt((previous) => previous + 1),
-    };
+export function useDeliveryData(load, revision = 0, paused = false) {
+    const { data, reload, ...resource } = useRefreshableResource(load, { revision, paused });
+    return { ...resource, value: data, retry: reload };
 }
 
 export function useDeliveryAction() {
@@ -59,19 +44,22 @@ export function useDeliveryAction() {
 }
 
 export function DataView({ result, noun, children }) {
-    if (result.loading) return <LoadingState variant="list" label={`Loading ${noun}…`} />;
-    if (result.error) return <ErrorState {...formatUiError(result.error, `Unable to load ${noun}.`)}
+    const { t } = useLocale();
+    if (result.loading) return <LoadingState variant="list" label={t("Loading {noun}…", { noun: t(noun) })} />;
+    if (result.error) return <ErrorState {...formatUiError(result.error, t("Unable to load {noun}.", { noun: t(noun) }))}
         onRetry={result.error.status === 403 ? undefined : result.retry} />;
     return children(result.value);
 }
 
 export function ActionFeedback({ action }) {
+    const { t } = useLocale();
     if (action.error) return <ErrorState compact {...formatUiError(action.error)} />;
-    return <p className={styles.feedback} role="status">{action.message}</p>;
+    return <p className={styles.feedback} role="status">{t(action.message)}</p>;
 }
 
 export function SectionHeader({ title, children }) {
-    return <header className={styles.heading}><h1>{title}</h1>{children}</header>;
+    const { t } = useLocale();
+    return <header className={styles.heading}><h1>{t(title)}</h1>{children}</header>;
 }
 
 export function NoRecords({ title, description }) {
@@ -79,23 +67,28 @@ export function NoRecords({ title, description }) {
 }
 
 export function Status({ value }) {
-    return <span className={styles.status} data-state={value}>{label(value)}</span>;
+    const { t } = useLocale();
+    return <span className={styles.status} data-state={value}>{t(label(value))}</span>;
 }
 
 export function Field({ label, children, ...props }) {
-    return <label className={styles.field}>{label}<input {...props} /></label>;
+    const { t } = useLocale();
+    return <label className={styles.field}>{t(label)}{children}<input {...props} /></label>;
 }
 
 export function TextField({ label, ...props }) {
-    return <label className={styles.field}>{label}<textarea rows={3} {...props} /></label>;
+    const { t } = useLocale();
+    return <label className={styles.field}>{t(label)}<textarea rows={3} {...props} /></label>;
 }
 
 export function Choice({ label, children, ...props }) {
-    return <label className={styles.field}>{label}<select {...props}>{children}</select></label>;
+    const { t } = useLocale();
+    return <label className={styles.field}>{t(label)}<select {...props}>{children}</select></label>;
 }
 
 export function Submit({ children, pending }) {
-    return <button type="submit" className={styles.primary} disabled={pending}>{pending ? "Saving…" : children}</button>;
+    const { t } = useLocale();
+    return <button type="submit" className={styles.primary} disabled={pending}>{pending ? t("Saving…") : typeof children === "string" ? t(children) : children}</button>;
 }
 
 export function formValues(event) {

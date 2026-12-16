@@ -1,7 +1,6 @@
 package com.project.devsphere.sprint.application;
 
 import com.project.devsphere.identity.application.AccessPolicy;
-import com.project.devsphere.identity.application.ProjectScope;
 import com.project.devsphere.identity.application.SessionService;
 import com.project.devsphere.identity.domain.ProjectRole;
 import com.project.devsphere.sprint.api.dto.CloseSprintRequest;
@@ -89,7 +88,7 @@ public class SprintService {
             UUID projectId,
             CreateSprintCommand command) {
         setActorId(principal);
-        accessPolicy.requireProjectRole(principal, workspaceId, projectId, ProjectRole.PM);
+        accessPolicy.requireAnyProjectRole(principal, workspaceId, projectId, java.util.Set.of(ProjectRole.PM, ProjectRole.SCRUM_MASTER));
 
         if (command == null) {
             throw WorkspaceProjectException.validationFailed("Create sprint command must not be null");
@@ -156,7 +155,7 @@ public class SprintService {
             UUID workspaceId,
             UUID projectId,
             UUID sprintId) {
-        accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+        accessPolicy.requireInternalProjectMember(principal, workspaceId, projectId);
 
         String sql = """
                 SELECT id, project_id, name, goal, start_date, end_date, status, review_notes,
@@ -183,7 +182,7 @@ public class SprintService {
             UUID workspaceId,
             UUID projectId,
             String statusFilter) {
-        accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+        accessPolicy.requireInternalProjectMember(principal, workspaceId, projectId);
 
         if (statusFilter != null && !statusFilter.isBlank()) {
             String sql = """
@@ -221,7 +220,7 @@ public class SprintService {
             UUID sprintId,
             UpdateSprintCommand command) {
         setActorId(principal);
-        accessPolicy.requireProjectRole(principal, workspaceId, projectId, ProjectRole.PM);
+        accessPolicy.requireAnyProjectRole(principal, workspaceId, projectId, java.util.Set.of(ProjectRole.PM, ProjectRole.SCRUM_MASTER));
 
         if (command == null) {
             throw WorkspaceProjectException.validationFailed("Update sprint command must not be null");
@@ -330,7 +329,7 @@ public class SprintService {
             UUID sprintId,
             StartSprintCommand command) {
         setActorId(principal);
-        accessPolicy.requireProjectRole(principal, workspaceId, projectId, ProjectRole.PM);
+        accessPolicy.requireAnyProjectRole(principal, workspaceId, projectId, java.util.Set.of(ProjectRole.PM, ProjectRole.SCRUM_MASTER));
 
         String selectSql = "SELECT id, status, version FROM sprints WHERE id = ? AND project_id = ? FOR UPDATE";
         List<Map<String, Object>> rows = jdbcTemplate.queryForList(selectSql, sprintId, projectId);
@@ -422,7 +421,7 @@ public class SprintService {
             UUID sprintId,
             CloseSprintCommand command) {
         setActorId(principal);
-        accessPolicy.requireProjectRole(principal, workspaceId, projectId, ProjectRole.PM);
+        accessPolicy.requireAnyProjectRole(principal, workspaceId, projectId, java.util.Set.of(ProjectRole.PM, ProjectRole.SCRUM_MASTER));
 
         String selectSql = "SELECT id, status, version FROM sprints WHERE id = ? AND project_id = ? FOR UPDATE";
         List<Map<String, Object>> rows = jdbcTemplate.queryForList(selectSql, sprintId, projectId);
@@ -490,7 +489,7 @@ public class SprintService {
 
     /**
      * Assigns or removes work items from a sprint.
-     * Guarded by PM or DEVELOPER roles.
+     * Guarded by PM or Scrum Master.
      * Cannot modify items if sprint is CLOSED.
      * Cannot move or remove DONE work items (frozen by ds_work_item_guard).
      */
@@ -502,10 +501,8 @@ public class SprintService {
             String action,
             List<UUID> itemIds) {
         setActorId(principal);
-        ProjectScope scope = accessPolicy.requireProjectMember(principal, workspaceId, projectId);
-        if (scope == null || (!scope.roles().contains(ProjectRole.PM) && !scope.roles().contains(ProjectRole.DEVELOPER))) {
-            throw WorkspaceProjectException.accessDenied("PM or Developer role required to assign sprint items");
-        }
+        accessPolicy.requireAnyProjectRole(principal, workspaceId, projectId,
+                java.util.Set.of(ProjectRole.PM, ProjectRole.SCRUM_MASTER, ProjectRole.DEVELOPER));
 
         List<String> statuses = jdbcTemplate.query(
                 "SELECT status FROM sprints WHERE id = ? AND project_id = ?",

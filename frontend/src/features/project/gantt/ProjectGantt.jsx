@@ -296,13 +296,24 @@ function Timeline({ rows, start, scale, timelineWidth, today, todayJump, selecte
         };
     }
 
+    const dueHoverFrame = useRef(null);
+
+    useEffect(() => () => {
+        if (dueHoverFrame.current !== null) window.cancelAnimationFrame(dueHoverFrame.current);
+    }, []);
+
     function trackDueHover(event) {
         const row = event.currentTarget;
-        const bounds = row.querySelector(`.${styles.overdueCutoff}`)?.getBoundingClientRect();
-        const nearMarker = Boolean(bounds) && event.pointerType !== "touch" && event.buttons === 0
-            && Math.abs(event.clientX - (bounds.left + bounds.width / 2)) <= 5
-            && event.clientY >= bounds.top && event.clientY <= bounds.bottom;
-        if (nearMarker !== row.hasAttribute("data-due-hovered")) row.toggleAttribute("data-due-hovered", nearMarker);
+        const { clientX, clientY, pointerType, buttons } = event;
+        if (dueHoverFrame.current !== null) window.cancelAnimationFrame(dueHoverFrame.current);
+        dueHoverFrame.current = window.requestAnimationFrame(() => {
+            dueHoverFrame.current = null;
+            const bounds = row.querySelector(`.${styles.overdueCutoff}`)?.getBoundingClientRect();
+            const nearMarker = Boolean(bounds) && pointerType !== "touch" && buttons === 0
+                && Math.abs(clientX - (bounds.left + bounds.width / 2)) <= 5
+                && clientY >= bounds.top && clientY <= bounds.bottom;
+            if (nearMarker !== row.hasAttribute("data-due-hovered")) row.toggleAttribute("data-due-hovered", nearMarker);
+        });
     }
 
     function fitTimelineTooltip(row) {

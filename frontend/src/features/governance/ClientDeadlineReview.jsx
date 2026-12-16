@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { useLocale } from "../appearance/LocaleProvider";
 import { useAuth } from "../auth/components/AuthProvider";
 import { safeSignInDestination } from "../auth/sign-in-destination";
 import useWorkspaceProject from "../workspace-home/useWorkspaceProject";
@@ -14,39 +15,42 @@ import {
 import styles from "./Governance.module.css";
 
 export default function ClientDeadlineReview({ slug, proposalId }) {
+    const { t } = useLocale();
     const { ready, session } = useAuth();
     const valid = deadlineProposalIdPattern.test(proposalId) && safeSignInDestination(deadlineReviewHref(slug, proposalId));
     const signInQuery = new URLSearchParams({ deadlineWorkspace: slug, deadlineProposal: proposalId });
     return (
         <main className={styles.page} id="main-content" tabIndex={-1}>
-            <header className={styles.top}><h1>Review proposed deadline</h1></header>
+            <header className={styles.top}><h1>{t("Review proposed deadline")}</h1></header>
             {!ready ? <LoadingState label="Checking your session…" /> : valid && session?.isReal ? (
                 <ScopedReview key={JSON.stringify([session.user.id, slug, proposalId])}
                     slug={slug} userId={session.user.id} proposalId={proposalId} />
             ) : valid && !session ? (
-                <Link className="devsphere-button devsphere-button-primary" href={`/login?${signInQuery}`}>Sign in to review</Link>
-            ) : <p role="status">This deadline review is unavailable.</p>}
-            <div><Link className="devsphere-button" href="/workspace-home">Workspace Home</Link></div>
+                <Link className="devsphere-button devsphere-button-primary" href={`/login?${signInQuery}`}>{t("Sign in to review")}</Link>
+            ) : <p role="status">{t("This deadline review is unavailable.")}</p>}
+            <div><Link className="devsphere-button" href="/workspace-home">{t("Workspace Home")}</Link></div>
         </main>
     );
 }
 
 function ScopedReview({ slug, userId, proposalId }) {
+    const { t } = useLocale();
     const scope = useWorkspaceProject(slug, userId);
     if (scope.loading) return <LoadingState label="Loading deadline review…" />;
     if (scope.error && ![401, 403, 404].includes(scope.error.status)) {
         return <div className={styles.panel}>
-            <p role="alert">Could not load this review.</p>
-            <div><button className="devsphere-button" type="button" onClick={scope.retry}>Retry</button></div>
+            <p role="alert">{t("Could not load this review.")}</p>
+            <div><button className="devsphere-button" type="button" onClick={scope.retry}>{t("Retry")}</button></div>
         </div>;
     }
     const connection = scope.connection;
-    if (!connection?.project || !connection.roles.includes("CLIENT")) return <p role="status">This deadline review is unavailable for your account.</p>;
+    if (!connection?.project || !connection.roles.includes("CLIENT")) return <p role="status">{t("This deadline review is unavailable for your account.")}</p>;
     const path = deadlineProposalPath(connection.workspace.id, connection.project.id, proposalId);
     return <ConsentReview path={path} />;
 }
 
 function ConsentReview({ path }) {
+    const { locale, t } = useLocale();
     const consent = useResource(path + "/deadline-consent");
     const active = useRef(null);
     const lock = useRef(false);
@@ -90,31 +94,31 @@ function ConsentReview({ path }) {
     }
 
     if (consent.pending) return <LoadingState label="Loading proposed deadline…" />;
-    if (state === "denied") return <p role="status">Your account cannot confirm this proposal.</p>;
+    if (state === "denied") return <p role="status">{t("Your account cannot confirm this proposal.")}</p>;
     return (
-        <section className={styles.panel} aria-label="Deadline decision">
+        <section className={styles.panel} aria-label={t("Deadline decision")}>
             {review && <dl className={styles.metrics}>
-                <div><dt>Current committed deadline</dt><dd>{displayDate(review.currentCommittedDeadline)}</dd></div>
-                <div><dt>Proposed committed deadline</dt><dd>{displayDate(review.proposedCommittedDeadline)}</dd></div>
+                <div><dt>{t("Current committed deadline")}</dt><dd>{t(displayDate(review.currentCommittedDeadline, locale))}</dd></div>
+                <div><dt>{t("Proposed committed deadline")}</dt><dd>{t(displayDate(review.proposedCommittedDeadline, locale))}</dd></div>
             </dl>}
-            {state === "confirmed" && <p role="status">Deadline confirmed{review.confirmedAt ? ` on ${displayDate(review.confirmedAt)}` : ""}.</p>}
-            {state === "unavailable" && <p role="status">This proposal is unavailable for confirmation.</p>}
+            {state === "confirmed" && <p role="status">{review.confirmedAt ? t("Deadline confirmed on {date}.", { date: displayDate(review.confirmedAt, locale) }) : t("Deadline confirmed.")}</p>}
+            {state === "unavailable" && <p role="status">{t("This proposal is unavailable for confirmation.")}</p>}
             {(state === "conflict" || state === "error") && (
                 <>
-                    <p role="alert">{state === "conflict"
+                    <p role="alert">{t(state === "conflict"
                         ? "The proposal or project changed. Reload the review before confirming."
-                        : "Could not complete the deadline review. Reload to check its current state."}</p>
-                    <div><button className="devsphere-button" type="button" onClick={reload}>Reload review</button></div>
+                        : "Could not complete the deadline review. Reload to check its current state.")}</p>
+                    <div><button className="devsphere-button" type="button" onClick={reload}>{t("Reload review")}</button></div>
                 </>
             )}
             {state === "ready" && <form className={styles.stack} onSubmit={confirm} aria-busy={pending}>
                 <div className={styles.deadlineConfirmation}>
                     <input id="deadline-confirmation" type="checkbox" checked={acknowledged} disabled={pending} required
                         onChange={(event) => setAcknowledged(event.target.checked)} />
-                    <label htmlFor="deadline-confirmation">I confirm this proposed deadline.</label>
+                    <label htmlFor="deadline-confirmation">{t("I confirm this proposed deadline.")}</label>
                 </div>
                 <div><button type="submit" className="devsphere-button devsphere-button-primary" disabled={!acknowledged || pending}>
-                    {pending ? "Confirming…" : "Confirm deadline"}
+                    {t(pending ? "Confirming…" : "Confirm deadline")}
                 </button></div>
             </form>}
         </section>

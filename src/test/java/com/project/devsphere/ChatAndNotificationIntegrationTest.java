@@ -1,5 +1,7 @@
 package com.project.devsphere;
 
+import com.project.devsphere.communication.application.ChatService;
+import com.project.devsphere.identity.application.SessionService;
 import com.project.devsphere.identity.domain.SessionTokens;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -21,6 +23,7 @@ import java.sql.Connection;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Base64;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -40,6 +43,7 @@ public class ChatAndNotificationIntegrationTest {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private TransactionTemplate tx;
     @Autowired private SessionTokens sessionTokens;
+    @Autowired private ChatService chatService;
     @MockitoBean private JavaMailSender mailSender;
 
     @DynamicPropertySource
@@ -472,6 +476,37 @@ public class ChatAndNotificationIntegrationTest {
     // =========================================================================
     // 3. Notification Deduplication
     // =========================================================================
+    @Test
+    void internalMentionStopsNotifyingARecipientAfterTheirInternalRoleIsRevoked() {
+        UUID pm = createUser("pm-mention-role@example.test", "Project Manager", "ACTIVE", "USER");
+        UUID recipient = createUser("recipient-mention-role@example.test", "Recipient", "ACTIVE", "USER");
+        UUID workspace = createWorkspace(pm, "ws-mention-role", "Mention roles");
+        UUID project = createProject(workspace, "MNT", "Mention roles", pm);
+        addWorkspaceMember(workspace, recipient, "MEMBER", "ACTIVE");
+        addProjectMemberWithRole(project, workspace, recipient, "QA", pm);
+        addProjectMemberWithRole(project, workspace, recipient, "CLIENT", pm);
+        UUID channel = createChatChannel(workspace, project, null, "PROJECT", "Internal discussion", pm);
+        addChannelMember(workspace, project, channel, pm);
+        addChannelMember(workspace, project, channel, recipient);
+        UUID sessionId = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO auth_sessions(id,user_id,refresh_hash,issued_at,expires_at,session_family_id)
+                VALUES (?,?,?,now(),now()+interval '1 hour',?)
+                """, sessionId, pm, UUID.randomUUID().toString(), UUID.randomUUID());
+        var principal = new SessionService.Principal(pm, sessionId, "Project Manager", "USER");
+
+        chatService.sendMessage(principal, workspace, project, channel, "An assigned QA can see this", List.of(recipient), null);
+        jdbc.update("""
+                UPDATE project_member_roles SET revoked_at = now()
+                WHERE project_id = ? AND role = 'QA'
+                """, project);
+        chatService.sendMessage(principal, workspace, project, channel, "An internal follow-up", List.of(recipient), null);
+
+        assertThat(jdbc.queryForList("""
+                SELECT body FROM notifications WHERE project_id = ? AND user_id = ? AND event_type = 'CHAT_MENTION'
+                """, String.class, project, recipient)).singleElement().asString().contains("An assigned QA can see this");
+    }
+
     @Nested
     @DisplayName("3. Notification Deduplication & Constraints")
     class NotificationDeduplicationTests {

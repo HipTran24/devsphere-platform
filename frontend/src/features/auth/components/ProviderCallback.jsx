@@ -2,10 +2,12 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { useLocale } from "../../appearance/LocaleProvider";
 import { finishProviderCallback } from "../provider-oauth";
 import styles from "../../governance/Governance.module.css";
 
 export default function ProviderCallback({ provider }) {
+    const { t, translateError } = useLocale();
     const operation = useRef(null);
     const [error, setError] = useState("");
 
@@ -21,11 +23,11 @@ export default function ProviderCallback({ provider }) {
 
     return <main className={styles.page} id="main-content" tabIndex={-1}>
         <section className={styles.panel}>
-            <h1>Finishing account connection</h1>
+            <h1>{t("Finishing account connection")}</h1>
             {error ? <>
-                <p className={styles.error} role="alert">{error}</p>
-                <Link className="devsphere-button" href={provider === "github" ? "/account/github" : "/login"}>Back to DevSphere</Link>
-            </> : <p role="status">Waiting for confirmation…</p>}
+                <p className={styles.error} role="alert">{translateError(error)}</p>
+                <Link className="devsphere-button" href={provider === "github" ? "/account/github" : "/login"}>{t("Back to DevSphere")}</Link>
+            </> : <p role="status">{t("Waiting for confirmation…")}</p>}
         </section>
     </main>;
 }

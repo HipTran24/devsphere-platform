@@ -13,7 +13,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -45,8 +44,7 @@ public class QualityGateService {
             UUID projectId,
             UUID workItemId) {
 
-        accessPolicy.requireAnyProjectRole(
-                principal, workspaceId, projectId, Set.of(ProjectRole.PM, ProjectRole.DEVELOPER, ProjectRole.VIEWER));
+        accessPolicy.requireAnyProjectRole(principal, workspaceId, projectId, ProjectRole.INTERNAL);
 
         List<Map<String, Object>> items = jdbcTemplate.queryForList(
                 "SELECT id, project_id, type, status, work_kind FROM work_items WHERE id = ? AND project_id = ?",

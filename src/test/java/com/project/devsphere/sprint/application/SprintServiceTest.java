@@ -73,7 +73,7 @@ class SprintServiceTest {
                 .isInstanceOf(WorkspaceProjectException.class)
                 .hasMessageContaining("after startDate");
 
-        verify(accessPolicy).requireProjectRole(principal, workspaceId, projectId, ProjectRole.PM);
+        verify(accessPolicy).requireAnyProjectRole(principal, workspaceId, projectId, java.util.Set.of(ProjectRole.PM, ProjectRole.SCRUM_MASTER));
     }
 
     @Test

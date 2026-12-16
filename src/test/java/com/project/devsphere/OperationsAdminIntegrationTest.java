@@ -194,6 +194,17 @@ class OperationsAdminIntegrationTest {
         }
 
         @Test
+        void administratorCanReadResourceInventoryAndOrdinaryUserCannot() throws Exception {
+            mvc.perform(get("/api/v1/admin/resources").header(HttpHeaders.AUTHORIZATION, bearer(userToken)))
+                    .andExpect(status().isForbidden());
+            mvc.perform(get("/api/v1/admin/resources").header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                    .andExpect(status().isOk())
+                    .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                    .andExpect(jsonPath("$.counts.length()").value(12))
+                    .andExpect(jsonPath("$.workspaces").isArray());
+        }
+
+        @Test
         void lockedAdministratorIsRejectedByAccessPolicy() throws Exception {
             jdbc.update("update users set status='LOCKED' where id=?", adminId);
             mvc.perform(get(OPS + "/health").header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
@@ -726,6 +737,33 @@ class OperationsAdminIntegrationTest {
             mvc.perform(get("/api/v1/admin/audit-logs/summary").param("from", "2026-01-01T00:00:00Z")
                             .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
                     .andExpect(status().isBadRequest());
+        }
+
+        @Test
+        void summaryIncludesEveryUtcDayAndCountsOnlyEventsInRange() throws Exception {
+            OffsetDateTime from = OffsetDateTime.parse("2020-06-01T00:00:00Z");
+            OffsetDateTime to = OffsetDateTime.parse("2020-06-03T12:00:00Z");
+            for (OffsetDateTime timestamp : new OffsetDateTime[] {
+                    from.minusSeconds(1), from, from.plusHours(23), to.withOffsetSameInstant(ZoneOffset.ofHours(7)),
+                    to.plusSeconds(1)
+            }) {
+                jdbc.update("INSERT INTO audit_logs (action, entity_type, occurred_at) VALUES ('DAILY', 'thing', ?)",
+                        timestamp);
+            }
+
+            mvc.perform(get("/api/v1/admin/audit-logs/summary")
+                            .param("from", from.toInstant().toString()).param("to", to.toInstant().toString())
+                            .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.totalEvents").value(3))
+                    .andExpect(jsonPath("$.actions[0].count").value(3))
+                    .andExpect(jsonPath("$.daily.length()").value(3))
+                    .andExpect(jsonPath("$.daily[0].date").value("2020-06-01"))
+                    .andExpect(jsonPath("$.daily[0].count").value(2))
+                    .andExpect(jsonPath("$.daily[1].date").value("2020-06-02"))
+                    .andExpect(jsonPath("$.daily[1].count").value(0))
+                    .andExpect(jsonPath("$.daily[2].date").value("2020-06-03"))
+                    .andExpect(jsonPath("$.daily[2].count").value(1));
         }
 
         @Test

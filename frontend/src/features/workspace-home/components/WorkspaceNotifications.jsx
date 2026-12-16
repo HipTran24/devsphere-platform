@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { AlertCircle, AtSign, Bell, Check, CheckCheck, ClipboardList, GitPullRequest } from "lucide-react";
-import { useState, useSyncExternalStore } from "react";
+import { memo, useMemo, useState, useSyncExternalStore } from "react";
+import { useLocale } from "../../appearance/LocaleProvider";
 import EmptyState from "../../../components/ui/EmptyState";
 import ErrorState from "../../../components/ui/ErrorState";
 import LoadingState from "../../../components/ui/LoadingState";
@@ -98,17 +99,23 @@ const notificationGroups = [
     },
 ];
 
-const alertDate = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short" });
+let alertStorageRevision = 0;
 
 function subscribeToAlerts(onChange) {
     function handleStorage(event) {
-        if (event.storageArea === window.localStorage) onChange();
+        if (event.storageArea === window.localStorage) {
+            alertStorageRevision += 1;
+            onChange();
+        }
     }
     window.addEventListener("storage", handleStorage);
     return () => window.removeEventListener("storage", handleStorage);
 }
 
-export default function WorkspaceNotifications({
+const getAlertRevisionSnapshot = () => alertStorageRevision;
+const getServerRevisionSnapshot = () => 0;
+
+export default memo(function WorkspaceNotifications({
     currentUser,
     workspaces = [],
     groups: initialGroups = notificationGroups,
@@ -116,16 +123,23 @@ export default function WorkspaceNotifications({
     error = null,
     onRetry,
 }) {
+    const { t, formatDateTime, formatNumber, translateError } = useLocale();
     const [unreadOnly, setUnreadOnly] = useState(false);
     const [readIds, setReadIds] = useState([]);
+    const [localRevision, setLocalRevision] = useState(0);
     const [respondingId, setRespondingId] = useState(null);
     const [assignmentError, setAssignmentError] = useState("");
     const [statusAnnouncement, setStatusAnnouncement] = useState("");
     const email = (currentUser?.email ?? "").trim().toLowerCase();
     const readMentionsKey = `devsphere.demo.read-task-mentions:${email}`;
-    const alertsSnapshot = useSyncExternalStore(subscribeToAlerts, () => {
-        if (!email || !Array.isArray(workspaces) || workspaces.length === 0) return "[]";
-        return JSON.stringify(workspaces.flatMap((workspace) => {
+    const storageRevision = useSyncExternalStore(subscribeToAlerts, getAlertRevisionSnapshot, getServerRevisionSnapshot);
+    const alertRevision = storageRevision + localRevision;
+
+    const alerts = useMemo(() => {
+        void alertRevision;
+        if (!email || !Array.isArray(workspaces) || workspaces.length === 0) return [];
+        const readMentions = new Set(readDemoValue(readMentionsKey, true) ?? []);
+        return workspaces.flatMap((workspace) => {
             if (workspace.status !== "ACTIVE" || !workspace.ownerEmail) return [];
             const project = readProject(email, workspace.slug);
             if (!project) return [];
@@ -135,50 +149,61 @@ export default function WorkspaceNotifications({
             if (!canSeeMentions) return [];
             const key = backlogStorageKey(workspace.projectStorageEmail ?? workspace.ownerEmail, workspace.slug);
             const backlog = readDemoValue(key, true);
-            const readMentions = readDemoValue(readMentionsKey, true) ?? [];
             return [
                 ...(isManager ? backlog?.blockerAlerts ?? [] : []),
                 ...(backlog?.mentionAlerts ?? []),
             ].filter(({ recipient }) => recipient === email)
                 .map((alert) => ({
                     ...alert, workspace: workspace.name, slug: workspace.slug,
-                    unread: !alert.taskId || !readMentions.includes(alert.id),
+                    unread: !alert.taskId || !readMentions.has(alert.id),
                 }));
-        }));
-    }, () => "[]");
-    const alerts = JSON.parse(alertsSnapshot).sort((a, b) => b.at.localeCompare(a.at));
-    const mentionNotifications = alerts.filter(({ taskId }) => taskId).map((alert) => ({
+        }).sort((a, b) => b.at.localeCompare(a.at));
+    }, [email, workspaces, currentUser, readMentionsKey, alertRevision]);
+
+    const mentionNotifications = useMemo(() => alerts.filter(({ taskId }) => taskId).map((alert) => ({
         id: alert.id,
         Icon: AtSign,
-        title: `Mentioned in ${alert.key} · ${alert.title}`,
-        body: `${alert.actor} mentioned you in a comment.`,
+        title: t("Mentioned in {key} · {title}", { key: alert.key, title: alert.title }),
+        body: t("{actor} mentioned you in a comment.", { actor: alert.actor }),
         href: `/w/${encodeURIComponent(alert.slug)}/projects?section=backlog&task=${encodeURIComponent(alert.taskId)}`,
         workspace: alert.workspace,
         category: "Task",
-        time: alertDate.format(new Date(alert.at)),
+        time: formatDateTime(alert.at),
         unread: alert.unread,
-    }));
-    const blockerNotifications = alerts.filter(({ taskId }) => !taskId).map((alert) => ({
+    })), [alerts, t, formatDateTime]);
+
+    const blockerNotifications = useMemo(() => alerts.filter(({ taskId }) => !taskId).map((alert) => ({
         id: alert.id,
         Icon: AlertCircle,
-        title: `${alert.key} blocked · ${alert.title}`,
-        body: alert.kind === "dependency" ? alert.reason : `${alert.actor} reported a blocker: ${alert.reason}`,
+        title: t("{key} blocked · {title}", { key: alert.key, title: alert.title }),
+        body: alert.kind === "dependency" ? alert.reason : t("{actor} reported a blocker: {reason}", { actor: alert.actor, reason: alert.reason }),
         relatedWorkItem: alert.relatedWorkItem,
         workspace: alert.workspace,
         category: "Alerts",
-        time: alertDate.format(new Date(alert.at)),
+        time: formatDateTime(alert.at),
         unread: true,
-    }));
-    const assignments = email ? receivedPmAssignments(email) : [];
-    const visibleAssignments = assignments.filter(({ status }) => !unreadOnly || status === "PENDING");
+    })), [alerts, t, formatDateTime]);
+
+    const assignments = useMemo(() => {
+        void alertRevision;
+        return email ? receivedPmAssignments(email) : [];
+    }, [email, alertRevision]);
+
+    const visibleAssignments = useMemo(
+        () => assignments.filter(({ status }) => !unreadOnly || status === "PENDING"),
+        [assignments, unreadOnly],
+    );
 
     function markItemAsRead(id, title, isMention = false) {
         setReadIds((previous) => (previous.includes(id) ? previous : [...previous, id]));
         if (isMention && email) {
             const saved = readDemoValue(readMentionsKey, true) ?? [];
-            if (!saved.includes(id)) writeDemoValue(readMentionsKey, [...saved, id], true);
+            if (!saved.includes(id)) {
+                writeDemoValue(readMentionsKey, [...saved, id], true);
+                setLocalRevision((value) => value + 1);
+            }
         }
-        if (title) setStatusAnnouncement(`Marked ${title} as read.`);
+        if (title) setStatusAnnouncement(t("Marked {title} as read.", { title }));
     }
 
     async function respond(assignment, accept) {
@@ -186,6 +211,7 @@ export default function WorkspaceNotifications({
         setAssignmentError("");
         try {
             await respondToPmAssignment(currentUser, assignment.slug, assignment.id, accept);
+            setLocalRevision((value) => value + 1);
         } catch (err) {
             setAssignmentError(err.message);
         } finally {
@@ -193,7 +219,7 @@ export default function WorkspaceNotifications({
         }
     }
 
-    const groups = [
+    const groups = useMemo(() => [
         { label: "Task mentions", visibleRows: 3, items: mentionNotifications },
         { label: "Blocker alerts", visibleRows: 3, items: blockerNotifications },
         ...initialGroups,
@@ -204,17 +230,17 @@ export default function WorkspaceNotifications({
             ...item,
             unread: item.unread && !readIds.includes(item.id),
         })),
-    }));
+    })), [mentionNotifications, blockerNotifications, initialGroups, readIds]);
 
-    const unreadItems = groups.flatMap(({ items }) => items.filter(({ unread }) => unread));
+    const unreadItems = useMemo(() => groups.flatMap(({ items }) => items.filter(({ unread }) => unread)), [groups]);
     const unreadCount = unreadItems.length + assignments.filter(({ status }) => status === "PENDING").length;
-    const visibleGroups = groups
+    const visibleGroups = useMemo(() => groups
         .map(({ label, visibleRows, items }) => ({
             label,
             visibleRows,
             items: unreadOnly ? items.filter(({ unread }) => unread) : items,
         }))
-        .filter(({ items }) => items.length > 0);
+        .filter(({ items }) => items.length > 0), [groups, unreadOnly]);
 
     function markAllAsRead() {
         if (unreadItems.length === 0) return;
@@ -225,20 +251,21 @@ export default function WorkspaceNotifications({
             if (mentionIds.length > 0) {
                 const saved = readDemoValue(readMentionsKey, true) ?? [];
                 writeDemoValue(readMentionsKey, Array.from(new Set([...saved, ...mentionIds])), true);
+                setLocalRevision((value) => value + 1);
             }
         }
-        setStatusAnnouncement("All notifications marked as read.");
+        setStatusAnnouncement(t("All notifications marked as read."));
     }
 
     return (
-        <section id="notifications" className={styles.notificationsContent} aria-label="Notifications">
+        <section id="notifications" className={styles.notificationsContent} aria-label={t("Notifications")}>
             <div className={styles.notificationHeader}>
-                <div className={styles.notificationFilters} role="group" aria-label="Filter notifications">
+                <div className={styles.notificationFilters} role="group" aria-label={t("Filter notifications")}>
                     <button type="button" aria-pressed={!unreadOnly} onClick={() => setUnreadOnly(false)}>
-                        All
+                        {t("All")}
                     </button>
                     <button type="button" aria-pressed={unreadOnly} onClick={() => setUnreadOnly(true)}>
-                        Unread · {unreadCount}
+                        {t("Unread")} · {formatNumber(unreadCount)}
                     </button>
                 </div>
 
@@ -250,7 +277,7 @@ export default function WorkspaceNotifications({
                         onClick={markAllAsRead}
                     >
                         <CheckCheck size={15} aria-hidden="true" />
-                        <span>Mark all as read</span>
+                        <span>{t("Mark all as read")}</span>
                     </button>
                 )}
             </div>
@@ -259,25 +286,25 @@ export default function WorkspaceNotifications({
                 {statusAnnouncement}
             </div>
 
-            {assignmentError && <p role="alert">{assignmentError}</p>}
+            {assignmentError && <p role="alert">{translateError(assignmentError)}</p>}
             {!loading && !error && visibleAssignments.map((assignment) => (
                 <article className={styles.assignmentCard} key={assignment.id}>
-                    <h3>Project manager assignment</h3>
+                    <h3>{t("Project manager assignment")}</h3>
                     <p>{assignment.projectName} · {assignment.projectKey}</p>
-                    <p>Assigned by {assignment.assignedBy}</p>
+                    <p>{t("Assigned by {name}", { name: assignment.assignedBy })}</p>
                     {assignment.status === "PENDING" ? (
                         <div className={styles.assignmentActions}>
                             <button type="button" className="devsphere-button" disabled={respondingId === assignment.id}
-                                onClick={() => respond(assignment, false)}>Decline</button>
+                                onClick={() => respond(assignment, false)}>{t("Decline")}</button>
                             <button type="button" className="devsphere-button devsphere-button-primary" disabled={respondingId === assignment.id}
-                                onClick={() => respond(assignment, true)}>Accept PM role</button>
+                                onClick={() => respond(assignment, true)}>{t("Accept PM role")}</button>
                         </div>
                     ) : (
                         <div className={styles.assignmentActions}>
-                            <span role="status">{assignment.status === "ACCEPTED" ? "PM role accepted" : "PM assignment declined"}</span>
+                            <span role="status">{t(assignment.status === "ACCEPTED" ? "PM role accepted" : "PM assignment declined")}</span>
                             {assignment.status === "ACCEPTED" && (
                                 <Link className="devsphere-button devsphere-button-primary"
-                                    href={`/w/${encodeURIComponent(assignment.slug)}/projects`}>Open Project</Link>
+                                    href={`/w/${encodeURIComponent(assignment.slug)}/projects`}>{t("Open project")}</Link>
                             )}
                         </div>
                     )}
@@ -311,12 +338,12 @@ export default function WorkspaceNotifications({
             ) : visibleGroups.length > 0 ? (
                 visibleGroups.map(({ label, visibleRows, items }) => (
                     <div className={styles.notificationGroup} key={label}>
-                        <h2>{label}</h2>
+                        <h2>{t(label)}</h2>
                         <div
                             className={styles.notificationScroll}
                             style={{ "--notification-visible-rows": visibleRows }}
                             role="region"
-                            aria-label={`${label} notifications`}
+                            aria-label={`${t(label)} ${t("notifications")}`}
                             tabIndex={0}
                         >
                             <ul>
@@ -326,16 +353,16 @@ export default function WorkspaceNotifications({
                                             <Icon size={18} aria-hidden="true" />
                                         </span>
                                         <div className={styles.notificationText}>
-                                            <h3>{title}</h3>
-                                            <p>{body}</p>
-                                            {relatedWorkItem && <p>Related work item · {relatedWorkItem.key} · {relatedWorkItem.title}</p>}
+                                            <h3>{t(title)}</h3>
+                                            <p>{t(body)}</p>
+                                            {relatedWorkItem && <p>{t("Related work item")} · {relatedWorkItem.key} · {relatedWorkItem.title}</p>}
                                             <small className={styles.notificationContext}>
                                                 {workspace}
                                                 <span className={styles.notificationSeparator} aria-hidden="true">·</span>
-                                                {category}
+                                                {t(category)}
                                             </small>
                                             {href && <Link href={href} className={styles.notificationTaskLink} onClick={() => markItemAsRead(id, title, true)}>
-                                                Open task
+                                                {t("Open task")}
                                             </Link>}
                                         </div>
                                         <div className={styles.notificationMeta}>
@@ -343,8 +370,8 @@ export default function WorkspaceNotifications({
                                             {unread && (
                                                 <button
                                                     type="button"
-                                                    aria-label={`Mark as read: ${title}`}
-                                                    title="Mark as read"
+                                                    aria-label={`${t("Mark as read")}: ${t(title)}`}
+                                                    title={t("Mark as read")}
                                                     onClick={() => markItemAsRead(id, title, Boolean(href))}
                                                 >
                                                     <Check size={16} aria-hidden="true" />
@@ -360,4 +387,4 @@ export default function WorkspaceNotifications({
             ) : null}
         </section>
     );
-}
+});

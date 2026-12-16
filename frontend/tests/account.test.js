@@ -16,6 +16,8 @@ test('profile updates use the loaded version and trim only the supported display
 test('notification deep links reject external, protocol-relative, control-character and API URLs', () => {
     for (const value of [null, '', 'https://evil.example', '//evil.example', '/\\evil.example', '/\nevil.example', '/api/v1/users/me', 'javascript:alert(1)']) assert.equal(safeNotificationLink(value), null);
     assert.equal(safeNotificationLink('/w/delivery/projects?section=board#task'), '/w/delivery/projects?section=board#task');
+    assert.equal(safeNotificationLink('/w/delivery/./projects?section=board#task'), '/w/delivery/projects?section=board#task');
+    assert.equal(safeNotificationLink('/api?type=notification'), null);
 });
 
 test('account failures give distinct permission, conflict and throttling states', () => {

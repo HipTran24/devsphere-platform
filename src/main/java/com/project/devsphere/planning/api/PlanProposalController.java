@@ -9,6 +9,7 @@ import com.project.devsphere.planning.api.dto.AsyncSolveResponse;
 import com.project.devsphere.planning.api.dto.CreatePlanProposalRequest;
 import com.project.devsphere.planning.api.dto.DeadlineConfirmationRequest;
 import com.project.devsphere.planning.api.dto.DeadlineConsentResponse;
+import com.project.devsphere.planning.api.dto.PendingDeadlineReviewResponse;
 import com.project.devsphere.planning.api.dto.PlanProposalPreviewResponse;
 import com.project.devsphere.planning.api.dto.PlanProposalResponse;
 import com.project.devsphere.planning.api.dto.SolveProposalRequest;
@@ -18,6 +19,7 @@ import com.project.devsphere.planning.application.PlanProposalService;
 import com.project.devsphere.solver.application.SolverBusyException;
 import jakarta.validation.Valid;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
@@ -135,6 +137,15 @@ public class PlanProposalController {
 
         PlanProposalResponse response = proposalService.approveProposal(principal, workspaceId, projectId, proposalId, request);
         return ResponseEntity.ok(response);
+    }
+
+    @GetMapping("/pending-deadline-reviews")
+    public ResponseEntity<List<PendingDeadlineReviewResponse>> listPendingDeadlineReviews(
+            @AuthenticationPrincipal SessionService.Principal principal,
+            @PathVariable UUID workspaceId,
+            @PathVariable UUID projectId) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(proposalService.listPendingDeadlineReviews(principal, workspaceId, projectId));
     }
 
     @GetMapping("/{proposalId}/deadline-consent")

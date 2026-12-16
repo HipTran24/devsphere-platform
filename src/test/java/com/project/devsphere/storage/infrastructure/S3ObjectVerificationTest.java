@@ -2,6 +2,8 @@ package com.project.devsphere.storage.infrastructure;
 
 import com.project.devsphere.identity.application.AccessPolicy;
 import com.project.devsphere.identity.application.SessionService;
+import com.project.devsphere.identity.application.ProjectScope;
+import com.project.devsphere.identity.domain.ProjectRole;
 import com.project.devsphere.storage.application.AttachmentService;
 import com.project.devsphere.storage.application.StorageException;
 import com.project.devsphere.storage.application.StorageProvider;
@@ -213,10 +215,13 @@ class S3ObjectVerificationTest {
         UUID attachmentId = UUID.randomUUID();
         SessionService.Principal principal = new SessionService.Principal(UUID.randomUUID(), UUID.randomUUID(), "PM", "USER");
 
+        when(accessPolicy.requireProjectMember(principal, workspaceId, projectId))
+                .thenReturn(new ProjectScope(workspaceId, projectId, principal.userId(), java.util.Set.of(ProjectRole.PM)));
         Attachment attachment = new Attachment();
         attachment.setId(attachmentId);
         attachment.setWorkspaceId(workspaceId);
         attachment.setProjectId(projectId);
+        attachment.setUploadedBy(principal.userId());
         attachment.setStorageKey("workspaces/w/projects/p/attachments/a/spec.pdf");
         attachment.setScanStatus(Attachment.ScanStatus.PENDING);
         attachment.setVisibility(Attachment.Visibility.INTERNAL);

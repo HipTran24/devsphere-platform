@@ -18,7 +18,7 @@
     font-size: 14px;
 }
 :global([data-theme="light"]) .shell {
-    --account-canvas: #fff;
+    --account-canvas: var(--surface-canvas);
     --account-panel: var(--surface-panel, #fff);
     --account-nav: var(--surface-nav, #f7f9f9);
     --account-raised: var(--surface-raised, #eef3f2);
@@ -27,16 +27,25 @@
     --account-border: var(--line-subtle, #cbd7d4);
     --account-accent: var(--action-accent, #087c70);
     --account-on-accent: var(--action-text, #fff);
-    --account-focus: var(--focus-ring, #005e55);
+    --account-focus: var(--focus-ring-color);
     --account-selected: var(--surface-selected, #d9f2ed);
     --account-success: var(--status-good, #17683f);
     --account-danger: var(--status-danger, #a52a2a);
+}
+
+:global(html[data-theme="light"]) .panel {
+    box-shadow: var(--shadow-panel);
+}
+
+:global(html[data-theme="light"]) :is(.form input:not([readonly]), .languageSelect) {
+    background: var(--surface-panel);
+    border-color: var(--line-control);
 }
 .main a { color: var(--account-accent); text-decoration: none; }
 .main a:hover { text-decoration: underline; }
 .header { min-height: 80px; border-bottom: 1px solid var(--account-border); padding: 16px 36px; display: flex; justify-content: space-between; align-items: center; gap: 20px; background: var(--account-nav); }
 .header a { text-decoration: none; color: var(--account-text); }
-.brand { display: inline-flex; align-items: center; font-size: 17px; font-weight: 700; letter-spacing: .04em; }
+.brand { display: inline-flex; align-items: center; gap: 9px; font-size: 17px; font-weight: 750; letter-spacing: -.04em; }
 .headerActions { display: flex; gap: 24px; align-items: center; }
 .layout { max-width: 1240px; margin: 0 auto; display: grid; grid-template-columns: 228px minmax(0, 1fr); min-height: calc(100vh - 81px); }
 .sidebar { padding: 40px 20px; border-right: 1px solid var(--account-border); }
@@ -58,6 +67,8 @@
 .form label { margin-bottom: 9px; font-weight: 600; }
 .form input { height: 46px; border-radius: 8px; padding: 10px 13px; border: 1px solid var(--account-border); color: var(--account-text); background: var(--account-canvas); font: inherit; width: 100%; }
 .form input[readonly] { background: var(--account-raised); color: var(--account-muted); }
+.languageSelect { width: min(100%, 260px); min-height: 44px; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--account-border); background: var(--account-canvas); color: var(--account-text); font: inherit; }
+.languageSelect:focus-visible { outline: 2px solid var(--account-focus); outline-offset: 4px; }
 .hint { color: var(--account-muted); font-size: 13px; margin: 10px 0 24px; }
 .main button { display: inline-flex; justify-content: center; align-items: center; gap: 7px; border-radius: 8px; border: 1px solid var(--account-border); padding: 10px 14px; min-height: 42px; background: var(--account-raised); color: var(--account-text); font: inherit; cursor: pointer; }
 .main button:hover:not(:disabled) { border-color: var(--account-accent); }

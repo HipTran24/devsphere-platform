@@ -2,9 +2,19 @@
 
 import { Component } from "react";
 import Link from "next/link";
+import { useLocale } from "../../features/appearance/LocaleProvider";
 import ErrorState from "./ErrorState";
 import { formatUiError } from "./uiStateHelpers";
 import styles from "./UiStates.module.css";
+
+function BoundaryBackToLogin() {
+    const { t } = useLocale();
+    return (
+        <Link href="/login" className={styles.secondaryAction}>
+            {t("Back to Sign In")}
+        </Link>
+    );
+}
 
 export default class AppErrorBoundary extends Component {
     constructor(props) {
@@ -43,11 +53,7 @@ export default class AppErrorBoundary extends Component {
                         code={formatted.code}
                         onRetry={this.handleReset}
                         retryLabel="Try again"
-                        actions={
-                            <Link href="/login" className={styles.secondaryAction}>
-                                Back to Sign In
-                            </Link>
-                        }
+                        actions={<BoundaryBackToLogin />}
                     />
                 </main>
             );

@@ -40,7 +40,7 @@ export function availableProjectLinks(slug, roles) {
     const scheduled = manager || roles.includes("DEVELOPER");
     return Object.fromEntries(Object.entries(projectSections)
         .filter(([key]) => {
-            if (["planning", "milestones"].includes(key)) return manager;
+            if (["planning", "milestones", "client", "settings", "workspace-members"].includes(key)) return manager;
             if (["gantt", "capacity"].includes(key)) return scheduled;
             return true;
         })

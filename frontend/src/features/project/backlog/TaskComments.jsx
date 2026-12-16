@@ -1,12 +1,11 @@
 import { Ellipsis, Pencil, Send, Trash2 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
+import { useLocale } from "../../appearance/LocaleProvider";
 import { avatarInitials, avatarStyle } from "../../../lib/avatar";
 import { findTaskMentions, taskCommentLimit } from "./task-comments";
 import backlogStyles from "./ProjectBacklogTree.module.css";
 import reviewStyles from "./TaskReviewControls.module.css";
 import styles from "./TaskComments.module.css";
-
-const dateFormat = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short" });
 
 function CommentAvatar({ person }) {
     return (
@@ -241,6 +240,7 @@ function CommentActions({ editing, onEdit, onDelete }) {
 }
 
 export default function TaskComments({ comments = [], authorEmail, mentionMembers, onSave }) {
+    const { t, formatDateTime } = useLocale();
     const [editor, setEditor] = useState(null);
     const [editBody, setEditBody] = useState("");
     const [replyTarget, setReplyTarget] = useState(null);
@@ -303,8 +303,8 @@ export default function TaskComments({ comments = [], authorEmail, mentionMember
                 <div className={styles.commentHeader}>
                     <div className={styles.meta}>
                         <strong>{comment.authorName}</strong>
-                        <time dateTime={comment.createdAt}>{dateFormat.format(new Date(comment.createdAt))}</time>
-                        {comment.editedAt && <span>Edited</span>}
+                        <time dateTime={comment.createdAt}>{formatDateTime(comment.createdAt)}</time>
+                        {comment.editedAt && <span>{t("Edited")}</span>}
                     </div>
                     {canEdit && <CommentActions editing={editor?.id === comment.id}
                         onEdit={(trigger) => editInComposer(trigger, comment)}

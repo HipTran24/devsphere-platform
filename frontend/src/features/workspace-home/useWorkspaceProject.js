@@ -1,25 +1,14 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback } from "react";
+import useRefreshableResource from "../../hooks/useRefreshableResource";
 import { isProjectManager, readProject, sampleProject, workspaceList } from "./demo-workspaces";
 import { discoverProject } from "./workspace-project-api";
 
 export default function useWorkspaceProject(slug, userId, { setup = false } = {}) {
-    const [attempt, setAttempt] = useState(0);
-    const [result, setResult] = useState(null);
-    const key = JSON.stringify([userId, slug, setup, attempt]);
-    useEffect(() => {
-        let active = true;
-        discoverProject(slug, userId, { setup, isCurrent: () => active }).then(
-            (connection) => { if (active) setResult({ key, connection }); },
-            (error) => { if (active) setResult({ key, error }); },
-        );
-        return () => { active = false; };
-    }, [key, setup, slug, userId]);
-    return {
-        ...(result?.key === key ? result : { loading: true }),
-        retry: () => setAttempt((previous) => previous + 1),
-    };
+    const load = useCallback((signal) => discoverProject(slug, userId, { setup, signal }), [slug, userId, setup]);
+    const { data, reload, ...resource } = useRefreshableResource(load, { interval: 0 });
+    return { ...resource, connection: data, retry: reload };
 }
 
 

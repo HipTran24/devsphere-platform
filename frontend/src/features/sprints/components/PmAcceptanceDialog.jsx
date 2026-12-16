@@ -92,7 +92,7 @@ export default function PmAcceptanceDialog({
       >
         <div className={styles.header}>
           <div className={styles.titleArea}>
-            <ShieldCheck size={18} color="#2dd4bf" aria-hidden="true" />
+            <ShieldCheck size={18} style={{ color: "var(--color-primary)" }} aria-hidden="true" />
             <h3 id="pm-dialog-title" className={styles.title}>
               PM Acceptance Flow (In Review → Done)
             </h3>
@@ -140,7 +140,7 @@ export default function PmAcceptanceDialog({
                     <li>Peer Review: Approved with positive code review verdict</li>
                     <li>Acceptance Criteria: All required criteria satisfied</li>
                   </ul>
-                  <p style={{ margin: 0, fontSize: "13px", color: "#6ee7b7" }}>
+                  <p style={{ margin: 0, fontSize: "13px", color: "var(--status-good)" }}>
                     This task satisfies all engineering standards and is ready for final PM completion.
                   </p>
                 </div>
@@ -158,7 +158,7 @@ export default function PmAcceptanceDialog({
                   {blockers.length > 0 && (
                     <ul className={styles.gateDetailsList}>
                       {blockers.map((b, idx) => (
-                        <li key={idx} style={{ color: "#fca5a5" }}>
+                        <li key={idx} style={{ color: "var(--color-error)" }}>
                           {b}
                         </li>
                       ))}
@@ -188,8 +188,8 @@ export default function PmAcceptanceDialog({
             <div
               style={{
                 fontSize: "12px",
-                color: "#f87171",
-                background: "rgba(239, 68, 68, 0.12)",
+                color: "var(--color-error)",
+                background: "color-mix(in srgb, var(--color-error) 12%, transparent)",
                 padding: "8px 12px",
                 borderRadius: "6px",
               }}

@@ -3,6 +3,7 @@
 import { useCallback, useState } from "react";
 import { GripVertical } from "lucide-react";
 import Link from "next/link";
+import { useLocale } from "../../appearance/LocaleProvider";
 import { projectHref } from "../project-routes";
 import {
     ActionFeedback, Choice, DataView, Field, formValues, NoRecords, SectionHeader, Status, Submit,
@@ -12,18 +13,29 @@ import { getWorkActions, label, workHierarchy, workPriorities, workStatuses, wor
 import styles from "./Delivery.module.css";
 import WorkEvidence from "./WorkEvidence";
 
+const childTypes = {
+    EPIC: ["USER_STORY"],
+    USER_STORY: ["TASK", "BUG"],
+    TASK: ["SUBTASK"],
+    BUG: ["SUBTASK"],
+};
+
 export default function WorkDelivery({ api, access, userId, members, board, linkedTaskId, slug }) {
+    const { t } = useLocale();
     const [selectedId, setSelectedId] = useState(linkedTaskId);
     const [draft, setDraft] = useState(null);
     const [editing, setEditing] = useState(false);
     const [query, setQuery] = useState("");
+    const [statusFilter, setStatusFilter] = useState("");
+    const [typeFilter, setTypeFilter] = useState("");
+    const [mineOnly, setMineOnly] = useState(false);
     const action = useDeliveryAction();
-    const load = useCallback(async () => {
-        const [items, sprints] = await Promise.all([api.workItems(), board ? api.sprints() : []]);
+    const load = useCallback(async (signal) => {
+        const [items, sprints] = await Promise.all([api.workItems(signal), board ? api.sprints(signal) : []]);
         return { items, activeSprint: sprints.find(({ status }) => status === "ACTIVE") };
     }, [api, board]);
-    const data = useDeliveryData(load, action.revision);
-    const canCreate = access.pm || access.developer;
+    const data = useDeliveryData(load, action.revision, editing);
+    const canCreate = access.pm || access.developer || access.qa;
     const title = board ? "Board" : "Backlog";
 
     function openItem(id) {
@@ -36,30 +48,49 @@ export default function WorkDelivery({ api, access, userId, members, board, link
         <>
             <SectionHeader title={title}>
                 {board && <div className={styles.actions}>
-                    <Link className={styles.button} href={projectHref(slug, "sprints")}>Open Sprints</Link>
-                    <Link className={styles.button} href={projectHref(slug, "backlog")}>Open Backlog</Link>
+                    <Link className={styles.button} href={projectHref(slug, "sprints")}>{t("Open Sprints")}</Link>
+                    <Link className={styles.button} href={projectHref(slug, "backlog")}>{t("Open Backlog")}</Link>
                 </div>}
                 {!board && canCreate && <button type="button" className={styles.primary}
-                    onClick={() => { setDraft({}); setEditing(false); }}>New work item</button>}
+                    onClick={() => { setDraft({}); setEditing(false); }}>{t("New work item")}</button>}
             </SectionHeader>
-            {!board && <div className={styles.toolbar}>
-                <Field label="Search backlog" type="search" value={query} onChange={(event) => setQuery(event.target.value)} />
-            </div>}
+            <div className={styles.toolbar}>
+                {!board && <Field label="Search backlog" type="search" value={query} onChange={(event) => setQuery(event.target.value)} />}
+                <Choice label="Status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
+                    <option value="">{t("All statuses")}</option>
+                    {workStatuses.map((value) => <option key={value} value={value}>{t(label(value))}</option>)}
+                </Choice>
+                <Choice label="Type" value={typeFilter} onChange={(event) => setTypeFilter(event.target.value)}>
+                    <option value="">{t("All types")}</option>
+                    {workTypes.map((value) => <option key={value} value={value}>{t(label(value))}</option>)}
+                </Choice>
+                <button type="button" className={styles.button} aria-pressed={mineOnly} onClick={() => setMineOnly((value) => !value)}>
+                    {t("Assigned to me")}
+                </button>
+            </div>
             <ActionFeedback action={action} />
             <DataView result={data} noun={board ? "active sprint board" : "backlog"}>
                 {({ items, activeSprint }) => {
-                    const scopedItems = board ? items.filter(({ sprintId }) => activeSprint && sprintId === activeSprint.id) : items;
-                    const item = scopedItems.find(({ id }) => id === selectedId);
+                    const sprintItems = board ? items.filter(({ sprintId }) => activeSprint && sprintId === activeSprint.id) : items;
+                    const scopedItems = sprintItems.filter((candidate) => (
+                        (!statusFilter || candidate.status === statusFilter)
+                        && (!typeFilter || candidate.type === typeFilter)
+                        && (!mineOnly || candidate.assigneeId === userId)
+                    ));
+                    const item = sprintItems.find(({ id }) => id === selectedId);
                     const match = query.trim().toLowerCase();
                     const matches = workHierarchy(scopedItems).filter(({ item }) => `${item.itemKey} ${item.title}`.toLowerCase().includes(match));
+                    const activeFilters = Boolean(match || statusFilter || typeFilter || mineOnly);
                     const activeDetail = draft || (editing && item)
                         ? <WorkEditor key={editing ? `${item.id}-${item.version}` : draft.parentId ?? "new"}
-                            api={api} draft={draft} editing={editing ? item : null} items={items} action={action}
+                            api={api} access={access} draft={draft} editing={editing ? item : null} items={items} action={action}
                             onCancel={() => { setEditing(false); setDraft(null); }} onSave={openItem} />
                         : item && (
                             <WorkDetail key={item.id} api={api} access={access} userId={userId} members={members}
                                 item={item} items={items} action={action} onEdit={() => setEditing(true)}
-                                onDecompose={!board && canCreate ? () => setDraft({ parentId: item.id, requirementId: item.requirementId }) : undefined} />
+                                onDecompose={!board && childTypes[item.type] && (access.pm ||
+                                    (access.developer && item.assigneeId === userId && childTypes[item.type].includes("SUBTASK")))
+                                    ? () => setDraft({ parentId: item.id, parentType: item.type, requirementId: item.requirementId }) : undefined} />
                         );
                     if (board) {
                         if (!activeSprint) return <NoRecords title="No active sprint" description="Start a sprint in Sprints to use the board." />;
@@ -75,14 +106,14 @@ export default function WorkDelivery({ api, access, userId, members, board, link
                     return (
                         <div className={styles.columns}>
                             {matches.length ? (
-                                <section className={styles.panel} aria-label="Work item hierarchy">
+                                <section className={styles.panel} aria-label={t("Work item hierarchy")}>
                                     <ul className={styles.list}>{matches.map(({ item: row, depth }) => (
                                         <li key={row.id} style={{ paddingInlineStart: `${Math.min(depth, 5) * .7}rem` }}>
                                             <WorkRow item={row} selected={selectedId === row.id} onOpen={openItem} />
                                         </li>
                                     ))}</ul>
                                 </section>
-                            ) : <NoRecords title={match ? "No matching work items" : "No work items yet"} />}
+                            ) : <NoRecords title={activeFilters ? "No matching work items" : "No work items yet"} />}
                             {activeDetail ?? (linkedTaskId && selectedId === linkedTaskId && !item &&
                                 <NoRecords title="Work item unavailable" description="The linked item is no longer available in this backlog." />)}
                         </div>
@@ -96,6 +127,7 @@ export default function WorkDelivery({ api, access, userId, members, board, link
 const workDragType = "application/x-devsphere-work-item";
 
 function SprintBoard({ items, access, userId, selectedId, onOpen, action, api }) {
+    const { t } = useLocale();
     const [draggingId, setDraggingId] = useState(null);
     const draggedItem = items.find((item) => item.id === draggingId);
     const targetStatus = draggedItem ? getWorkActions(draggedItem, access, userId).nextStatus : null;
@@ -106,12 +138,12 @@ function SprintBoard({ items, access, userId, selectedId, onOpen, action, api })
     }
 
     return (
-        <div className={styles.board} aria-label="Active sprint board">
+        <div className={styles.board} aria-label={t("Active sprint board")}>
             {workStatuses.map((status) => {
                 const lane = items.filter((item) => item.status === status);
                 const canDrop = targetStatus === status && !action.pending;
                 return (
-                    <section className={`${styles.panel} ${styles.lane}`} key={status} aria-label={label(status)}
+                    <section className={`${styles.panel} ${styles.lane}`} key={status} aria-label={t(label(status))}
                         data-drop-target={canDrop}
                         onDragOver={(event) => {
                             if (!canDrop || !event.dataTransfer.types.includes(workDragType)) return;
@@ -124,13 +156,13 @@ function SprintBoard({ items, access, userId, selectedId, onOpen, action, api })
                             setDraggingId(null);
                             move(draggedItem, status);
                         }}>
-                        <h3>{label(status)} <span className={styles.subtle}>{lane.length}</span></h3>
+                        <h3>{t(label(status))} <span className={styles.subtle}>{lane.length}</span></h3>
                         <ul className={styles.list}>{lane.map((item) => {
                             const nextStatus = getWorkActions(item, access, userId).nextStatus;
                             return (
                                 <li key={item.id} className={styles.boardCard}>
                                     {nextStatus && <span className={styles.dragHandle} draggable={!action.pending}
-                                        title={`Drag ${item.itemKey} to ${label(nextStatus)}`}
+                                        title={t("Drag {key} to {status}", { key: item.itemKey, status: t(label(nextStatus)) })}
                                         onDragStart={(event) => {
                                             if (action.pending) {
                                                 event.preventDefault();
@@ -145,8 +177,8 @@ function SprintBoard({ items, access, userId, selectedId, onOpen, action, api })
                                     </span>}
                                     <WorkRow item={item} selected={selectedId === item.id} onOpen={onOpen} />
                                     {nextStatus && <button type="button" className={styles.boardMove} disabled={action.pending}
-                                        aria-label={`${moveLabel(nextStatus)} for ${item.itemKey}`}
-                                        onClick={() => move(item, nextStatus)}>{moveLabel(nextStatus)}</button>}
+                                        aria-label={`${t(moveLabel(nextStatus))} · ${item.itemKey}`}
+                                        onClick={() => move(item, nextStatus)}>{t(moveLabel(nextStatus))}</button>}
                                 </li>
                             );
                         })}</ul>
@@ -162,23 +194,43 @@ function moveLabel(status) {
 }
 
 function WorkRow({ item, selected, onOpen }) {
+    const { t } = useLocale();
     return (
         <button type="button" className={styles.rowButton} aria-pressed={selected} onClick={() => onOpen(item.id)}>
-            <span><span className={styles.identity}>{item.itemKey} · {label(item.type)}</span>{item.title}</span>
+            <span><span className={styles.identity}>{item.itemKey} · {t(label(item.type))}</span>{item.title}</span>
             <Status value={item.isBlocked ? "BLOCKED" : item.status} />
         </button>
     );
 }
 
-function WorkEditor({ api, editing, draft, items, action, onCancel, onSave }) {
+function WorkEditor({ api, access, editing, draft, items, action, onCancel, onSave }) {
+    const { t } = useLocale();
     const requirements = useDeliveryData(api.requirements);
+    const availableTypes = childTypes[draft?.parentType] ?? (access.pm
+        ? workTypes.filter((candidate) => candidate !== "SUBTASK" || items.some((item) => childTypes[item.type]?.includes(candidate)))
+        : ["BUG"]);
+    const [type, setType] = useState(draft?.parentType || !access.pm ? availableTypes[0] : "TASK");
+    const parentOptions = items.filter((item) => childTypes[item.type]?.includes(type) &&
+        (access.pm || type !== "SUBTASK" || draft?.parentId === item.id));
+    if (editing && !access.pm) return <form className={styles.panel} onSubmit={async (event) => {
+        const { remainingMinutes } = formValues(event);
+        if (await action.run(() => api.updateWorkItem(editing, { remainingMinutes: Number(remainingMinutes) }), "Remaining time updated.")) onSave(editing.id);
+    }}>
+        <h2>{t("Update remaining time")}</h2>
+        <Field label="Remaining minutes" name="remainingMinutes" type="number" min="0" step="1"
+            defaultValue={editing.remainingMinutes ?? 0} required />
+        <div className={styles.actions}>
+            <Submit pending={action.pending}>Save remaining time</Submit>
+            <button className={styles.button} disabled={action.pending} type="button" onClick={onCancel}>{t("Cancel")}</button>
+        </div>
+    </form>;
     return (
         <form className={styles.panel} aria-busy={action.pending} onSubmit={async (event) => {
             const { requirementId, parentId, estimateMinutes, ...form } = formValues(event);
             if (!form.title) return;
             const fields = {
                 ...form,
-                ...(requirementId ? { requirementId } : {}),
+                ...(access.pm && requirementId ? { requirementId } : {}),
                 ...(parentId ? { parentId } : {}),
                 ...(estimateMinutes ? { estimateMinutes: Number(estimateMinutes) } : {}),
             };
@@ -187,49 +239,51 @@ function WorkEditor({ api, editing, draft, items, action, onCancel, onSave }) {
                 saved = await (editing ? api.updateWorkItem(editing, fields) : api.createWorkItem(fields));
             }, editing ? "Work item updated." : "Work item created.")) onSave(saved.id);
         }}>
-            <h2>{editing ? "Edit work item" : draft.parentId ? "New child work item" : "New work item"}</h2>
+            <h2>{t(editing ? "Edit work item" : draft.parentId ? "New child work item" : "New work item")}</h2>
             <Field label="Title" name="title" maxLength={255} defaultValue={editing?.title} required />
-            {!editing && <Choice label="Type" name="type" defaultValue="TASK">
-                {workTypes.map((type) => <option key={type} value={type}>{label(type)}</option>)}
+            {!editing && <Choice label="Type" name="type" value={type} onChange={(event) => setType(event.target.value)}>
+                {availableTypes.map((type) => <option key={type} value={type}>{t(label(type))}</option>)}
             </Choice>}
             {!editing && <Choice label="Work kind" name="workKind" defaultValue="NON_CODE">
-                <option value="NON_CODE">Non-code</option><option value="CODE">Code</option>
+                <option value="NON_CODE">{t("Non-code")}</option><option value="CODE">{t("Code")}</option>
             </Choice>}
             <TextField label="Description" name="description" defaultValue={editing?.description} />
             {!editing && <>
-                <Choice label="Parent work item" name="parentId" defaultValue={draft.parentId ?? ""}>
-                    <option value="">None</option>
-                    {items.map((item) => <option key={item.id} value={item.id}>{item.itemKey} {item.title}</option>)}
-                </Choice>
-                <DataView result={requirements} noun="requirements">
+                {draft.parentId ? <input type="hidden" name="parentId" value={draft.parentId}/>
+                    : parentOptions.length > 0 && <Choice key={type} label="Parent work item" name="parentId" defaultValue="" required={type === "SUBTASK"}>
+                        <option value="" disabled={type === "SUBTASK"}>{t(type === "SUBTASK" ? "Choose parent" : "None")}</option>
+                        {parentOptions.map((item) => <option key={item.id} value={item.id}>{item.itemKey} {item.title}</option>)}
+                    </Choice>}
+                {access.pm && <DataView result={requirements} noun="requirements">
                     {(rows) => rows.length > 0 && (
                         <Choice label="Requirement" name="requirementId" defaultValue={draft.requirementId ?? ""}>
-                            <option value="">None</option>
+                            <option value="">{t("None")}</option>
                             {rows.map((item) => <option key={item.id} value={item.id}>{item.code} {item.title}</option>)}
                         </Choice>
                     )}
-                </DataView>
+                </DataView>}
             </>}
             <Choice label="Priority" name="priority" defaultValue={editing?.priority ?? "MEDIUM"}>
-                {workPriorities.map((priority) => <option key={priority} value={priority}>{label(priority)}</option>)}
+                {workPriorities.map((priority) => <option key={priority} value={priority}>{t(label(priority))}</option>)}
             </Choice>
             <Field label="Estimate in minutes" name="estimateMinutes" type="number" min="0" step="1" defaultValue={editing?.estimateMinutes} />
             <div className={styles.actions}>
                 <Submit pending={action.pending}>{editing ? "Save work item" : "Create work item"}</Submit>
-                <button className={styles.button} disabled={action.pending} type="button" onClick={onCancel}>Cancel</button>
+                <button className={styles.button} disabled={action.pending} type="button" onClick={onCancel}>{t("Cancel")}</button>
             </div>
         </form>
     );
 }
 
 function WorkDetail({ api, access, userId, members, item, items, action, onEdit, onDecompose }) {
+    const { t } = useLocale();
     const capabilities = getWorkActions(item, access, userId);
     const [panel, setPanel] = useState(null);
     const assignee = members?.find((person) => (person.userId ?? person.id) === item.assigneeId);
     const parent = items.find(({ id }) => id === item.parentId);
     return (
-        <section className={styles.panel} aria-label="Work item details">
-            <span className={styles.identity}>{item.itemKey} · {label(item.type)}</span>
+        <section className={styles.panel} aria-label={t("Work item details")}>
+            <span className={styles.identity}>{item.itemKey} · {t(label(item.type))}</span>
             <h2>{item.title}</h2>
             <div className={styles.toolbar}>
                 <Status value={item.status} /><Status value={item.priority} />
@@ -237,26 +291,30 @@ function WorkDetail({ api, access, userId, members, item, items, action, onEdit,
             </div>
             {item.description && <p className={styles.text}>{item.description}</p>}
             {item.isBlocked && item.blockedReason && <p className={styles.text}>{item.blockedReason}</p>}
-            {parent && <p className={styles.subtle}>Parent work item {parent.itemKey} {parent.title}</p>}
-            {item.assigneeId && <p className={styles.subtle}>Assigned to {assignee?.displayName ?? (item.assigneeId === userId ? "you" : "project member")}</p>}
+            {parent && <p className={styles.subtle}>{t("Parent work item")} {parent.itemKey} {parent.title}</p>}
+            {item.assigneeId && <p className={styles.subtle}>{t("Assigned to")} {assignee?.displayName ?? t(item.assigneeId === userId ? "you" : "project member")}</p>}
             <div className={styles.actions}>
-                {capabilities.canEdit && <button className={styles.button} type="button" disabled={action.pending} onClick={onEdit}>Edit work item</button>}
-                {onDecompose && <button className={styles.button} type="button" disabled={action.pending} onClick={onDecompose}>Add child item</button>}
+                {capabilities.canEdit && (
+                    <button className={styles.button} type="button" disabled={action.pending} onClick={onEdit}>
+                        {t(access.pm ? "Edit work item" : "Update remaining time")}
+                    </button>
+                )}
+                {onDecompose && <button className={styles.button} type="button" disabled={action.pending} onClick={onDecompose}>{t("Add child item")}</button>}
                 {capabilities.canAssign && <button className={styles.button} type="button" disabled={action.pending}
-                    onClick={() => setPanel(panel === "assign" ? null : "assign")}>Assign developer</button>}
+                    onClick={() => setPanel(panel === "assign" ? null : "assign")}>{t("Assign developer")}</button>}
                 {capabilities.nextStatus && <button className={styles.primary} type="button" disabled={action.pending}
                     onClick={() => action.run(() => api.moveWorkItem(item, capabilities.nextStatus), "Work item moved.")}>
-                    {moveLabel(capabilities.nextStatus)}
+                    {t(moveLabel(capabilities.nextStatus))}
                 </button>}
                 {capabilities.canBlock && <button className={styles.button} type="button" disabled={action.pending} onClick={() => {
                     if (item.isBlocked) action.run(() => api.setBlocked(item, false), "Work item unblocked.");
                     else setPanel(panel === "block" ? null : "block");
-                }}>{item.isBlocked ? "Unblock" : "Block"}</button>}
+                }}>{t(item.isBlocked ? "Unblock" : "Block")}</button>}
                 {capabilities.canReview && <>
                     <button className={styles.primary} type="button" disabled={action.pending}
-                        onClick={() => action.run(() => api.acceptWorkItem(item), "Work item accepted.")}>Accept work</button>
+                        onClick={() => action.run(() => api.acceptWorkItem(item), "Work item accepted.")}>{t("Accept work")}</button>
                     <button className={styles.button} type="button" disabled={action.pending}
-                        onClick={() => setPanel(panel === "reject" ? null : "reject")}>Return to progress</button>
+                        onClick={() => setPanel(panel === "reject" ? null : "reject")}>{t("Return to progress")}</button>
                 </>}
             </div>
             {panel === "assign" && capabilities.canAssign && <AssignDeveloper api={api} item={item} action={action} onSaved={() => setPanel(null)} />}
@@ -279,6 +337,7 @@ function WorkDetail({ api, access, userId, members, item, items, action, onEdit,
 }
 
 function AssignDeveloper({ api, item, action, onSaved }) {
+    const { t } = useLocale();
     const data = useDeliveryData(api.developers);
     return (
         <DataView result={data} noun="active developers">
@@ -287,7 +346,7 @@ function AssignDeveloper({ api, item, action, onSaved }) {
                 if (await action.run(() => api.assignWorkItem(item, assigneeId || null), "Assignment updated.")) onSaved();
             }}>
                 <Choice label="Developer" name="assigneeId" defaultValue={item.assigneeId ?? ""}>
-                    <option value="">Unassigned</option>
+                    <option value="">{t("Unassigned")}</option>
                     {developers.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}
                 </Choice>
                 <Submit pending={action.pending}>Save assignment</Submit>
@@ -297,14 +356,15 @@ function AssignDeveloper({ api, item, action, onSaved }) {
 }
 
 function WorkCriteria({ api, item, access, action }) {
-    const load = useCallback(() => api.criteria(item.id), [api, item.id]);
+    const { t } = useLocale();
+    const load = useCallback((signal) => api.criteria(item.id, signal), [api, item.id]);
     const data = useDeliveryData(load, action.revision);
-    const canVerify = access.pm && item.status !== "DONE";
+    const canVerify = (access.pm || access.qa) && item.status !== "DONE";
     return (
-        <section className={styles.fields} aria-label="Acceptance criteria">
-            <h3>Acceptance criteria</h3>
+        <section className={styles.fields} aria-label={t("Acceptance criteria")}>
+            <h3>{t("Acceptance criteria")}</h3>
             <DataView result={data} noun="acceptance criteria">
-                {(criteria) => criteria.length === 0 ? <p className={styles.subtle}>No acceptance criteria yet.</p> : (
+                {(criteria) => criteria.length === 0 ? <p className={styles.subtle}>{t("No acceptance criteria yet.")}</p> : (
                     <ul className={styles.history}>
                         {criteria.map((criterion) => <li key={criterion.id}>
                             <p className={styles.text}>{criterion.description}</p>
@@ -313,13 +373,13 @@ function WorkCriteria({ api, item, access, action }) {
                                 {canVerify && criterion.evidenceKind === "MANUAL" && criterion.status !== "VERIFIED" && (
                                     <button type="button" className={styles.button} disabled={action.pending}
                                         onClick={() => action.run(() => api.verifyCriterion(item, criterion, "VERIFIED"), "Criterion verified.")}>
-                                        Verify criterion
+                                        {t("Verify criterion")}
                                     </button>
                                 )}
                                 {canVerify && criterion.evidenceKind === "MANUAL" && criterion.status !== "NOT_MET" && (
                                     <button type="button" className={styles.button} disabled={action.pending}
                                         onClick={() => action.run(() => api.verifyCriterion(item, criterion, "NOT_MET"), "Criterion marked not met.")}>
-                                        Mark not met
+                                        {t("Mark not met")}
                                     </button>
                                 )}
                             </div>
@@ -327,7 +387,7 @@ function WorkCriteria({ api, item, access, action }) {
                     </ul>
                 )}
             </DataView>
-            {canVerify && <form className={styles.fields} onSubmit={(event) => {
+            {access.pm && item.status !== "DONE" && <form className={styles.fields} onSubmit={(event) => {
                 const { description } = formValues(event);
                 if (description) action.run(() => api.createCriterion(item, description), "Criterion added.");
             }}>

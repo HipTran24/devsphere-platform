@@ -23,6 +23,63 @@ async function openProjectMembers(page) {
     await expect(page.getByRole("heading", { name: "Project Members" })).toBeVisible();
 }
 
+test("invite email and role controls remain readable in light and dark appearance", async ({ page }) => {
+    await page.addInitScript(() => {
+        const now = Date.now();
+        const user = { id: "pm", email: "invite-manager@example.test", displayName: "Invite Manager" };
+        sessionStorage.setItem("devsphere.demo.session", JSON.stringify({
+            mode: "demo", user, issuedAt: now, expiresAt: now + 3600000,
+        }));
+    });
+    await page.goto("/w/devsphere/projects?section=members");
+    const invite = page.getByRole("button", { name: "Invite member", exact: true });
+    const dialog = page.getByRole("dialog", { name: "Invite member" });
+    const email = dialog.getByRole("textbox", { name: "Email" });
+    const role = dialog.getByRole("button", { name: /^Project role/ });
+    const themeToggle = page.getByRole("button", { name: "Light appearance" });
+    const contrast = (first, second) => {
+        const luminance = (color) => color.match(/\d+/g).slice(0, 3).map(Number).map((value) => value / 255)
+            .map((value) => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4)
+            .reduce((sum, value, index) => sum + value * [.2126, .7152, .0722][index], 0);
+        const [light, dark] = [luminance(first), luminance(second)].sort((a, b) => b - a);
+        return (light + .05) / (dark + .05);
+    };
+
+    for (const theme of ["light", "dark"]) {
+        await themeToggle.click();
+        await invite.click();
+        await expect(dialog).toHaveCSS("color-scheme", theme);
+        await expect(email).toBeFocused();
+        await expect(email).toHaveCSS("outline-style", "solid");
+
+        const field = await email.evaluate((element) => {
+            const style = getComputedStyle(element);
+            return { background: style.backgroundColor, text: style.color, placeholder: getComputedStyle(element, "::placeholder").color,
+                focus: style.outlineColor, surrounding: getComputedStyle(element.closest("dialog")).backgroundColor };
+        });
+        expect(contrast(field.text, field.background)).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(field.placeholder, field.background)).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(field.focus, field.surrounding)).toBeGreaterThanOrEqual(3);
+        await expect(role).toHaveCSS("background-color", field.background);
+        await expect(role).toHaveCSS("color", field.text);
+
+        await email.fill("invalid-email");
+        await dialog.getByRole("button", { name: "Send invite" }).click();
+        await expect(email).toHaveCSS("border-top-color", theme === "light" ? "rgb(146, 36, 40)" : "rgb(255, 90, 101)");
+        await email.fill("new-member@example.test");
+        await dialog.getByRole("button", { name: "Send invite" }).click();
+        await expect(role).toHaveAttribute("data-invalid", "true");
+        await expect(role).toHaveAccessibleDescription("Select a project role.");
+        await role.press("Enter");
+        const choices = dialog.getByRole("group", { name: "Project role options" });
+        await choices.getByRole("button", { name: "Viewer" }).click();
+        await expect(role).toHaveAccessibleName("Project role Viewer");
+        await expect(role).not.toHaveAttribute("data-invalid", "true");
+        await page.keyboard.press("Escape");
+        await expect(dialog).toBeHidden();
+    }
+});
+
 test("members and invitations keep a six-row frame while paging", async ({ page }, testInfo) => {
     test.setTimeout(90000);
     if (testInfo.project.name === "desktop") await page.setViewportSize({ width: 1024, height: 576 });

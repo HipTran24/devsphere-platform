@@ -93,9 +93,10 @@ public class ReportController {
             @PathVariable UUID workspaceId,
             @PathVariable UUID projectId,
             @PathVariable UUID reportId,
-            @RequestParam(defaultValue = "PDF") String format) {
+            @RequestParam(defaultValue = "PDF") String format,
+            @RequestParam(defaultValue = "false") boolean clientView) {
 
-        byte[] fileBytes = reportService.exportReport(principal, workspaceId, projectId, reportId, format);
+        byte[] fileBytes = reportService.exportReport(principal, workspaceId, projectId, reportId, format, clientView);
         String normFormat = format != null ? format.trim().toUpperCase() : "PDF";
 
         MediaType mediaType;
@@ -109,6 +110,7 @@ public class ReportController {
         }
 
         HttpHeaders headers = new HttpHeaders();
+        headers.setCacheControl(CacheControl.noStore());
         headers.setContentType(mediaType);
         headers.setContentDisposition(ContentDisposition.attachment()
                 .filename("report-" + reportId + "." + extension)

@@ -122,6 +122,25 @@ Hệ thống backend đã hoàn thành **100% toàn bộ 29 tính năng** theo �
 * Tuyệt đối ẩn giấu: commit SHA, PR diffs, CI logs, thảo luận kỹ thuật nội bộ, và lịch làm việc/năng lực của lập trình viên.
 * Trigger `ds_milestone_acceptance()` bảo vệ quyền nghiệm thu: chỉ người dùng mang vai trò `CLIENT` mới có quyền gửi quyết định nghiệm thu (`ACCEPT` hoặc `REQUEST_CHANGES`).
 
+#### Vai trò dự án và quyền quản trị
+
+| Vai trò | Phạm vi chính |
+| --- | --- |
+| Project Manager (PM) | Quản lý thành viên, backlog và kế hoạch, công bố dữ liệu, nghiệm thu công việc. |
+| Product Owner (PO) | Quản lý và duyệt yêu cầu nghiệp vụ, xử lý Change Request. |
+| Developer | Thực hiện công việc được giao, báo lỗi và cập nhật bằng chứng kỹ thuật. |
+| QA / Tester | Báo lỗi và xác minh tiêu chí nghiệm thu. |
+| Business Analyst (BA) | Soạn thảo và cập nhật yêu cầu nghiệp vụ. |
+| Scrum Master | Chuẩn bị Sprint, chỉnh phạm vi công việc và điều hành vòng đời Sprint. |
+| Viewer | Đọc các màn hình nội bộ trong dự án. |
+| Client | Xem roadmap, mốc và tóm tắt báo cáo đã công bố, nghiệm thu mốc, gửi và theo dõi Change Request của mình, trao đổi trong kênh Client–PM. Client được chỉ định còn thấy các đề xuất hạn cam kết đang chờ xác nhận. |
+
+Trong **Project → Members → Invite member**, PM có thể chọn hồ sơ chuẩn hoặc **Other** để nhập tên chức danh dài tối đa 80 ký tự và gắn hồ sơ quyền có sẵn. Workspace Owner có thể gửi lời mời **Other** khi phụ trách thiết lập dự án. Quyền của một thành viên đến từ các vai trò đang hiệu lực. Quyền PM được trao qua quy trình bổ nhiệm riêng.
+
+Trong **Reports → Create draft**, phần **Client summary** là nội dung báo cáo dành cho khách hàng. Khi PM công bố báo cáo cho Client, JSON và bản PDF/XLSX của Client chỉ mang dữ liệu công bố. Sau khi nâng cấp V012, các tệp xuất báo cáo cũ giữ phạm vi nội bộ. Client có thể tải lại bản công bố trong portal.
+
+**Administration → Resources** hiển thị số lượng tài nguyên theo nhóm và danh mục Workspace toàn hệ thống. **Operations** hỗ trợ kiểm tra bản sao lưu và chạy lại tác vụ lỗi. **Webhooks** hỗ trợ xử lý lại lượt gửi thất bại. Hoạt động quản trị dùng vai trò System Admin và giữ nguyên ranh giới truy cập nội dung của các Workspace.
+
 ### 4. Bộ Xuất bản Nhị phân Không Phụ thuộc Thư viện Nặng (Zero-Dependency Exporters)
 * Tự sinh định dạng tài liệu **PDF hợp lệ chuẩn ISO 32000** (`%PDF-1.4 ... %%EOF`) và bảng tính **XLSX OpenXML chuẩn ZIP** bằng luồng byte Java thuần (`java.util.zip.ZipOutputStream`).
 * Giảm 45MB dung lượng file JAR và tiết kiệm hơn 80% bộ nhớ Heap so với việc tích hợp các thư viện cồng kềnh như Apache POI hay FlyingSaucer.
@@ -160,6 +179,12 @@ npm run dev
 ```
 
 Frontend dùng API xác thực thật theo mặc định. Đặt `DEVSPHERE_BACKEND_URL` nếu backend chạy trên địa chỉ khác `http://localhost:8080`. Để chạy bản demo riêng, dùng `NEXT_PUBLIC_AUTH_MOCK=true npm run dev`.
+
+Khi chạy bản cục bộ, có thể đặt `NEXT_PUBLIC_DEVSPHERE_LOCAL_ADMIN_EMAIL` lúc build frontend để tên đăng nhập `admin` trỏ đến email của tài khoản quản trị đã tạo. Đây là biến công khai, chỉ nhận địa chỉ email.
+
+Quản trị viên hệ thống vào `/admin` để xem biểu đồ hoạt động theo ngày trong 7 hoặc 30 ngày, phân bố trạng thái tài khoản và các công cụ vận hành. Khu vực này dùng nền tối. Khi trở lại Workspace, ứng dụng dùng chế độ hiển thị đã lưu trên trình duyệt.
+
+Các màn hình Workspace và Project kết nối backend tự kiểm tra dữ liệu mới khi tab đang mở, thường mỗi 30 giây. Khi quay lại tab hoặc kết nối mạng trở lại, frontend chủ động kiểm tra lại. Chat và Thông báo tiếp tục nhận cập nhật qua WebSocket.
 
 Giao diện tối là mặc định. Dùng nút hình mặt trời hoặc mặt trăng để chuyển chế độ và lưu lựa chọn trong trình duyệt. Xem các màn hình, quyền truy cập và cách cấu hình OAuth trong [tài liệu giao diện DevSphere](docs/frontend/frontend-completion.md).
 

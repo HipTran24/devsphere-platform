@@ -37,6 +37,28 @@ test("skip link moves keyboard focus directly to #main-content", async ({ page }
     });
 });
 
+test("mobile project navigation contains keyboard focus and returns it on Escape", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/login");
+    await page.getByRole("button", { name: "Continue with Google", exact: true }).click();
+    await expect(page).toHaveURL(/\/workspace-home$/);
+    await page.goto("/w/devsphere/projects");
+    const trigger = page.getByRole("button", { name: "Project navigation", exact: true });
+    await trigger.focus();
+    await page.keyboard.press("Enter");
+
+    const drawer = page.getByRole("dialog", { name: "Project navigation", exact: true });
+    const close = drawer.getByRole("button", { name: "Close", exact: true });
+    await expect(close).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    expect(await drawer.evaluate((element) => element.contains(document.activeElement))).toBe(true);
+    await page.keyboard.press("Tab");
+    await expect(close).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(drawer).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+});
+
 test("pure keyboard login reaches /workspaces empty state, traps dialog focus, and restores focus on Escape", async ({ page }) => {
     await page.goto("/login");
 

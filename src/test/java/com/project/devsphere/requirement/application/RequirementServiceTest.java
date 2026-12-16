@@ -102,7 +102,7 @@ class RequirementServiceTest {
         assertThat(response.versions()).hasSize(1);
         assertThat(response.versions().get(0).versionNo()).isEqualTo(1);
 
-        verify(accessPolicy).requireProjectRole(pmPrincipal, workspaceId, projectId, ProjectRole.PM);
+        verify(accessPolicy).requireAnyProjectRole(pmPrincipal, workspaceId, projectId, java.util.Set.of(ProjectRole.PM, ProjectRole.PO, ProjectRole.BA));
         verify(jdbcTemplate).update(contains("INSERT INTO requirements"), any(), any(), any(), any(), any(), any(), any(), any(), any());
         verify(jdbcTemplate).update(contains("INSERT INTO requirement_versions"), any(), any(), any(), any(), any(), any());
     }
@@ -122,7 +122,7 @@ class RequirementServiceTest {
 
         assertThat(response).isNotNull();
         assertThat(response.id()).isEqualTo(reqId);
-        verify(accessPolicy).requireProjectMember(pmPrincipal, workspaceId, projectId);
+        verify(accessPolicy).requireInternalProjectMember(pmPrincipal, workspaceId, projectId);
     }
 
     @Test
@@ -183,7 +183,7 @@ class RequirementServiceTest {
         );
 
         assertThat(response).isNotNull();
-        verify(accessPolicy).requireProjectRole(pmPrincipal, workspaceId, projectId, ProjectRole.PM);
+        verify(accessPolicy).requireAnyProjectRole(pmPrincipal, workspaceId, projectId, java.util.Set.of(ProjectRole.PM, ProjectRole.PO, ProjectRole.BA));
         verify(jdbcTemplate).update(contains("INSERT INTO requirement_versions"), any(), eq(projectId), eq(reqId), eq(2), eq("New Desc"), eq("New Acc"), eq("Scope change"), any());
         verify(jdbcTemplate).update(contains("UPDATE requirements"), eq("New Title"), eq("New Desc"), eq(2), any(), eq(reqId), eq(projectId));
     }
@@ -205,7 +205,7 @@ class RequirementServiceTest {
         RequirementResponse response = requirementService.approveRequirement(pmPrincipal, workspaceId, projectId, reqId);
 
         assertThat(response).isNotNull();
-        verify(accessPolicy).requireProjectRole(pmPrincipal, workspaceId, projectId, ProjectRole.PM);
+        verify(accessPolicy).requireAnyProjectRole(pmPrincipal, workspaceId, projectId, java.util.Set.of(ProjectRole.PM, ProjectRole.PO));
         verify(jdbcTemplate).update(contains("UPDATE requirement_versions SET approved_at = ?"), any(), eq(reqId), eq(projectId), eq(2));
         verify(jdbcTemplate).update(contains("UPDATE requirements SET status = 'APPROVED'"), eq(userId), any(), eq(reqId), eq(projectId));
     }

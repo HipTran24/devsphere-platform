@@ -6,6 +6,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
+import { useLocale } from "../../appearance/LocaleProvider";
 import { avatarInitials, avatarStyle } from "../../../lib/avatar";
 import backlogStyles from "../backlog/ProjectBacklogTree.module.css";
 import { sprintStatus } from "../backlog/sprint-lifecycle";
@@ -16,7 +17,6 @@ import TaskInspectionEvidence from "./TaskInspectionEvidence";
 import styles from "./TaskInspector.module.css";
 
 const baseButton = "devsphere-button";
-const dateFormat = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 const displayStatus = (item) => item.blockedReason ? "Blocked" : item.status || "To do";
 
 function assigneeAvatar(person, name = person.displayName || person.email || "") {
@@ -53,6 +53,7 @@ function RelatedTasks({ title, ids, graph, keyFor, onSelect, downstream }) {
 }
 
 function InspectorForm({ item, alerts, graph, keyFor, sprints, assignees, members, slug, titleId, onSelect, onSave, onClose }) {
+    const { t, formatDate } = useLocale();
     const [original, setOriginal] = useState(() => inspectorValues(item, assignees));
     const [draft, setDraft] = useState(original);
     const [submitting, setSubmitting] = useState(false);
@@ -150,7 +151,7 @@ function InspectorForm({ item, alerts, graph, keyFor, sprints, assignees, member
                         <span className={styles.date}>
                             <input type="date" value={draft.dueDate} readOnly={!canEdit} aria-label="Due date"
                                 onChange={(event) => change("dueDate", event.target.value)} />
-                            {due && Number.isFinite(due.getTime()) && <small>{dateFormat.format(due)}</small>}
+                            {due && Number.isFinite(due.getTime()) && <small>{formatDate(due, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}</small>}
                         </span>
                     </label>
                     <div className={styles.field}>
@@ -165,19 +166,19 @@ function InspectorForm({ item, alerts, graph, keyFor, sprints, assignees, member
                     </div>
                 </div>
                 <div className={styles.dependencies}>
-                    {alerts && <section className={styles.alerts} aria-label="Alerts">
-                        <h3>Alerts</h3>
+                    {alerts && <section className={styles.alerts} aria-label={t("Alerts")}>
+                        <h3>{t("Alerts")}</h3>
                         {alerts.overdue > 0 && <div>
-                            <strong>Overdue · {alerts.overdue} {alerts.overdue === 1 ? "day" : "days"}</strong>
-                            <p>Due date {dateFormat.format(new Date(item.dueDate))}</p>
+                            <strong>{t("Overdue")} · {alerts.overdue} {t(alerts.overdue === 1 ? "day" : "days")}</strong>
+                            <p>{t("Due date")} {formatDate(item.dueDate, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}</p>
                         </div>}
                         {alerts.blocked && <div>
-                            <strong>Blocked</strong>
+                            <strong>{t("Blocked")}</strong>
                             {alerts.reasons.map((reason, index) => <p key={index}>{reason}</p>)}
                         </div>}
                     </section>}
-                    <RelatedTasks title="Depends on" ids={[...new Set(item.dependencyIds)]} graph={graph} keyFor={keyFor} onSelect={onSelect} />
-                    <RelatedTasks title="Blocks" ids={(graph.dependents.get(item.id) ?? []).map(({ to }) => to)}
+                    <RelatedTasks title={t("Depends on")} ids={[...new Set(item.dependencyIds)]} graph={graph} keyFor={keyFor} onSelect={onSelect} />
+                    <RelatedTasks title={t("Blocks")} ids={(graph.dependents.get(item.id) ?? []).map(({ to }) => to)}
                         graph={graph} keyFor={keyFor} onSelect={onSelect} downstream />
                     <TaskInspectionEvidence item={item} people={members} />
                 </div>
@@ -185,10 +186,10 @@ function InspectorForm({ item, alerts, graph, keyFor, sprints, assignees, member
             <footer className={styles.footer}>
                 {error && <p role="alert" className={styles.error}>{error}</p>}
                 <div>
-                    <Link className={styles.link} href={href}>Open in Backlog <ArrowUpRight size={14} aria-hidden="true" /></Link>
+                    <Link className={styles.link} href={href}>{t("Open in Backlog")} <ArrowUpRight size={14} aria-hidden="true" /></Link>
                     <button type="submit" className={`${baseButton} ${styles.save}`} disabled={!canEdit || !dirty || submitting} data-saved={saved}>
                         {saved && <Check size={14} aria-hidden="true" />}
-                        <span aria-live="polite">{submitting ? "Saving…" : saved ? "Saved" : "Save changes"}</span>
+                        <span aria-live="polite">{t(submitting ? "Saving…" : saved ? "Saved" : "Save changes")}</span>
                     </button>
                 </div>
             </footer>

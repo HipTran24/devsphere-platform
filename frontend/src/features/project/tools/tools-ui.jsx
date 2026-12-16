@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useLocale } from "../../appearance/LocaleProvider";
+import useRefreshableResource from "../../../hooks/useRefreshableResource";
 import EmptyState from "../../../components/ui/EmptyState";
 import ErrorState from "../../../components/ui/ErrorState";
 import LoadingState from "../../../components/ui/LoadingState";
@@ -8,35 +10,19 @@ import { enumLabel, toolsRead } from "./tools-api.js";
 import styles from "./Tools.module.css";
 
 export function ToolsHeading({ title, description, actions }) {
+    const { t } = useLocale();
     return (
         <header className={styles.heading}>
-            <div><h1>{title}</h1>{description && <p>{description}</p>}</div>
+            <div><h1>{t(title)}</h1>{description && <p>{t(description)}</p>}</div>
             {actions && <div className={styles.actions}>{actions}</div>}
         </header>
     );
 }
 
-export function useToolsResource(scope, path) {
-    const [revision, setRevision] = useState(0);
-    const [result, setResult] = useState(null);
-    const refresh = useCallback(() => setRevision((value) => value + 1), []);
-
-    useEffect(() => {
-        if (!path) return;
-        const controller = new AbortController();
-        toolsRead(scope, path, controller.signal).then(
-            (data) => {
-                if (!controller.signal.aborted) setResult({ scope, path, revision, data });
-            },
-            (error) => {
-                if (!controller.signal.aborted) setResult({ scope, path, revision, error });
-            },
-        );
-        return () => controller.abort();
-    }, [scope, path, revision]);
-
-    const current = result?.scope === scope && result?.path === path && result?.revision === revision ? result : null;
-    return { ...current, loading: Boolean(path && !current), refresh };
+export function useToolsResource(scope, path, options) {
+    const load = useCallback((signal) => toolsRead(scope, path, signal), [scope, path]);
+    const { reload, ...resource } = useRefreshableResource(path ? load : null, options);
+    return { ...resource, refresh: reload };
 }
 
 export function useToolsAction() {
@@ -91,20 +77,33 @@ function describeError(error, fallback) {
 }
 
 export function ToolsActionError({ error, fallback }) {
-    return error ? <p className={styles.error} role="alert">{describeError(error, fallback)}</p> : null;
+    const { t, translateError } = useLocale();
+    if (!error) return null;
+    if (error.status === 429 && error.retryAfterSeconds > 0) {
+        return <p className={styles.error} role="alert">{t("Too many requests. Try again in {seconds} seconds.", { seconds: error.retryAfterSeconds })}</p>;
+    }
+    const text = error.status === 400 || error.status === 401 || error.status === 403 || error.status === 404 || error.status === 409 || error.status === 429 || error.code === "GITHUB_API_UNAVAILABLE"
+        ? t(describeError(error, fallback))
+        : translateError(describeError(error, t(fallback)));
+    return <p className={styles.error} role="alert">{text}</p>;
 }
 
 export function ToolsResource({ resource, label, children }) {
-    if (resource.loading) return <LoadingState variant="inline" label={`Loading ${label}…`} />;
+    const { t } = useLocale();
+    if (resource.loading) return <LoadingState variant="inline" label={t("Loading {noun}…", { noun: t(label) })} />;
     if (resource.error) {
         const status = resource.error.status;
         const retry = status === 0 || status === 408 || status === 409 || status === 429 || status >= 500;
+        const fallback = "Check your connection and try again.";
+        const message = status === 429 && resource.error.retryAfterSeconds > 0
+            ? t("Too many requests. Try again in {seconds} seconds.", { seconds: resource.error.retryAfterSeconds })
+            : t(describeError(resource.error, fallback));
         return (
             <ErrorState
                 compact
                 headingLevel="h3"
-                title={status === 403 ? "Access denied" : `Could not load ${label}`}
-                message={describeError(resource.error, "Check your connection and try again.")}
+                title={status === 403 ? t("Access denied") : t("Could not load {noun}", { noun: t(label) })}
+                message={message}
                 onRetry={retry ? resource.refresh : undefined}
             />
         );
@@ -113,10 +112,12 @@ export function ToolsResource({ resource, label, children }) {
 }
 
 export function ToolsDenied() {
-    return <EmptyState compact title="Project access required" description="This page is available to internal project members." />;
+    const { t } = useLocale();
+    return <EmptyState compact title={t("Project access required")} description={t("This page is available to internal project members.")} />;
 }
 
 export function ToolsStatus({ value, tone }) {
+    const { t } = useLocale();
     const label = tone || ({
         APPROVED: "good", PUBLISHED: "good", PASSED: "good", SUCCESS: "good", PASS: "good",
         FAILED: "bad", FAIL: "bad", FAILURE: "bad", CHANGES_REQUESTED: "bad", REQUIRES_CHANGES: "bad",
@@ -124,7 +125,7 @@ export function ToolsStatus({ value, tone }) {
         PENDING: "warn", PENDING_EVIDENCE: "warn", IN_PROGRESS: "warn", RUNNING: "warn", QUEUED: "warn",
         STALE: "warn", STALE_EVIDENCE: "warn", UNAVAILABLE: "warn",
     }[value] ?? "neutral");
-    return <span className={styles.status} data-tone={label}>{enumLabel(value)}</span>;
+    return <span className={styles.status} data-tone={label}>{t(enumLabel(value))}</span>;
 }
 
 function structuredLabel(key) {
@@ -132,15 +133,16 @@ function structuredLabel(key) {
 }
 
 export function StructuredValue({ value }) {
-    if (value == null) return <span>Unavailable</span>;
-    if (typeof value === "boolean") return value ? "Yes" : "No";
+    const { t } = useLocale();
+    if (value == null) return <span>{t("Unavailable")}</span>;
+    if (typeof value === "boolean") return t(value ? "Yes" : "No");
     if (typeof value === "number" || typeof value === "string") {
         return <span className={styles.textValue}>{value}</span>;
     }
     if (Array.isArray(value)) {
         return value.length ? (
             <ul className={styles.dataList}>{value.map((item, index) => <li key={index}><StructuredValue value={item} /></li>)}</ul>
-        ) : <span>No entries</span>;
+        ) : <span>{t("No entries")}</span>;
     }
     const properties = Object.entries(value);
     return properties.length ? (
@@ -149,5 +151,5 @@ export function StructuredValue({ value }) {
                 <div key={key}><dt>{structuredLabel(key)}</dt><dd><StructuredValue value={child} /></dd></div>
             ))}
         </dl>
-    ) : <span>No entries</span>;
+    ) : <span>{t("No entries")}</span>;
 }

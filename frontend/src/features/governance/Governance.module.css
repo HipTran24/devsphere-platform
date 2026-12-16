@@ -101,3 +101,116 @@
 :global(html[data-theme="light"]) .timeline > li {
     border-left-color: var(--line-control);
 }
+
+.report { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.report p { white-space: pre-wrap; }
+.status:empty { display: none; }
+.clientRequests { margin-top: 24px; }
+.requestHeading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+
+.clientTopBar {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 12px clamp(16px, 3.6vw, 44px);
+    background: var(--surface-nav, #131314);
+    border-bottom: 1px solid var(--line-subtle, #363936);
+}
+.clientTopBrand {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--text-main, var(--color-text));
+    font-size: 16px;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+    text-decoration: none;
+}
+.clientTopActions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.clientKpis {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+    margin: 0 0 22px;
+}
+.clientKpi {
+    display: grid;
+    gap: 8px;
+    padding: 16px 18px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surface);
+}
+.clientKpi dt {
+    font-size: 0.8rem;
+    color: var(--muted);
+    font-weight: 600;
+}
+.clientKpi dd {
+    margin: 0;
+    font-size: clamp(1.35rem, 2.2vw, 1.85rem);
+    font-weight: 800;
+    letter-spacing: -0.04em;
+    font-variant-numeric: tabular-nums;
+}
+.clientProgressTrack {
+    width: 100%;
+    height: 8px;
+    border-radius: 999px;
+    background: var(--raised);
+    overflow: hidden;
+}
+.clientProgressFill {
+    height: 100%;
+    border-radius: inherit;
+    background: var(--accent);
+    transition: width 0.25s ease;
+}
+.healthBadge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    font-weight: 700;
+}
+.healthBadge[data-health="on-track"] {
+    background: color-mix(in srgb, var(--status-good, #10b981) 14%, transparent);
+    color: var(--status-good, #69d9a3);
+}
+.healthBadge[data-health="at-risk"] {
+    background: color-mix(in srgb, var(--status-warning, #f59e0b) 16%, transparent);
+    color: var(--status-warning, #f1c46c);
+}
+.varianceTag {
+    font-size: 0.78rem;
+    font-weight: 600;
+    padding: 3px 8px;
+    border-radius: 6px;
+    background: var(--raised);
+    color: var(--muted);
+}
+.varianceTag[data-late="true"] {
+    background: color-mix(in srgb, var(--status-warning, #f59e0b) 14%, transparent);
+    color: var(--status-warning, #f1c46c);
+}
+@media (max-width: 820px) {
+    .clientKpis {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+@media (max-width: 480px) {
+    .clientKpis {
+        grid-template-columns: 1fr;
+    }
+}

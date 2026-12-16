@@ -42,7 +42,7 @@ public class RequirementService {
             UUID workspaceId,
             UUID projectId,
             CreateRequirementRequest request) {
-        accessPolicy.requireProjectRole(principal, workspaceId, projectId, ProjectRole.PM);
+        accessPolicy.requireAnyProjectRole(principal, workspaceId, projectId, java.util.Set.of(ProjectRole.PM, ProjectRole.PO, ProjectRole.BA));
 
         if (request == null || request.title() == null || request.title().isBlank()) {
             throw WorkspaceProjectException.validationFailed("Title is required");
@@ -169,7 +169,7 @@ public class RequirementService {
             UUID workspaceId,
             UUID projectId,
             Requirement.Status statusFilter) {
-        accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+        accessPolicy.requireInternalProjectMember(principal, workspaceId, projectId);
 
         StringBuilder sql = new StringBuilder("""
                 SELECT r.id, r.project_id, r.code, r.kind, r.parent_requirement_id, r.title, r.description,
@@ -221,7 +221,7 @@ public class RequirementService {
             UUID workspaceId,
             UUID projectId,
             UUID requirementId) {
-        accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+        accessPolicy.requireInternalProjectMember(principal, workspaceId, projectId);
 
         String sql = """
                 SELECT r.id, r.project_id, r.code, r.kind, r.parent_requirement_id, r.title, r.description,
@@ -293,7 +293,7 @@ public class RequirementService {
             UUID projectId,
             UUID requirementId,
             UpdateRequirementRequest request) {
-        accessPolicy.requireProjectRole(principal, workspaceId, projectId, ProjectRole.PM);
+        accessPolicy.requireAnyProjectRole(principal, workspaceId, projectId, java.util.Set.of(ProjectRole.PM, ProjectRole.PO, ProjectRole.BA));
 
         String lockSql = """
                 SELECT id, title, description, current_version, status, version
@@ -381,7 +381,7 @@ public class RequirementService {
             UUID workspaceId,
             UUID projectId,
             UUID requirementId) {
-        accessPolicy.requireProjectRole(principal, workspaceId, projectId, ProjectRole.PM);
+        accessPolicy.requireAnyProjectRole(principal, workspaceId, projectId, java.util.Set.of(ProjectRole.PM, ProjectRole.PO));
 
         String lockSql = "SELECT current_version FROM requirements WHERE id = ? AND project_id = ? FOR UPDATE";
         List<Integer> versions = jdbcTemplate.query(lockSql, (rs, rowNum) -> rs.getInt("current_version"), requirementId, projectId);

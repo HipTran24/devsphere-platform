@@ -120,7 +120,7 @@ public class AcceptanceCriterionService {
             UUID projectId,
             UUID workItemId) {
 
-        accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+        accessPolicy.requireInternalProjectMember(principal, workspaceId, projectId);
 
         String sql = """
                 SELECT id, project_id, work_item_id, position, description, evidence_kind, weight, status, verified_by, verified_at, created_at, updated_at, version
@@ -133,7 +133,7 @@ public class AcceptanceCriterionService {
     }
 
     /**
-     * Verifies an acceptance criterion (PM only).
+     * Records a criterion result from QA or PM.
      */
     @Transactional
     public AcceptanceCriterionResponse verifyCriterion(
@@ -143,7 +143,7 @@ public class AcceptanceCriterionService {
             UUID criterionId,
             VerifyCriterionRequest request) {
 
-        accessPolicy.requireProjectRole(principal, workspaceId, projectId, ProjectRole.PM);
+        accessPolicy.requireAnyProjectRole(principal, workspaceId, projectId, java.util.Set.of(ProjectRole.PM, ProjectRole.QA));
 
         if (request == null || request.status() == null) {
             throw WorkspaceProjectException.validationFailed("Status must not be null");

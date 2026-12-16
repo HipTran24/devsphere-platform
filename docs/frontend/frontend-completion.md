@@ -19,11 +19,15 @@
 
 Sau khi vào dự án từ Workspace Home, menu bên trái hiển thị các mục theo vai trò. Cổng Client tự mở khi tài khoản chỉ có vai trò Client và cung cấp chat trong kênh Client–PM mà tài khoản đã được thêm vào. Tài khoản kiêm nhiều vai trò có quyền theo các vai trò backend cấp trong dự án. Dữ liệu demo dùng chế độ `NEXT_PUBLIC_AUTH_MOCK=true`. Bản xem trước cá nhân được gắn nhãn riêng và truy cập bằng liên kết có `preview=personal`.
 
+Sau khi đăng nhập bằng mật khẩu, System Admin mở trang Administration (`/admin`) theo mặc định. Người dùng thông thường mở Workspace Home. Các liên kết hợp lệ đã cung cấp đích đến lúc đăng nhập vẫn dẫn về đúng trang đó và được kiểm tra quyền khi mở.
+
 ## Giao diện sáng và tối
 
 Nút hình mặt trời hoặc mặt trăng chuyển giao diện sáng và tối. Giao diện tối được chọn mặc định. Trình duyệt ghi nhớ lựa chọn và áp dụng lại ngay khi tải trang. Hai giao diện dùng chung thành phần và dành các màu riêng cho chữ, nền, viền, focus và trạng thái. Thanh Gantt và các bảng rộng có thể cuộn trong vùng nội dung ở màn hình nhỏ.
 
 Giao diện sáng sử dụng nền trắng, chữ xanh đen, nút xanh teal đậm và màu trạng thái riêng. Mục đang mở trên sidebar có nền mint, thanh đánh dấu và chữ đậm. Các đường viền trường nhập và nút phụ vẫn nhìn rõ khi giao diện đặt cạnh nền trắng.
+
+Khung đăng nhập và đăng ký chuyển vị trí hai panel trong 260 ms trên desktop. Trên màn hình nhỏ và khi bật giảm chuyển động, hai trang chuyển trực tiếp. Hộp mời thành viên áp dụng màu nền, chữ, placeholder, autofill và viền focus theo giao diện đang dùng. Menu dự án trên mobile đưa tiêu điểm vào menu khi mở và trả tiêu điểm về nút điều hướng khi đóng.
 
 ## Đường dẫn giữa các màn hình
 
@@ -31,6 +35,12 @@ Giao diện sáng sử dụng nền trắng, chữ xanh đen, nút xanh teal đ�
 - Mục lịch trong Gantt, đường găng, danh sách Sprint và ngữ cảnh Task Chat dẫn tới công việc tương ứng trong Backlog. Board có lối sang Sprint và Backlog. Từ Control Tower có thể mở đúng đề xuất lập lịch lại.
 - Liên kết từ thông báo Chat và quá hạn giải quyết theo workspace, dự án và bản ghi của tài khoản đang đăng nhập. Khi quyền hoặc bản ghi thay đổi, trang hiển thị trạng thái không khả dụng. Các URL Backlog, Gantt, Sprints và Plan Approval cũ đưa phiên thật về trang dự án tương ứng.
 - PM và các vai trò nội bộ giữ sidebar khi xem Client Portal. Client chỉ thấy cổng công bố và kênh Chat được cấp quyền. Liên kết Milestone cũ mở Client Portal khi chạy bản production. Workspace Owner và ứng viên PM có thể đi tới Settings để hoàn tất đề cử.
+
+## Quản trị và đăng xuất
+
+`/admin` dùng logo và điều hướng của DevSphere với sidebar riêng cho Tổng quan, Người dùng, Nhật ký, Vận hành, Webhook và Sử dụng AI. Giao diện quản trị dùng nền tối. Biểu đồ chính hiển thị số sự kiện audit từng ngày trong 7 hoặc 30 ngày theo UTC, gồm ngày không có sự kiện. Mở **Xem số liệu từng ngày** để đọc số đếm chính xác. Các biểu đồ bên dưới hiển thị số sự kiện theo thao tác và tỷ lệ tài khoản đang hoạt động, đang chờ hoặc đã khóa. Tổng quan đọc các số liệu từ Admin API.
+
+Khi đăng xuất, frontend xóa quyền truy cập trong bộ nhớ, thông báo cho các tab cùng origin và yêu cầu backend thu hồi phiên. Nếu máy chủ chưa xác nhận, trình duyệt giữ trạng thái đã đăng xuất cho đến lần đăng nhập tiếp theo. Khi một trang được khôi phục từ bộ nhớ lịch sử, giao diện bảo vệ chỉ xuất hiện sau khi xác thực lại phiên.
 
 ## Google OAuth và GitHub Identity
 
@@ -49,9 +59,15 @@ Backend ký URL theo bucket AWS S3 được cấu hình qua `AWS_REGION` và `S3
 
 Chat và trung tâm thông báo dùng `/ws` cùng origin. Khi triển khai trên hostname riêng, cấu hình `DEVSPHERE_REALTIME_ALLOWED_ORIGIN_PATTERNS` với origin HTTPS cụ thể của ứng dụng và chuyển tiếp WebSocket Upgrade tại reverse proxy.
 
+Workspace, Backlog, Board, Sprint, Gantt, Control Tower và các màn hình đọc dữ liệu dự án tự kiểm tra dữ liệu mỗi 30 giây khi tab hiển thị và có mạng. Quay lại tab hoặc có kết nối trở lại cũng kích hoạt kiểm tra. Yêu cầu nền giữ kết quả gần nhất khi gặp lỗi tạm thời và xóa dữ liệu nếu máy chủ báo hết quyền truy cập hoặc bản ghi không còn. Các trình sửa có phiên bản như task, requirement, milestone và Project Settings tạm dừng cập nhật phần đang chỉnh để giữ bản nháp. Chat và Thông báo ưu tiên WebSocket, với lượt đọc nền bổ sung cho tin nhắn mới nhất và hộp thông báo.
+
 ## Kiểm chứng
 
+Lượt rà soát frontend bao gồm các luồng xác thực, Workspace, tài khoản, quản trị và các tab dự án trên desktop và mobile. Các kiểm tra tự động về khả năng tiếp cận được bổ sung bằng đo tương phản của trường email và kiểm thử bàn phím. Phạm vi kiểm thử giao diện với dữ liệu mô phỏng không bao gồm nghiệm thu SMTP, S3, OAuth hoặc WebSocket trên máy chủ triển khai. Một số màn hình báo cáo và công việc vẫn có nội dung tiếng Anh khi chọn tiếng Việt.
+
 Chạy các lệnh kiểm tra trong [README](../../README.md). Bộ Playwright mặc định dùng phiên mock để kiểm tra hành vi trình duyệt, desktop/mobile và hai giao diện. Kiểm thử PostgreSQL cho API lịch kiểm tra việc đọc đúng phiên bản đã áp dụng và quyền truy cập theo workspace, dự án và phân công. Các lượt kiểm tra trên Spring Boot và PostgreSQL cục bộ sử dụng tài khoản và CSDL dùng riêng cho kiểm thử.
+
+Lượt kiểm tra quản trị trên Chrome với Spring Boot xác nhận sáu màn hình nhận dữ liệu từ API, khoảng audit 7 và 30 ngày trả đúng số liệu, và hộp thoại quản trị trả tiêu điểm về nút đã mở. Kiểm thử đăng xuất bao gồm thu hồi phiên từ Admin và Workspace, nút Back khi Chrome khôi phục trang từ bộ nhớ, nhiều tab cùng phiên và trường hợp yêu cầu đăng xuất bị gián đoạn.
 
 Các luồng có nhà cung cấp bên ngoài cần môi trường tương ứng để nghiệm thu OAuth, GitHub App, S3, SMTP và AI. Danh sách giao diện này ghi nhận các màn hình và thao tác được nối vào ứng dụng.
 

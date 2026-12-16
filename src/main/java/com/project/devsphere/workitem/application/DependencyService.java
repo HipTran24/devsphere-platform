@@ -123,7 +123,7 @@ public class DependencyService {
             UUID workspaceId,
             UUID projectId) {
 
-        accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+        accessPolicy.requireInternalProjectMember(principal, workspaceId, projectId);
 
         String sql = """
                 SELECT id, project_id, predecessor_id, successor_id, link_type, lag_minutes, created_at

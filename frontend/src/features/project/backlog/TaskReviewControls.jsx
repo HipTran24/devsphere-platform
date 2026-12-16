@@ -1,5 +1,6 @@
 import { ArrowDownRight, ArrowUpRight, Check, ChevronRight, Flag, Play, Send, Undo2 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
+import { useLocale } from "../../appearance/LocaleProvider";
 import { avatarInitials, avatarStyle } from "../../../lib/avatar";
 import {
     attachedPullRequestUrls, criterionPermissions, criterionStatus, criterionStatusLabels, definitionOfDoneLabels, evidenceTypes, hasSubmissionEvidence,
@@ -45,7 +46,6 @@ const actionClasses = {
     approve: styles.whiteAction,
 };
 const actionIcons = { start: Play, block: Flag, submit: Send, requestChanges: Undo2, reopen: Undo2, approve: Check };
-const historyDate = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short" });
 const noRelatedWorkItem = { value: "", label: "Select a work item" };
 const submissionRequirementsLabel = "What to submit";
 const defaultDefinition = { value: "", label: "Use existing review rules" };
@@ -445,22 +445,23 @@ function AssignmentPerson({ assignee, peopleById }) {
 }
 
 export function TaskReviewHistory({ entries, people = [] }) {
+    const { t, formatDateTime } = useLocale();
     const newestFirst = entries.toReversed().sort((first, second) => second.at.localeCompare(first.at));
     const peopleById = new Map(people.map((person) => [person.id, person]));
     return (
         <ol className={styles.history}>
             {newestFirst.map(({ action, actor, at, reason, relatedWorkItem, description, kind, decision, fromAssignee, toAssignee }, index) => (
                 <li key={`${at}-${index}`} className={action === "changeAssignee" ? styles.assignmentEntry : undefined}>
-                    <strong>{historyLabels[action]}</strong>
+                    <strong>{t(historyLabels[action])}</strong>
                     {action === "changeAssignee" && <div className={styles.assignmentTransition}>
                         <AssignmentPerson assignee={fromAssignee} peopleById={peopleById} />
                         <span className={styles.hint}>→</span>
                         <AssignmentPerson assignee={toAssignee} peopleById={peopleById} />
                     </div>}
-                    <span className={styles.hint}>{action === "changeAssignee" && "Changed by "}{actor} · <time dateTime={at}>{historyDate.format(new Date(at))}</time></span>
+                    <span className={styles.hint}>{action === "changeAssignee" && `${t("Changed by")} `}{actor} · <time dateTime={at}>{formatDateTime(at)}</time></span>
                     {reason && <span>{reason}</span>}
-                    {action === "verifyCriterion" && <span>{description} · {evidenceTypes[kind]} · {criterionStatusLabels[decision] ?? decision}</span>}
-                    {relatedWorkItem && <span>Related work item · {relatedWorkItem.key} · {relatedWorkItem.title}</span>}
+                    {action === "verifyCriterion" && <span>{description} · {t(evidenceTypes[kind])} · {t(criterionStatusLabels[decision] ?? decision)}</span>}
+                    {relatedWorkItem && <span>{t("Related work item")} · {relatedWorkItem.key} · {relatedWorkItem.title}</span>}
                 </li>
             ))}
         </ol>

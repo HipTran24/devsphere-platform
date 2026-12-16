@@ -647,6 +647,15 @@ public class PlanProposalApprovalIntegrationTest {
             UUID noChange = insertProposal(projectId, pmUser, "APPROVED", "OPTIMAL", false, null, pmUser, null);
             String designatedAuth = "Bearer " + issueAccessToken(designated);
             String otherAuth = "Bearer " + issueAccessToken(otherClient);
+            String pending = "/api/v1/workspaces/{w}/projects/{p}/plan-proposals/pending-deadline-reviews";
+            mvc.perform(get(pending, workspaceId, projectId).header(HttpHeaders.AUTHORIZATION, designatedAuth))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.length()").value(1))
+                    .andExpect(jsonPath("$[0].proposalId").value(approved.toString()))
+                    .andExpect(jsonPath("$[0].proposedDeadline").value(proposed.toString()));
+            mvc.perform(get(pending, workspaceId, projectId).header(HttpHeaders.AUTHORIZATION, otherAuth))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+
             String path = "/api/v1/workspaces/{w}/projects/{p}/plan-proposals/{id}/deadline-consent";
             for (UUID id : List.of(draft, approved, noChange, UUID.randomUUID())) {
                 String authorization = id.equals(approved) ? otherAuth : designatedAuth;

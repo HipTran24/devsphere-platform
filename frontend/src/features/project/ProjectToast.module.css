@@ -11,11 +11,11 @@
     align-items: start;
     gap: 8px;
     padding: 12px;
-    border: 1px solid var(--requirement-border, light-dark(#c4d3cf, #30302e));
+    border: 1px solid var(--requirement-border, light-dark(var(--line-subtle), #30302e));
     border-radius: 10px;
     background: var(--color-card);
     color: var(--color-text);
-    box-shadow: 0 8px 24px rgb(0 0 0 / 40%);
+    box-shadow: var(--shadow-popover, 0 8px 24px rgb(0 0 0 / 40%));
 }
 
 .toast[data-tone="error"] {

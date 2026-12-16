@@ -289,10 +289,7 @@ public class ReportService {
             String typeFilter) {
 
         ProjectScope scope = accessPolicy.requireProjectMember(principal, workspaceId, projectId);
-        boolean isClientOnly = scope.hasRole(ProjectRole.CLIENT)
-                && !scope.hasRole(ProjectRole.PM)
-                && !scope.hasRole(ProjectRole.DEVELOPER)
-                && !scope.hasRole(ProjectRole.VIEWER);
+        boolean isClientOnly = scope.hasRole(ProjectRole.CLIENT) && !scope.hasAnyRole(ProjectRole.INTERNAL);
 
         if (isClientOnly) {
             List<ReportResponse> published = jdbcTemplate.query("""
@@ -322,7 +319,7 @@ public class ReportService {
                     ),
                     projectId
             );
-            return published.stream()
+            return published.stream().map(ReportResponse::forClient)
                     .filter(r -> typeFilter == null || typeFilter.isBlank()
                             || (r.type() != null && r.type().equalsIgnoreCase(typeFilter.trim())))
                     .toList();
@@ -346,16 +343,18 @@ public class ReportService {
         Report report = reportRepository.findByIdAndProjectId(reportId, projectId)
                 .orElseThrow(() -> ReportException.notFound("Report not found: " + reportId));
 
-        boolean isClientOnly = scope.hasRole(ProjectRole.CLIENT)
-                && !scope.hasRole(ProjectRole.PM)
-                && !scope.hasRole(ProjectRole.DEVELOPER)
-                && !scope.hasRole(ProjectRole.VIEWER);
+        boolean isClientOnly = scope.hasRole(ProjectRole.CLIENT) && !scope.hasAnyRole(ProjectRole.INTERNAL);
 
         if (isClientOnly && (!Boolean.TRUE.equals(report.getVisibleToClient()) || report.getStatus() != Report.Status.PUBLISHED)) {
             throw ReportException.accessDenied("Report is not published or visible to client: " + reportId);
         }
 
-        return ReportResponse.from(report);
+        ReportResponse response = ReportResponse.from(report);
+        return isClientOnly ? response.forClient() : response;
+    }
+
+    private Map<String, Object> exportContent(Report report, boolean isClientOnly) {
+        return isClientOnly ? ReportResponse.publishedContent(report.getContent()) : report.getContent();
     }
 
     @Transactional(readOnly = true)
@@ -365,17 +364,25 @@ public class ReportService {
             UUID projectId,
             UUID reportId,
             String format) {
+        return exportReport(principal, workspaceId, projectId, reportId, format, false);
+    }
+
+    @Transactional(readOnly = true)
+    public byte[] exportReport(
+            SessionService.Principal principal,
+            UUID workspaceId,
+            UUID projectId,
+            UUID reportId,
+            String format,
+            boolean clientView) {
 
         ProjectScope scope = accessPolicy.requireProjectMember(principal, workspaceId, projectId);
         Report report = reportRepository.findByIdAndProjectId(reportId, projectId)
                 .orElseThrow(() -> ReportException.notFound("Report not found: " + reportId));
 
-        boolean isClientOnly = scope.hasRole(ProjectRole.CLIENT)
-                && !scope.hasRole(ProjectRole.PM)
-                && !scope.hasRole(ProjectRole.DEVELOPER)
-                && !scope.hasRole(ProjectRole.VIEWER);
+        boolean publicCopy = clientView || !scope.hasAnyRole(ProjectRole.INTERNAL);
 
-        if (isClientOnly && (!Boolean.TRUE.equals(report.getVisibleToClient()) || report.getStatus() != Report.Status.PUBLISHED)) {
+        if (publicCopy && (!Boolean.TRUE.equals(report.getVisibleToClient()) || report.getStatus() != Report.Status.PUBLISHED)) {
             throw ReportException.accessDenied("Report is not published or visible to client: " + reportId);
         }
 
@@ -386,9 +393,9 @@ public class ReportService {
 
         String normFormat = format != null ? format.trim().toUpperCase(Locale.ROOT) : "PDF";
         if ("PDF".equals(normFormat)) {
-            return ReportExportGenerator.generatePdf(report, projectName);
+            return ReportExportGenerator.generatePdf(report, projectName, exportContent(report, publicCopy));
         } else if ("XLSX".equals(normFormat)) {
-            return ReportExportGenerator.generateXlsx(report, projectName);
+            return ReportExportGenerator.generateXlsx(report, projectName, exportContent(report, publicCopy));
         } else {
             throw ReportException.invalidInput("Unsupported export format: " + format + ". Allowed: PDF, XLSX");
         }
@@ -410,9 +417,11 @@ public class ReportService {
             Report report = reportRepository.findByIdAndProjectId(reportId, projectId)
                     .orElseThrow(() -> ReportException.notFound("Report not found: " + reportId));
 
-            boolean isClientOnly = scope.hasRole(ProjectRole.CLIENT)
-                    && !scope.hasRole(ProjectRole.PM)
-                    && !scope.hasRole(ProjectRole.DEVELOPER);
+            boolean canCreateInternal = scope.hasAnyRole(ProjectRole.INTERNAL);
+            if (!canCreateInternal && !scope.hasRole(ProjectRole.CLIENT)) {
+                throw ReportException.accessDenied("A contributor or client role is required to create a report attachment");
+            }
+            boolean isClientOnly = !canCreateInternal;
 
             if (isClientOnly && (!Boolean.TRUE.equals(report.getVisibleToClient()) || report.getStatus() != Report.Status.PUBLISHED)) {
                 throw ReportException.accessDenied("Report is not published or visible to client: " + reportId);
@@ -428,11 +437,11 @@ public class ReportService {
             String contentType;
             String extension;
             if ("PDF".equals(normFormat)) {
-                fileBytes = ReportExportGenerator.generatePdf(report, projectName);
+                fileBytes = ReportExportGenerator.generatePdf(report, projectName, exportContent(report, isClientOnly));
                 contentType = PDF_CONTENT_TYPE;
                 extension = "pdf";
             } else if ("XLSX".equals(normFormat)) {
-                fileBytes = ReportExportGenerator.generateXlsx(report, projectName);
+                fileBytes = ReportExportGenerator.generateXlsx(report, projectName, exportContent(report, isClientOnly));
                 contentType = XLSX_CONTENT_TYPE;
                 extension = "xlsx";
             } else {
@@ -445,7 +454,7 @@ public class ReportService {
 
             String sha256 = sha256Hex(fileBytes);
             String filename = "report-" + reportId + "." + extension;
-            Attachment.Visibility visibility = (report.getStatus() == Report.Status.PUBLISHED && Boolean.TRUE.equals(report.getVisibleToClient()))
+            Attachment.Visibility visibility = isClientOnly
                     ? Attachment.Visibility.CLIENT_SHARED
                     : Attachment.Visibility.INTERNAL;
             String storageKey = String.format("workspaces/%s/projects/%s/attachments/%s/%s",

@@ -12,16 +12,16 @@ paths:
       - $ref: '#/components/parameters/Workspace'
       - $ref: '#/components/parameters/Project'
     get:
-      summary: List project invitations as the project manager
+      summary: List project invitations
       responses:
         '200':
-          description: Project invitations, newest first.
+          description: Project invitations newest first. Workspace Owners without PM see their own named invitations.
           content:
             application/json:
               schema:
                 type: array
                 items: {$ref: '#/components/schemas/Invitation'}
-        '403': {description: Active project manager role required.}
+        '403': {description: A PM role or ownership of the workspace for named invitations is required.}
     post:
       summary: Create an invitation and queue its email
       requestBody:
@@ -33,11 +33,12 @@ paths:
               required: [email, role]
               properties:
                 email: {type: string, format: email, maxLength: 254}
+                position: {type: string, minLength: 1, maxLength: 80, description: Custom title for the selected permission profile.}
                 role: {$ref: '#/components/schemas/Role'}
       responses:
         '201': {$ref: '#/components/responses/Invitation'}
         '400': {description: Invalid email or role.}
-        '403': {description: Active project manager role required.}
+        '403': {description: A PM role or ownership of the workspace for named invitations is required.}
         '409': {description: Duplicate invitation, active member, or ineligible project state.}
         '429': {$ref: '#/components/responses/RateLimited'}
   /workspaces/{workspaceId}/projects/{projectId}/invitations/{id}:
@@ -46,10 +47,10 @@ paths:
       - $ref: '#/components/parameters/Project'
       - $ref: '#/components/parameters/InvitationId'
     delete:
-      summary: Revoke a pending invitation as the project manager
+      summary: Revoke a pending invitation
       responses:
         '200': {$ref: '#/components/responses/Invitation'}
-        '403': {description: Active project manager role required.}
+        '403': {description: A PM role or ownership of the workspace for named invitations is required.}
         '404': {description: No matching invitation in this project.}
         '409': {description: Invitation already resolved.}
         '410': {description: Invitation expired.}
@@ -62,7 +63,7 @@ paths:
       summary: Queue a new email attempt without extending the invitation
       responses:
         '202': {$ref: '#/components/responses/Invitation'}
-        '403': {description: Active project manager role required.}
+        '403': {description: A PM role or ownership of the workspace for named invitations is required.}
         '404': {description: No matching invitation in this project.}
         '409': {description: Invitation already resolved, project ineligible, or current delivery still queued.}
         '410': {description: Invitation expired.}
@@ -125,7 +126,7 @@ components:
     RecipientNotFound:
       description: The invitation is unavailable for this account.
   schemas:
-    Role: {type: string, enum: [DEVELOPER, CLIENT, VIEWER]}
+    Role: {type: string, enum: [DEVELOPER, CLIENT, VIEWER, PO, QA, BA, SCRUM_MASTER]}
     Invitation:
       type: object
       required: [id, workspaceId, workspaceSlug, projectId, projectName, email, role, status, deliveryStatus, expiresAt, resendAt]
@@ -137,6 +138,7 @@ components:
         projectName: {type: string}
         email: {type: string, format: email}
         role: {$ref: '#/components/schemas/Role'}
+        position: {type: [string, 'null'], maxLength: 80}
         status: {type: string, enum: [PENDING, ACCEPTED, DECLINED, EXPIRED, REVOKED]}
         deliveryStatus:
           type: string

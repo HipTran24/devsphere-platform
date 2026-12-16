@@ -438,11 +438,11 @@ export function formatShift(delayDays) {
 /**
  * Formats date into readable string (e.g. "Nov 25, 2026")
  */
-export function formatDate(val, options = { month: 'short', day: 'numeric', year: 'numeric' }) {
+export function formatDate(val, options = { month: 'short', day: 'numeric', year: 'numeric' }, locale = 'en') {
   if (!val) return '—';
   try {
     const d = toValidDate(val);
-    return d.toLocaleDateString('en-US', options);
+    return d.toLocaleDateString(locale === 'vi' ? 'vi-VN' : 'en-US', options);
   } catch {
     return '—';
   }

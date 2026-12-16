@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
+import { useLocale } from "../../appearance/LocaleProvider";
 import {
     ActionFeedback, Choice, DataView, Field, formValues, NoRecords, SectionHeader, Status,
     Submit, TextField, useDeliveryAction, useDeliveryData,
@@ -9,22 +10,26 @@ import { displayDate } from "./delivery-model";
 import styles from "./Delivery.module.css";
 
 export default function RequirementsDelivery({ api, access, initialTab }) {
+    const { t } = useLocale();
     const [tab, setTab] = useState(initialTab);
+    const canManageChanges = access.pm || access.po;
+    const showChanges = canManageChanges && tab === "Change Requests";
     return (
         <>
             <SectionHeader title="Requirements" />
-            <nav className={styles.toolbar} aria-label="Requirements views">
+            {canManageChanges && <nav className={styles.toolbar} aria-label={t("Requirements views")}>
                 {["Requirements", "Change Requests"].map((name) => (
                     <button key={name} type="button" className={styles.button} aria-pressed={tab === name}
-                        onClick={() => setTab(name)}>{name}</button>
+                        onClick={() => setTab(name)}>{t(name)}</button>
                 ))}
-            </nav>
-            {tab === "Requirements" ? <Requirements api={api} access={access} /> : <ChangeRequests api={api} access={access} />}
+            </nav>}
+            {showChanges ? <ChangeRequests api={api} /> : <Requirements api={api} access={access} />}
         </>
     );
 }
 
 function Requirements({ api, access }) {
+    const { t } = useLocale();
     const [mode, setMode] = useState(null);
     const [selectedId, setSelectedId] = useState(null);
     const action = useDeliveryAction();
@@ -32,14 +37,14 @@ function Requirements({ api, access }) {
 
     return (
         <>
-            {access.pm && <div className={styles.toolbar}><button type="button" className={styles.primary}
-                onClick={() => { setSelectedId(null); setMode("create"); }}>New requirement</button></div>}
+            {(access.pm || access.po || access.ba) && <div className={styles.toolbar}><button type="button" className={styles.primary}
+                onClick={() => { setSelectedId(null); setMode("create"); }}>{t("New requirement")}</button></div>}
             <ActionFeedback action={action} />
             <DataView result={data} noun="requirements">
                 {(items) => (
                     <div className={styles.columns}>
                         {items.length ? (
-                            <section className={styles.panel} aria-label="Requirements list">
+                            <section className={styles.panel} aria-label={t("Requirements list")}>
                                 <ul className={styles.list}>
                                     {items.map((item) => (
                                         <li key={item.id}>
@@ -71,8 +76,9 @@ function Requirements({ api, access }) {
 }
 
 function RequirementDetail({ id, items, api, access, action, editing, setMode }) {
-    const load = useCallback(() => api.requirement(id), [api, id]);
-    const data = useDeliveryData(load, action.revision);
+    const { locale, t } = useLocale();
+    const load = useCallback((signal) => api.requirement(id, signal), [api, id]);
+    const data = useDeliveryData(load, action.revision, editing);
     return (
         <DataView result={data} noun="requirement details">
             {(item) => editing ? (
@@ -81,27 +87,27 @@ function RequirementDetail({ id, items, api, access, action, editing, setMode })
                         if (await action.run(() => api.updateRequirement(item, fields), "Draft version saved.")) setMode(null);
                     }} />
             ) : (
-                <section className={styles.panel} aria-label="Requirement details">
+                <section className={styles.panel} aria-label={t("Requirement details")}>
                     <h2>{item.title}</h2>
                     <div className={styles.toolbar}><span className={styles.identity}>{item.code}</span><Status value={item.status} /></div>
                     {item.description && <p className={styles.text}>{item.description}</p>}
-                    {item.acceptanceSummary && <><h3>Acceptance summary</h3><p className={styles.text}>{item.acceptanceSummary}</p></>}
-                    {item.parentRequirementId && <p className={styles.subtle}>Parent requirement {items.find(({ id }) => id === item.parentRequirementId)?.code}</p>}
-                    {access.pm && (
+                    {item.acceptanceSummary && <><h3>{t("Acceptance summary")}</h3><p className={styles.text}>{item.acceptanceSummary}</p></>}
+                    {item.parentRequirementId && <p className={styles.subtle}>{t("Parent requirement")} {items.find(({ id }) => id === item.parentRequirementId)?.code}</p>}
+                    {(access.pm || access.po || access.ba) && (
                         <div className={styles.actions}>
-                            <button type="button" className={styles.button} disabled={action.pending} onClick={() => setMode("edit")}>Edit requirement</button>
-                            {item.status === "DRAFT" && <button type="button" className={styles.primary} disabled={action.pending}
-                                onClick={() => action.run(() => api.approveRequirement(item.id), "Requirement approved.")}>Approve requirement</button>}
+                            <button type="button" className={styles.button} disabled={action.pending} onClick={() => setMode("edit")}>{t("Edit requirement")}</button>
+                            {(access.pm || access.po) && item.status === "DRAFT" && <button type="button" className={styles.primary} disabled={action.pending}
+                                onClick={() => action.run(() => api.approveRequirement(item.id), "Requirement approved.")}>{t("Approve requirement")}</button>}
                         </div>
                     )}
                     {item.versions?.length > 0 && (
                         <div>
-                            <h3>Version history</h3>
+                            <h3>{t("Version history")}</h3>
                             <ol className={styles.history}>
                                 {item.versions.map((version) => (
                                     <li key={version.id}>
                                         <details>
-                                            <summary>Version {version.versionNo} · {version.approvedAt ? "Approved" : "Draft"} · {displayDate(version.createdAt)}</summary>
+                                            <summary>{t("Version {version}", { version: version.versionNo })} · {t(version.approvedAt ? "Approved" : "Draft")} · {displayDate(version.createdAt, locale)}</summary>
                                             {version.changeReason && <p className={styles.subtle}>{version.changeReason}</p>}
                                             {version.description && <p className={styles.text}>{version.description}</p>}
                                             {version.acceptanceSummary && <p className={styles.text}>{version.acceptanceSummary}</p>}
@@ -118,33 +124,35 @@ function RequirementDetail({ id, items, api, access, action, editing, setMode })
 }
 
 function RequirementForm({ item, items = [], action, onCancel, submit }) {
+    const { t } = useLocale();
     return (
         <form className={styles.panel} aria-busy={action.pending} onSubmit={(event) => {
             const { parentRequirementId, ...fields } = formValues(event);
             if (!fields.title) return;
             submit({ ...fields, parentRequirementId: parentRequirementId || undefined });
         }}>
-            <h2>{item ? "Edit requirement" : "New requirement"}</h2>
+            <h2>{t(item ? "Edit requirement" : "New requirement")}</h2>
             <Field label="Title" name="title" defaultValue={item?.title} maxLength={220} required />
-            <label className={styles.field}>Description<textarea name="description" rows={4} defaultValue={item?.description} /></label>
-            <label className={styles.field}>Acceptance summary<textarea name="acceptanceSummary" rows={3} defaultValue={item?.acceptanceSummary} /></label>
-            {item ? <label className={styles.field}>Reason for revision<input name="changeReason" /></label>
+            <label className={styles.field}>{t("Description")}<textarea name="description" rows={4} defaultValue={item?.description} /></label>
+            <label className={styles.field}>{t("Acceptance summary")}<textarea name="acceptanceSummary" rows={3} defaultValue={item?.acceptanceSummary} /></label>
+            {item ? <label className={styles.field}>{t("Reason for revision")}<input name="changeReason" /></label>
                 : items.length > 0 && (
-                    <label className={styles.field}>Parent requirement
-                        <select name="parentRequirementId"><option value="">None</option>
+                    <label className={styles.field}>{t("Parent requirement")}
+                        <select name="parentRequirementId"><option value="">{t("None")}</option>
                             {items.map((parent) => <option key={parent.id} value={parent.id}>{parent.code} {parent.title}</option>)}
                         </select>
                     </label>
                 )}
             <div className={styles.actions}>
                 <Submit pending={action.pending}>{item ? "Save draft version" : "Create requirement"}</Submit>
-                <button className={styles.button} type="button" disabled={action.pending} onClick={onCancel}>Cancel</button>
+                <button className={styles.button} type="button" disabled={action.pending} onClick={onCancel}>{t("Cancel")}</button>
             </div>
         </form>
     );
 }
 
-function ChangeRequests({ api, access }) {
+function ChangeRequests({ api }) {
+    const { t } = useLocale();
     const action = useDeliveryAction();
     const data = useDeliveryData(api.changeRequests, action.revision);
     const requirements = useDeliveryData(api.requirements);
@@ -152,8 +160,8 @@ function ChangeRequests({ api, access }) {
     const [creating, setCreating] = useState(false);
     return (
         <>
-            {access.pm && <div className={styles.toolbar}><button type="button" className={styles.primary}
-                onClick={() => { setCreating(true); setSelected(null); }}>New change request</button></div>}
+            <div className={styles.toolbar}><button type="button" className={styles.primary}
+                onClick={() => { setCreating(true); setSelected(null); }}>{t("New change request")}</button></div>
             <ActionFeedback action={action} />
             <DataView result={data} noun="change requests">
                 {(items) => {
@@ -161,7 +169,7 @@ function ChangeRequests({ api, access }) {
                     return (
                         <div className={styles.columns}>
                             {items.length ? (
-                                <section className={styles.panel} aria-label="Change requests">
+                                <section className={styles.panel} aria-label={t("Change requests")}>
                                     <ul className={styles.list}>
                                         {items.map((item) => <li key={item.id}>
                                             <button className={styles.rowButton} type="button" aria-pressed={selected === item.id}
@@ -186,38 +194,38 @@ function ChangeRequests({ api, access }) {
                                             setCreating(false);
                                         }
                                     }}>
-                                        <h2>New change request</h2>
+                                        <h2>{t("New change request")}</h2>
                                         <Field label="Title" name="title" maxLength={220} required />
                                         <TextField label="Description" name="description" />
                                         <Choice label="Target requirement" name="targetRequirementId">
-                                            <option value="">None</option>
+                                            <option value="">{t("None")}</option>
                                             {targets.map((target) => <option key={target.id} value={target.id}>{target.code} {target.title}</option>)}
                                         </Choice>
                                         <div className={styles.actions}>
                                             <Submit pending={action.pending}>Create change request</Submit>
-                                            <button type="button" disabled={action.pending} className={styles.button} onClick={() => setCreating(false)}>Cancel</button>
+                                            <button type="button" disabled={action.pending} className={styles.button} onClick={() => setCreating(false)}>{t("Cancel")}</button>
                                         </div>
                                     </form>}
                                 </DataView>
                             ) : request && (
-                                <section className={styles.panel} aria-label="Change request details">
+                                <section className={styles.panel} aria-label={t("Change request details")}>
                                     <h2>{request.title}</h2>
                                     <Status value={request.changeRequestStatus} />
                                     {request.description && <p className={styles.text}>{request.description}</p>}
                                     {request.targetRequirementId && <p className={styles.subtle}>
-                                        Target requirement {requirements.value?.find(({ id }) => id === request.targetRequirementId)?.code ?? "unavailable"}
+                                        {t("Target requirement")} {requirements.value?.find(({ id }) => id === request.targetRequirementId)?.code ?? t("unavailable")}
                                     </p>}
                                     {request.decisionReason && <p className={styles.text}>{request.decisionReason}</p>}
-                                    {request.proposalId && <p className={styles.subtle}>A draft planning proposal was created.</p>}
-                                    {access.pm && request.changeRequestStatus === "PENDING" && (
+                                    {request.proposalId && <p className={styles.subtle}>{t("A draft planning proposal was created.")}</p>}
+                                    {request.changeRequestStatus === "PENDING" && (
                                         <form className={styles.fields} key={request.id} onSubmit={(event) => {
                                             const fields = formValues(event);
                                             action.run(() => api.decideChangeRequest(request, fields), "Decision saved.");
                                         }}>
                                             <Choice label="Decision" name="decision" required defaultValue="">
-                                                <option value="" disabled>Choose decision</option>
-                                                <option value="APPROVED">Approve</option><option value="REJECTED">Reject</option>
-                                                <option value="DEFERRED">Defer</option>
+                                                <option value="" disabled>{t("Choose decision")}</option>
+                                                <option value="APPROVED">{t("Approve")}</option><option value="REJECTED">{t("Reject")}</option>
+                                                <option value="DEFERRED">{t("Defer")}</option>
                                             </Choice>
                                             <TextField label="Decision reason" name="decisionReason" />
                                             <Submit pending={action.pending}>Save decision</Submit>

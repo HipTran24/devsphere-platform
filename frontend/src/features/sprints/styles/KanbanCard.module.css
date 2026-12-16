@@ -1,6 +1,6 @@
 .card {
-  background: light-dark(#f5f8f7, #1b1b1f);
-  border: 1px solid light-dark(#c4d3cf, #2e2e33);
+  background: light-dark(var(--surface-canvas), #1b1b1f);
+  border: 1px solid light-dark(var(--line-subtle), #2e2e33);
   border-radius: 8px;
   padding: 14px;
   display: flex;
@@ -12,7 +12,7 @@
 }
 
 .card:hover {
-  border-color: light-dark(#c4d3cf, #4b4b53);
+  border-color: light-dark(var(--line-subtle), #4b4b53);
   transform: translateY(-2px);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
 }
@@ -24,7 +24,7 @@
 
 .cardBlocked {
   border-color: rgba(239, 68, 68, 0.6);
-  background: light-dark(#f5f8f7, #1f1818);
+  background: light-dark(var(--surface-canvas), #1f1818);
 }
 
 .cardBlocked:hover {
@@ -48,8 +48,8 @@
   font-family: monospace;
   font-size: 12px;
   font-weight: 700;
-  color: light-dark(#494e4c, #a1a1aa);
-  background: light-dark(#f3f6f5, #27272a);
+  color: light-dark(var(--text-muted), #a1a1aa);
+  background: light-dark(var(--surface-hover), #27272a);
   padding: 2px 6px;
   border-radius: 4px;
 }
@@ -88,7 +88,7 @@
 
 .priorityCritical {
   background: rgba(239, 68, 68, 0.15);
-  color: light-dark(#990a0a, #f87171);
+  color: light-dark(var(--status-danger), #f87171);
   border: 1px solid rgba(239, 68, 68, 0.3);
 }
 
@@ -113,7 +113,7 @@
 .title {
   font-size: 14px;
   font-weight: 600;
-  color: light-dark(#222725, #f4f4f5);
+  color: light-dark(var(--text-main), #f4f4f5);
   margin: 0;
   line-height: 1.35;
 }
@@ -127,7 +127,7 @@
   border-radius: 4px;
   padding: 4px 8px;
   font-size: 11px;
-  color: light-dark(#990a0a, #fca5a5);
+  color: light-dark(var(--status-danger), #fca5a5);
   font-weight: 500;
 }
 
@@ -157,7 +157,7 @@
   align-items: center;
   gap: 8px;
   padding-top: 6px;
-  border-top: 1px solid light-dark(#c4d3cf, #27272a);
+  border-top: 1px solid light-dark(var(--line-subtle), #27272a);
 }
 
 .assigneeGroup {
@@ -170,7 +170,7 @@
   width: 22px;
   height: 22px;
   border-radius: 50%;
-  background: light-dark(#edf0ef, #3f3f46);
+  background: light-dark(var(--surface-raised), #3f3f46);
   color: light-dark(#292e2c, #e4e4e7);
   font-size: 11px;
   font-weight: 600;
@@ -181,14 +181,14 @@
 
 .assigneeName {
   font-size: 12px;
-  color: light-dark(#494e4c, #a1a1aa);
+  color: light-dark(var(--text-muted), #a1a1aa);
 }
 
 .pointsBadge {
   font-size: 11px;
   font-weight: 700;
   color: light-dark(#313634, #d4d4d8);
-  background: light-dark(#f3f6f5, #27272a);
+  background: light-dark(var(--surface-hover), #27272a);
   padding: 2px 6px;
   border-radius: 4px;
 }
@@ -205,9 +205,9 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  background: light-dark(#f3f6f5, #27272a);
+  background: light-dark(var(--surface-hover), #27272a);
   color: light-dark(#313634, #d4d4d8);
-  border: 1px solid light-dark(#c4d3cf, #3f3f46);
+  border: 1px solid light-dark(var(--line-subtle), #3f3f46);
   border-radius: 4px;
   padding: 3px 8px;
   font-size: 11px;
@@ -217,8 +217,8 @@
 }
 
 .moveButton:hover {
-  background: light-dark(#edf0ef, #3f3f46);
-  color: light-dark(#1c211f, #ffffff);
+  background: light-dark(var(--surface-raised), #3f3f46);
+  color: light-dark(var(--text-main), #ffffff);
 }
 
 .moveButton:focus-visible {

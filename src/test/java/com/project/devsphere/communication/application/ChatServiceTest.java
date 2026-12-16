@@ -25,6 +25,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.TransactionCallback;
@@ -109,6 +110,37 @@ class ChatServiceTest {
     }
 
     @Test
+    void clientCannotCheckAnInternalTaskByCreatingAChannel() {
+        when(accessPolicy.requireProjectMember(principal, workspaceId, projectId))
+                .thenReturn(new ProjectScope(workspaceId, projectId, callerUserId, Set.of(ProjectRole.CLIENT)));
+
+        assertThatThrownBy(() -> chatService.createChannel(principal, workspaceId, projectId,
+                ChatChannel.Type.TASK, "Task chat", UUID.randomUUID()))
+                .isInstanceOfSatisfying(ChatException.class, denial -> assertThat(denial.getStatus()).isEqualTo(HttpStatus.FORBIDDEN));
+        verifyNoInteractions(jdbcTemplate);
+    }
+
+    @Test
+    void clientCannotManageChannelsReservedForClientAndPm() {
+        UUID channelId = UUID.randomUUID();
+        ChatChannel channel = new ChatChannel();
+        channel.setType(ChatChannel.Type.CLIENT_PM);
+        when(accessPolicy.requireProjectMember(principal, workspaceId, projectId))
+                .thenReturn(new ProjectScope(workspaceId, projectId, callerUserId, Set.of(ProjectRole.CLIENT)));
+        when(chatChannelRepository.findByIdAndWorkspaceIdAndProjectId(channelId, workspaceId, projectId))
+                .thenReturn(Optional.of(channel));
+        when(chatChannelMemberRepository.existsByChannelIdAndUserId(channelId, callerUserId)).thenReturn(true);
+
+        assertThatThrownBy(() -> chatService.createChannel(principal, workspaceId, projectId,
+                ChatChannel.Type.CLIENT_PM, "Client chat", null))
+                .isInstanceOfSatisfying(ChatException.class, denial -> assertThat(denial.getStatus()).isEqualTo(HttpStatus.FORBIDDEN));
+        assertThatThrownBy(() -> chatService.addMember(principal, workspaceId, projectId, channelId, UUID.randomUUID()))
+                .isInstanceOfSatisfying(ChatException.class, denial -> assertThat(denial.getStatus()).isEqualTo(HttpStatus.FORBIDDEN));
+        verify(chatChannelRepository, never()).save(any());
+        verify(chatChannelMemberRepository, never()).save(any());
+    }
+
+    @Test
     @DisplayName("createChannel: Success creates channel and automatically adds creator as member")
     void createChannelSuccess() {
         when(accessPolicy.requireProjectMember(principal, workspaceId, projectId))
@@ -174,6 +206,9 @@ class ChatServiceTest {
         when(jdbcTemplate.queryForObject(contains("ds_has_project_role"), eq(Boolean.class), eq(projectId), eq(targetUser)))
                 .thenReturn(false); // not client
 
+        when(jdbcTemplate.queryForObject(contains("FROM project_member_roles"), eq(Boolean.class), eq(projectId), eq(targetUser)))
+                .thenReturn(true);
+
         when(chatChannelMemberRepository.existsByChannelIdAndUserId(channelId, callerUserId)).thenReturn(true);
         when(chatChannelMemberRepository.existsByChannelIdAndUserId(channelId, targetUser)).thenReturn(true);
 
@@ -232,6 +267,8 @@ class ChatServiceTest {
 
         when(chatChannelMemberRepository.existsByChannelIdAndUserId(channelId, callerUserId)).thenReturn(true);
         when(chatChannelMemberRepository.existsByChannelIdAndUserId(channelId, mentionedUser)).thenReturn(true);
+        when(jdbcTemplate.queryForObject(contains("FROM chat_channels"), eq(Boolean.class),
+                eq(channelId), eq(mentionedUser), anyString())).thenReturn(true);
 
         ChatMessage msg = new ChatMessage();
         msg.setId(UUID.randomUUID());

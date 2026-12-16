@@ -208,6 +208,26 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
 
+  /admin/resources:
+    get:
+      summary: View system resource counts and workspace inventory
+      operationId: getAdminResources
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          schema: {type: integer, minimum: 0, default: 0}
+      responses:
+        '200':
+          description: Counts and a page of up to 20 workspace records.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminResourceInventory'
+        '401': {description: Authentication required.}
+        '403': {description: System administrator access required.}
+
   /admin/overview:
     get:
       summary: Get system-wide administrative overview
@@ -1003,6 +1023,34 @@ components:
         - PROCESSING
         - DONE
         - FAILED
+
+    AdminResourceInventory:
+      type: object
+      required: [counts, workspaces, page, totalWorkspaces]
+      properties:
+        page: {type: integer, minimum: 0}
+        totalWorkspaces: {type: integer, minimum: 0}
+        counts:
+          type: array
+          items:
+            type: object
+            required: [key, count]
+            properties:
+              key: {type: string}
+              count: {type: integer, minimum: 0}
+        workspaces:
+          type: array
+          items:
+            type: object
+            required: [id, name, status, activeMembers, updatedAt]
+            properties:
+              id: {type: string, format: uuid}
+              name: {type: string}
+              status: {type: string}
+              projectKey: {type: [string, 'null']}
+              projectStatus: {type: [string, 'null']}
+              activeMembers: {type: integer, minimum: 0}
+              updatedAt: {type: string, format: date-time}
 
     AdminOverviewResponse:
       type: object

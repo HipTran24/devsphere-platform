@@ -1,7 +1,7 @@
 .overlay {
   position: fixed;
   inset: 0;
-  background-color: light-dark(rgb(252 255 254 / 0.75), rgba(0, 0, 0, 0.75));
+  background-color: var(--scrim-backdrop, light-dark(rgb(15 23 42 / 0.48), rgba(0, 0, 0, 0.75)));
   backdrop-filter: blur(4px);
   display: flex;
   align-items: center;
@@ -21,8 +21,9 @@
 }
 
 .dialog {
-  background-color: var(--bg-surface-elevated, light-dark(#f4f7f6, #181c24));
-  border: 1px solid var(--border-subtle, light-dark(rgb(31 57 53 / 0.12), rgba(255, 255, 255, 0.12)));
+  background-color: var(--surface-panel, light-dark(#ffffff, #181c24));
+  border: 1px solid light-dark(var(--line-subtle), rgba(255, 255, 255, 0.12));
+  box-shadow: var(--shadow-dialog, none);
   border-radius: 14px;
   width: 100%;
   max-width: 580px;
@@ -59,7 +60,7 @@
 }
 
 .titleIconWarning {
-  color: light-dark(#960d0d, #ef4444);
+  color: light-dark(var(--status-danger), #ef4444);
 }
 
 .titleIconCheck {
@@ -87,7 +88,7 @@
 
 .closeButton:hover {
   background-color: light-dark(rgb(28 56 52 / 0.08), rgba(255, 255, 255, 0.08));
-  color: light-dark(#1c211f, #ffffff);
+  color: light-dark(var(--text-main), #ffffff);
 }
 
 .dialogBody {
@@ -112,7 +113,7 @@
 .warningHeading {
   font-size: 0.9375rem;
   font-weight: 700;
-  color: light-dark(#990a0a, #fca5a5);
+  color: light-dark(var(--status-danger), #fca5a5);
   margin: 0;
   display: flex;
   align-items: center;
@@ -178,7 +179,7 @@
 
 .slippingBadge {
   background-color: rgba(239, 68, 68, 0.2);
-  color: light-dark(#990a0a, #f87171);
+  color: light-dark(var(--status-danger), #f87171);
   font-weight: 700;
   font-size: 0.75rem;
   padding: 2px 8px;
@@ -244,7 +245,7 @@
 .errorMessage {
   background-color: rgba(239, 68, 68, 0.15);
   border: 1px solid rgba(239, 68, 68, 0.35);
-  color: light-dark(#990a0a, #fca5a5);
+  color: light-dark(var(--status-danger), #fca5a5);
   font-size: 0.8125rem;
   padding: 8px 12px;
   border-radius: 6px;
@@ -275,7 +276,7 @@
 
 .btnCancel:hover {
   background-color: light-dark(rgb(28 56 52 / 0.05), rgba(255, 255, 255, 0.05));
-  color: light-dark(#1c211f, #ffffff);
+  color: light-dark(var(--text-main), #ffffff);
 }
 
 .btnSubmit {

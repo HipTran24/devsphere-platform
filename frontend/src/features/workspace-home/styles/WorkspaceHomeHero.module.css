@@ -46,8 +46,8 @@
     font-size: 16px;
     font-weight: 400;
     line-height: 24px;
-    color: light-dark(#2a2f2d, #e3e5e1);
-    background-color: light-dark(#f8fbfa, #111511);
+    color: light-dark(var(--text-main), #e3e5e1);
+    background-color: light-dark(var(--surface-inset), #111511);
     box-shadow: inset 0 0 0 1px rgb(255 255 255 / 5%);
     backdrop-filter: blur(6px);
     transition: background-color 150ms, color 150ms;
@@ -86,17 +86,30 @@
 
 :global(html[data-theme="light"]) .hero {
     gap: 16px;
+    margin-top: 0;
+    padding-top: clamp(32px, 5vw, 60px);
 }
 
 :global(html[data-theme="light"]) .title {
     font-size: clamp(2rem, 5vw, 3.35rem);
     font-weight: 750;
     letter-spacing: -.045em;
+    word-spacing: .025em;
     line-height: 1.13;
+    text-wrap: balance;
 }
 
 :global(html[data-theme="light"]) .buttons {
     flex-wrap: wrap;
+}
+
+:global(html[data-theme="light"]) .buttons > :not(.primaryButton) {
+    background: var(--surface-panel);
+    box-shadow: inset 0 0 0 1px var(--line-control);
+}
+
+:global(html[data-theme="light"]) .buttons > :not(.primaryButton):hover {
+    background: var(--surface-selected);
 }
 
 :global(html[data-theme="light"]) .buttons > .primaryButton {
@@ -108,5 +121,5 @@
 
 :global(html[data-theme="light"]) .buttons > .primaryButton:hover {
     color: var(--action-text);
-    background: #07473f;
+    background: var(--action-hover);
 }

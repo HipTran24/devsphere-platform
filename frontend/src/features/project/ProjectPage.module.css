@@ -71,7 +71,7 @@
 }
 
 .workspaceHomeLink:hover {
-    background: light-dark(#f0f3f2, #363637);
+    background: light-dark(var(--surface-raised), #363637);
     color: var(--color-white);
 }
 

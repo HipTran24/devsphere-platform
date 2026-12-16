@@ -1,5 +1,6 @@
 import { apiFetch } from "../../lib/api-client.js";
 import { safeSignInDestination } from "./sign-in-destination.js";
+import { forgetSignOut } from "../../lib/sign-out-marker.js";
 
 const providers = {
     google: { origin: "https://accounts.google.com", path: "/o/oauth2/v2/auth", next: "/workspace-home" },
@@ -72,5 +73,6 @@ export async function finishProviderCallback(provider) {
         headers: { Accept: "application/json" },
     });
     if (!response.ok) throw new Error("The provider could not finish this request. Start again from DevSphere.");
+    if (provider === "google") forgetSignOut();
     return (provider === "google" && safeSignInDestination(saved?.returnTo)) || config.next;
 }

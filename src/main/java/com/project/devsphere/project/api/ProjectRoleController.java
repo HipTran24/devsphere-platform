@@ -72,7 +72,9 @@ public class ProjectRoleController {
                         m.userId(),
                         m.status(),
                         m.joinedAt(),
-                        m.roles().stream().map(ProjectRole::name).toList()
+                        m.roles().stream().map(ProjectRole::name).toList(),
+                        m.positions().entrySet().stream().collect(java.util.stream.Collectors.toMap(
+                                entry -> entry.getKey().name(), Map.Entry::getValue))
                 ))
                 .toList();
 

@@ -219,7 +219,7 @@ public class AlertService {
             Alert.Severity severity,
             UUID workItemId) {
 
-        accessPolicy.requireAnyProjectRole(principal, workspaceId, projectId, Set.of(ProjectRole.PM, ProjectRole.DEVELOPER, ProjectRole.VIEWER));
+        accessPolicy.requireAnyProjectRole(principal, workspaceId, projectId, ProjectRole.INTERNAL);
 
         List<Alert> alerts = alertRepository.findByProjectIdOrderByDetectedAtDesc(projectId);
         return alerts.stream()
@@ -241,7 +241,7 @@ public class AlertService {
             UUID projectId,
             UUID alertId) {
 
-        accessPolicy.requireAnyProjectRole(principal, workspaceId, projectId, Set.of(ProjectRole.PM, ProjectRole.DEVELOPER, ProjectRole.VIEWER));
+        accessPolicy.requireAnyProjectRole(principal, workspaceId, projectId, ProjectRole.INTERNAL);
 
         Alert alert = alertRepository.findByIdAndProjectId(alertId, projectId)
                 .orElseThrow(() -> AlertException.notFound("Alert not found: " + alertId));
@@ -260,7 +260,7 @@ public class AlertService {
             UUID projectId,
             UUID alertId) {
 
-        accessPolicy.requireAnyProjectRole(principal, workspaceId, projectId, Set.of(ProjectRole.PM, ProjectRole.DEVELOPER, ProjectRole.VIEWER));
+        accessPolicy.requireAnyProjectRole(principal, workspaceId, projectId, ProjectRole.INTERNAL);
 
         Alert current = alertRepository.findByIdAndProjectId(alertId, projectId)
                 .orElseThrow(() -> AlertException.notFound("Alert not found: " + alertId));

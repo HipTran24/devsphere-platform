@@ -417,10 +417,10 @@ paths:
       - name: role
         in: path
         required: true
-        description: Role to revoke (DEVELOPER, CLIENT, VIEWER)
+        description: Active non-PM role to revoke
         schema:
           type: string
-          enum: [DEVELOPER, CLIENT, VIEWER]
+          enum: [DEVELOPER, CLIENT, VIEWER, PO, QA, BA, SCRUM_MASTER]
 
     delete:
       summary: Revoke project role
@@ -830,7 +830,7 @@ components:
           format: uuid
         role:
           type: string
-          enum: [DEVELOPER, CLIENT, VIEWER]
+          enum: [DEVELOPER, CLIENT, VIEWER, PO, QA, BA, SCRUM_MASTER]
           example: DEVELOPER
 
     ProjectMemberRoleResponse:
@@ -856,7 +856,7 @@ components:
           format: uuid
         role:
           type: string
-          enum: [PM, DEVELOPER, CLIENT, VIEWER]
+          enum: [PM, DEVELOPER, CLIENT, VIEWER, PO, QA, BA, SCRUM_MASTER]
         grantedBy:
           type: string
           format: uuid
@@ -902,7 +902,11 @@ components:
           type: array
           items:
             type: string
-            enum: [PM, DEVELOPER, CLIENT, VIEWER]
+            enum: [PM, DEVELOPER, CLIENT, VIEWER, PO, QA, BA, SCRUM_MASTER]
+        positions:
+          type: object
+          description: Custom position names keyed by active role code.
+          additionalProperties: {type: string, maxLength: 80}
 
     ProposePmRequest:
       type: object

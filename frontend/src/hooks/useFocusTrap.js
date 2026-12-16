@@ -38,7 +38,7 @@ export function getFocusableElements(container) {
             element instanceof Element
         ) {
             const style = window.getComputedStyle(element);
-            if (style.display === "none" || style.visibility === "hidden") return false;
+            if (style.display === "none" || style.visibility === "hidden" || element.getClientRects().length === 0) return false;
         }
         return true;
     });

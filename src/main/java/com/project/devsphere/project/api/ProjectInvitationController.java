@@ -37,7 +37,7 @@ public class ProjectInvitationController {
         this.invitations = invitations;
     }
 
-    public record Create(@NotBlank @Email @Size(max = 254) String email, @NotNull ProjectRole role) {}
+    public record Create(@NotBlank @Email @Size(max = 254) String email, @NotNull ProjectRole role, @Size(max = 80) String position) {}
 
     @GetMapping(PROJECT)
     public ResponseEntity<List<Invitation>> list(@AuthenticationPrincipal Principal caller, @PathVariable UUID workspaceId,
@@ -48,7 +48,7 @@ public class ProjectInvitationController {
     @PostMapping(PROJECT)
     public ResponseEntity<Invitation> create(@AuthenticationPrincipal Principal caller, @PathVariable UUID workspaceId,
                                              @PathVariable UUID projectId, @Valid @RequestBody Create request) {
-        return response(HttpStatus.CREATED, invitations.create(caller, workspaceId, projectId, request.email(), request.role()));
+        return response(HttpStatus.CREATED, invitations.create(caller, workspaceId, projectId, request.email(), request.role(), request.position()));
     }
 
     @DeleteMapping(PROJECT + "/{id}")

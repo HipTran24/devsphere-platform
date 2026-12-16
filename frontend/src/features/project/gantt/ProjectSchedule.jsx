@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import Link from "next/link";
 import { projectHref } from "../project-routes";
 import { CalendarRange, RefreshCw } from "lucide-react";
+import { useLocale } from "../../appearance/LocaleProvider";
 import { apiFetch } from "../../../lib/api-client";
+import useRefreshableResource from "../../../hooks/useRefreshableResource";
 import EmptyState from "../../../components/ui/EmptyState";
 import ErrorState from "../../../components/ui/ErrorState";
 import LoadingState from "../../../components/ui/LoadingState";
@@ -12,10 +14,11 @@ import { activeScheduleAxis, browserScheduleTimeZone, filterScheduleEntries, sch
 import styles from "./ProjectSchedule.module.css";
 
 export default function ProjectSchedule({ workspaceId, projectId, userId, roles, planningHref, slug }) {
+    const { t } = useLocale();
     const role = scheduleRole(roles);
     if (!role || !userId || !workspaceId || !projectId) {
         return <main className={styles.schedule} id="main-content" tabIndex={-1}>
-            <EmptyState compact title="Schedule access required" description="The project schedule is available to project managers and developers." />
+            <EmptyState compact title={t("Schedule access required")} description={t("The project schedule is available to project managers and developers.")} />
         </main>;
     }
     return (
@@ -30,99 +33,131 @@ export default function ProjectSchedule({ workspaceId, projectId, userId, roles,
 }
 
 function ActiveSchedule({ path, role, planningHref, slug }) {
-    const [revision, setRevision] = useState(0);
-    const [loaded, setLoaded] = useState(null);
+    const { t, locale, formatNumber } = useLocale();
     const [search, setSearch] = useState("");
     const [filter, setFilter] = useState("");
-    const result = loaded?.revision === revision ? loaded : null;
-
-    useEffect(() => {
-        const controller = new AbortController();
-        apiFetch(path, { signal: controller.signal, cache: "no-store", redirect: "error" }).then(
-            (data) => { if (!controller.signal.aborted) setLoaded({ revision, data }); },
-            (error) => { if (!controller.signal.aborted) setLoaded({ revision, error }); },
-        );
-        return () => controller.abort();
-    }, [path, revision]);
-
-    function refresh() {
-        setRevision((value) => value + 1);
-    }
-
-    const status = result?.error?.status;
+    const [zoom, setZoom] = useState("fit");
+    const [nowMs] = useState(() => Date.now());
+    const load = useCallback((signal) => apiFetch(path, { signal, cache: "no-store", redirect: "error" }), [path]);
+    const result = useRefreshableResource(load);
+    const status = result.error?.status;
     const unavailable = status === 403 || status === 404;
-    const hasVersion = Boolean(result?.data?.scheduleVersion);
+    const hasVersion = Boolean(result.data?.scheduleVersion);
     const displayTimeZone = hasVersion ? browserScheduleTimeZone(result.data.timeZone) : null;
+    const summary = useMemo(() => {
+        const list = result.data?.entries ?? [];
+        return list.reduce((acc, item) => {
+            acc.total += 1;
+            if (item.frozen) acc.frozen += 1;
+            if (item.status === "IN_PROGRESS") acc.inProgress += 1;
+            const finishMs = Date.parse(item.finishAt);
+            if (item.status !== "DONE" && Number.isFinite(finishMs) && finishMs < nowMs) acc.overdue += 1;
+            return acc;
+        }, { total: 0, inProgress: 0, frozen: 0, overdue: 0 });
+    }, [result.data?.entries, nowMs]);
 
     return (
         <main className={styles.schedule} id="main-content" tabIndex={-1} aria-labelledby="active-schedule-title">
             <header className={styles.heading}>
                 <div>
-                    <h1 id="active-schedule-title">Gantt</h1>
-                    {hasVersion && <p>Schedule version {result.data.scheduleVersion.number} · {displayTimeZone}</p>}
+                    <div className={styles.titleRow}>
+                        <h1 id="active-schedule-title">{t("Gantt")}</h1>
+                        <span className={styles.roleTag} data-role={role}>
+                            {t(role === "PM" ? "Full project schedule (PM)" : "My assigned schedule (Developer)")}
+                        </span>
+                    </div>
+                    {hasVersion && <p>{t("Schedule version {number} · {timeZone}", {
+                        number: formatNumber(result.data.scheduleVersion.number),
+                        timeZone: displayTimeZone,
+                    })}</p>}
                 </div>
                 <div className={styles.actions}>
-                    {planningHref && !unavailable && <Link href={planningHref}>Open planning</Link>}
-                    <button type="button" onClick={refresh} disabled={!result || unavailable}><RefreshCw size={16} aria-hidden="true" /> Refresh</button>
+                    {planningHref && !unavailable && <Link href={planningHref}>{t("Open planning")}</Link>}
+                    <button type="button" onClick={result.reload} disabled={result.loading || unavailable}><RefreshCw size={16} aria-hidden="true" /> {t("Refresh")}</button>
                 </div>
             </header>
-            {!result ? <LoadingState variant="list" label="Loading schedule…" /> : result.error ? (
-                <ErrorState compact title={status === 403 ? "Schedule access denied" : "Could not load the schedule"}
-                    message={status === 401 ? "Sign in again to view your schedule." : unavailable
+            {hasVersion && result.data.entries.length > 0 && (
+                <section className={styles.summaryRow} aria-label={t("Schedule metrics")}>
+                    <article className={styles.summaryCard}><span>{t("Scheduled tasks")}</span><strong>{formatNumber(summary.total)}</strong></article>
+                    <article className={styles.summaryCard}><span>{t("In progress")}</span><strong>{formatNumber(summary.inProgress)}</strong></article>
+                    <article className={styles.summaryCard}><span>{t("Frozen dates")}</span><strong>{formatNumber(summary.frozen)}</strong></article>
+                    <article className={styles.summaryCard} data-alert={summary.overdue > 0}><span>{t("Overdue")}</span><strong>{formatNumber(summary.overdue)}</strong></article>
+                </section>
+            )}
+            {result.loading ? <LoadingState variant="list" label={t("Loading schedule…")} /> : result.error ? (
+                <ErrorState compact title={t(status === 403 ? "Schedule access denied" : "Could not load the schedule")}
+                    message={t(status === 401 ? "Sign in again to view your schedule." : unavailable
                         ? "The schedule is unavailable with your current project access."
                         : status === 429 ? "Too many requests. Wait briefly before trying again."
-                        : "Check your connection and try again."}
-                    onRetry={unavailable || status === 401 ? undefined : refresh} />
+                        : "Check your connection and try again.")}
+                    onRetry={unavailable || status === 401 ? undefined : result.reload} />
             ) : !hasVersion ? (
-                <EmptyState compact icon={CalendarRange} title="No active schedule"
-                    description={role === "PM" ? "Apply an approved plan to schedule project tasks." : "An applied plan will show your scheduled tasks here."} />
+                <EmptyState compact icon={CalendarRange} title={t("No active schedule")}
+                    description={t(role === "PM" ? "Apply an approved plan to schedule project tasks." : "An applied plan will show your scheduled tasks here.")} />
             ) : result.data.entries.length === 0 ? (
                 <EmptyState compact icon={CalendarRange}
-                    title={role === "PM" ? "No scheduled tasks" : "No scheduled tasks assigned to you"}
-                    description={role === "PM" ? "The active schedule has no visible work items." : "Tasks appear here when they are assigned to you in the active schedule."} />
+                    title={t(role === "PM" ? "No scheduled tasks" : "No scheduled tasks assigned to you")}
+                    description={t(role === "PM" ? "The active schedule has no visible work items." : "Tasks appear here when they are assigned to you in the active schedule.")} />
             ) : (
-                <ScheduleTable entries={result.data.entries} timeZone={displayTimeZone} search={search} setSearch={setSearch} filter={filter} setFilter={setFilter} slug={slug} />
+                <ScheduleTable entries={result.data.entries} timeZone={displayTimeZone} locale={locale} nowMs={nowMs}
+                    search={search} setSearch={setSearch} filter={filter} setFilter={setFilter} zoom={zoom} setZoom={setZoom} slug={slug} />
             )}
         </main>
     );
 }
 
-function ScheduleTable({ entries, timeZone, search, setSearch, filter, setFilter, slug }) {
-    const rows = filterScheduleEntries(entries, filter, search);
-    const axis = activeScheduleAxis(entries);
-    const formatter = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short", timeZone });
-    const tickFormatter = axis && new Intl.DateTimeFormat(undefined, {
+function ScheduleTable({ entries, timeZone, locale, nowMs, search, setSearch, filter, setFilter, zoom, setZoom, slug }) {
+    const { t } = useLocale();
+    const rows = useMemo(() => filterScheduleEntries(entries, filter, search), [entries, filter, search]);
+    const axis = useMemo(() => activeScheduleAxis(entries), [entries]);
+    const langTag = locale === "vi" ? "vi-VN" : "en-GB";
+    const formatter = useMemo(() => new Intl.DateTimeFormat(langTag, { dateStyle: "medium", timeStyle: "short", timeZone }), [langTag, timeZone]);
+    const tickFormatter = useMemo(() => axis && new Intl.DateTimeFormat(langTag, {
         timeZone, month: "short", day: "numeric",
         ...(axis.showYear && { year: "numeric" }),
         ...(axis.showTime && { hour: "numeric", minute: "2-digit" }),
-    });
+    }), [axis, langTag, timeZone]);
+    const todayPercent = useMemo(() => {
+        if (!axis) return null;
+        const start = Date.parse(axis.start);
+        const end = Date.parse(axis.end);
+        if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start || nowMs < start || nowMs > end) return null;
+        return ((nowMs - start) / (end - start)) * 100;
+    }, [axis, nowMs]);
 
     return (
         <div className={styles.panel}>
             <div className={styles.filters}>
-                <label>Find a work item<input type="search" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
-                <label>Status and dates
+                <label>{t("Find a work item")}<input type="search" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
+                <label>{t("Status and dates")}
                     <select value={filter} onChange={(event) => setFilter(event.target.value)}>
-                        <option value="">All tasks</option>
-                        <option value="TO_DO">To do</option>
-                        <option value="IN_PROGRESS">In progress</option>
-                        <option value="IN_REVIEW">In review</option>
-                        <option value="DONE">Done</option>
-                        <option value="FROZEN">Frozen dates</option>
+                        <option value="">{t("All tasks")}</option>
+                        <option value="TO_DO">{t("To do")}</option>
+                        <option value="IN_PROGRESS">{t("In progress")}</option>
+                        <option value="IN_REVIEW">{t("In review")}</option>
+                        <option value="DONE">{t("Done")}</option>
+                        <option value="FROZEN">{t("Frozen dates")}</option>
+                    </select>
+                </label>
+                <label>{t("Timeline scale")}
+                    <select value={zoom} onChange={(event) => setZoom(event.target.value)}>
+                        <option value="fit">{t("Fit overview")}</option>
+                        <option value="weeks">{t("Weeks")}</option>
+                        <option value="days">{t("Days")}</option>
                     </select>
                 </label>
             </div>
             {rows.length > 0 ? (
-                <div className={styles.scroll} tabIndex={0} role="region" aria-label="Applied schedule timeline">
+                <div className={styles.scroll} tabIndex={0} role="region" aria-label={t("Applied schedule timeline")} data-zoom={zoom}>
                     <table>
                         <thead>
                             <tr>
-                                <th scope="col">Work item</th>
-                                <th scope="col">Status</th>
-                                <th scope="col">Scheduled start</th>
-                                <th scope="col">Scheduled finish</th>
+                                <th scope="col">{t("Work item")}</th>
+                                <th scope="col">{t("Status")}</th>
+                                <th scope="col">{t("Scheduled start")}</th>
+                                <th scope="col">{t("Scheduled finish")}</th>
                                 <th scope="col" className={styles.axisHead}>
-                                    <span className={styles.srOnly}>Timeline</span>
+                                    <span className={styles.srOnly}>{t("Timeline")}</span>
                                     {axis && <div className={styles.ticks} aria-hidden="true">
                                         {axis.ticks.map((tick, index) => <span key={index}>{scheduleDate(tick, tickFormatter)}</span>)}
                                     </div>}
@@ -131,32 +166,36 @@ function ScheduleTable({ entries, timeZone, search, setSearch, filter, setFilter
                         </thead>
                         <tbody>
                             {rows.map((entry) => (
-                                <tr key={entry.workItemId} data-done={entry.status === "DONE"}>
+                                <tr key={entry.workItemId} data-done={entry.status === "DONE"} data-status={entry.status}>
                                     <th scope="row"><small>{entry.itemKey}</small><strong>{slug
                                         ? <Link href={projectHref(slug, "backlog", { task: entry.workItemId })}>{entry.title}</Link>
                                         : entry.title}</strong></th>
-                                    <td>{scheduleStatus(entry.status)}{entry.frozen && <small className={styles.frozen}>Dates frozen</small>}</td>
+                                    <td>{t(scheduleStatus(entry.status))}{entry.frozen && <small className={styles.frozen}>{t("Dates frozen")}</small>}</td>
                                     <td><time dateTime={entry.startAt}>{scheduleDate(entry.startAt, formatter)}</time></td>
                                     <td><time dateTime={entry.finishAt}>{scheduleDate(entry.finishAt, formatter)}</time></td>
                                     <td className={styles.timeline}>
-                                        <ScheduleBar entry={entry} axis={axis} />
+                                        <ScheduleBar entry={entry} axis={axis} todayPercent={todayPercent} formatter={formatter} statusText={t(scheduleStatus(entry.status))} />
                                     </td>
                                 </tr>
                             ))}
                         </tbody>
                     </table>
                 </div>
-            ) : <EmptyState compact title="No matching tasks" description="Change the status filter or search." />}
+            ) : <EmptyState compact title={t("No matching tasks")} description={t("Change the status filter or search.")} />}
         </div>
     );
 }
 
-function ScheduleBar({ entry, axis }) {
+function ScheduleBar({ entry, axis, todayPercent, formatter, statusText }) {
     const bar = scheduleBar(entry, axis);
     if (!bar) return null;
+    const tip = `${entry.itemKey} · ${entry.title}\n${statusText}\n${scheduleDate(entry.startAt, formatter)} → ${scheduleDate(entry.finishAt, formatter)}`;
     return (
-        <span className={styles.track} aria-hidden="true">
-            <span className={styles.bar} data-point={bar.point} data-frozen={entry.frozen}
+        <span className={styles.track} aria-hidden="true" title={tip}>
+            {todayPercent != null && (
+                <span className={styles.todayLine} style={{ insetInlineStart: `${todayPercent}%` }} />
+            )}
+            <span className={styles.bar} data-point={bar.point} data-frozen={entry.frozen} data-status={entry.status}
                 style={{ insetInlineStart: `${bar.left}%`, width: `${bar.width}%` }} />
         </span>
     );

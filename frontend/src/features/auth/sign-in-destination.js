@@ -27,7 +27,16 @@ export function safeSignInDestination(path) {
     return params.size ? `${pathname}?${params}` : pathname;
 }
 
+export function safePasswordSignInDestination(path) {
+    return path === "/admin" ? path : safeSignInDestination(path);
+}
+
+export function signedInDestination(session, returnTo) {
+    return safePasswordSignInDestination(returnTo) ??
+        (session?.isReal && session.user?.systemRole === "ADMIN" ? "/admin" : "/workspace-home");
+}
+
 export function loginHref(returnTo) {
-    const safe = safeSignInDestination(returnTo);
+    const safe = safePasswordSignInDestination(returnTo);
     return safe ? `/login?${new URLSearchParams({ returnTo: safe })}` : "/login";
 }

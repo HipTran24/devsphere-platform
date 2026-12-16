@@ -3,7 +3,6 @@ import { randomAvatarColor } from '../../lib/avatar.js';
 import {
   login as realLogin,
   fetchCurrentUser,
-  clearAccessToken,
   logout as realLogout,
   postAnonymousAuth,
   isMockAuthEnabled,
@@ -237,9 +236,5 @@ export async function resetPassword({ resetGrantId, password }) {
 }
 
 export async function logoutAccount() {
-    try {
-        await realLogout();
-    } catch {
-        clearAccessToken();
-    }
+    if (!isAuthMock) await realLogout();
 }

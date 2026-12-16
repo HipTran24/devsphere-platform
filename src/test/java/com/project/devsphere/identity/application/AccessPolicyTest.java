@@ -432,4 +432,24 @@ class AccessPolicyTest {
 
         assertThat(scope.hasRole(ProjectRole.VIEWER)).isTrue();
     }
+
+    @Test
+    void isClientOnlyWorkspaceMember_handlesSingleAndMultipleClientRowsSafely() {
+        WorkspaceScope memberScope = new WorkspaceScope(workspaceId, userId, false);
+        WorkspaceScope ownerScope = new WorkspaceScope(workspaceId, userId, true);
+
+        assertThat(accessPolicy.isClientOnlyWorkspaceMember(ownerScope)).isFalse();
+
+        when(jdbcTemplate.queryForList(
+                contains("SELECT DISTINCT r.role"),
+                eq(String.class),
+                eq(workspaceId),
+                eq(userId)
+        )).thenReturn(List.of("CLIENT"), List.of("CLIENT", "CLIENT"), List.of("CLIENT", "DEVELOPER"), List.of());
+
+        assertThat(accessPolicy.isClientOnlyWorkspaceMember(memberScope)).isTrue();
+        assertThat(accessPolicy.isClientOnlyWorkspaceMember(memberScope)).isTrue();
+        assertThat(accessPolicy.isClientOnlyWorkspaceMember(memberScope)).isFalse();
+        assertThat(accessPolicy.isClientOnlyWorkspaceMember(memberScope)).isFalse();
+    }
 }

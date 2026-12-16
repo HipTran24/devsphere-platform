@@ -241,4 +241,31 @@ class ReportServiceTest {
                 .isInstanceOf(ReportException.class)
                 .hasMessageContaining("not published or visible to client");
     }
+
+    @Test
+    @DisplayName("All internal project roles (QA/PO/VIEWER) pass RBAC check for exportReportAsAttachment")
+    void internalRolesAllowedForExportReportAsAttachment() {
+        UUID reportId = UUID.randomUUID();
+        for (ProjectRole role : List.of(ProjectRole.QA, ProjectRole.PO, ProjectRole.VIEWER)) {
+            SessionService.Principal actor = new SessionService.Principal(UUID.randomUUID(), UUID.randomUUID(), role.name(), "USER");
+            ProjectScope scope = new ProjectScope(workspaceId, projectId, actor.userId(), Set.of(role));
+            when(accessPolicy.requireProjectMember(actor, workspaceId, projectId)).thenReturn(scope);
+
+            Report report = new Report();
+            report.setId(reportId);
+            report.setProjectId(projectId);
+            report.setType(Report.Type.WEEKLY);
+            report.setPeriodStart(LocalDate.of(2026, 11, 1));
+            report.setPeriodEnd(LocalDate.of(2026, 11, 7));
+            report.setStatus(Report.Status.DRAFT);
+            report.setVisibleToClient(false);
+            when(reportRepository.findByIdAndProjectId(reportId, projectId)).thenReturn(Optional.of(report));
+            when(jdbcTemplate.queryForObject(contains("SELECT name FROM projects"), eq(String.class), eq(projectId)))
+                    .thenReturn("DevSphere Alpha");
+
+            assertThatThrownBy(() -> reportService.exportReportAsAttachment(actor, workspaceId, projectId, reportId, "PDF"))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("AttachmentService is required");
+        }
+    }
 }

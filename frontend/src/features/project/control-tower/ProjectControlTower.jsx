@@ -72,14 +72,15 @@ function GraphCanvas({ graph, alerts, selectedId, onSelect, keyFor, viewport, sp
                                     const path = `M${x} ${y} ${segment}`;
                                     const arrow = `M${endX - 6} ${endY - 4} L${endX + 1} ${endY} L${endX - 6} ${endY + 4}`;
                                     const maskId = `${graphId}-edge-${index}`;
+                                    const stagger = Math.min(index, 8);
                                     const active = impact ? impact.ids.has(from) : focused.has(from) && focused.has(to);
                                     return (
                                         <g key={JSON.stringify([from, to])} className={styles.edgeGroup}
                                             data-dimmed={Boolean(cardFocusId || impact) && !active}
                                             style={{
-                                                "--draw-delay": `${100 + index * 60}ms`,
-                                                "--photon-delay": `${index * 250}ms`,
-                                                "--arrow-delay": `${350 + index * 50}ms`,
+                                                "--draw-delay": `${100 + stagger * 60}ms`,
+                                                "--photon-delay": `${stagger * 110}ms`,
+                                                "--arrow-delay": `${350 + stagger * 50}ms`,
                                             }}>
                                             <mask id={maskId} maskUnits="userSpaceOnUse" x="0" y="0" width={graph.width} height={graph.height}>
                                                 <path className={styles.edgeReveal} d={path} pathLength="1" />
@@ -164,31 +165,33 @@ export default function ProjectControlTower({ currentUser, project, members, sto
     const [alertFilter, setAlertFilter] = useState("");
     const [workFilters, setWorkFilters] = useState({});
     const [selectedId, setSelectedId] = useState(null);
-    const [now, setNow] = useState(() => new Date());
     const logKey = alertLogKey(slug, storageEmail);
     const [savedLog, setSavedLog] = useState(() => readAlertLog(logKey));
     const [alertsOpen, setAlertsOpen] = useState(false);
     const [alertId, setAlertId] = useState(null);
     const [showImpact, setShowImpact] = useState(false);
     const [focusedTask, setFocusedTask] = useState(null);
+    const [today, setToday] = useState(() => alertDay(new Date(), project.timezone));
     const viewport = useRef(null);
     const alertsButton = useRef(null);
     const activeSprint = backlog.sprints.some(({ name }) => name === sprint) ? sprint : "";
-    const today = alertDay(now, project.timezone);
     const prefix = isSampleProject ? "SCRUM" : project.projectKey;
     const keyFor = useCallback(({ sequence }) => `${prefix}-${sequence}`, [prefix]);
     const alerts = useMemo(() => workItemAlerts(backlog, today, keyFor), [backlog, today, keyFor]);
     const activeRows = useMemo(() => alertRows(backlog.items, alerts), [backlog.items, alerts]);
     const activeIds = useMemo(() => new Set(activeRows.map(({ id }) => id)), [activeRows]);
-    const log = reconcileAlertLog(savedLog, activeIds);
-    const rows = activeRows.map((row) => ({ ...row, active: true }));
-    const itemsById = new Map(backlog.items.map((item) => [item.id, item]));
-    for (const [id, record] of Object.entries(log)) {
-        if (activeIds.has(id)) continue;
-        const item = itemsById.get(record.itemId);
-        if (item) rows.push({ id, item, active: false, type: record.type, label: record.label,
-            severity: record.severity, evidence: record.evidence, overdueDays: record.overdueDays });
-    }
+    const log = useMemo(() => reconcileAlertLog(savedLog, activeIds), [savedLog, activeIds]);
+    const rows = useMemo(() => {
+        const result = activeRows.map((row) => ({ ...row, active: true }));
+        const itemsById = new Map(backlog.items.map((item) => [item.id, item]));
+        for (const [id, record] of Object.entries(log)) {
+            if (activeIds.has(id)) continue;
+            const item = itemsById.get(record.itemId);
+            if (item) result.push({ id, item, active: false, type: record.type, label: record.label,
+                severity: record.severity, evidence: record.evidence, overdueDays: record.overdueDays });
+        }
+        return result;
+    }, [activeRows, backlog.items, log, activeIds]);
     const currentAlert = rows.find(({ id }) => id === alertId);
     const impactItem = showImpact ? currentAlert?.item.id : null;
     const assignees = useMemo(() => workItemAssignees(project, members), [project, members]);
@@ -202,14 +205,17 @@ export default function ProjectControlTower({ currentUser, project, members, sto
     const selected = graph.byId.get(selectedId);
 
     useEffect(() => {
-        const refresh = () => setNow(new Date());
+        const refresh = () => setToday((current) => {
+            const next = alertDay(new Date(), project.timezone);
+            return current === next ? current : next;
+        });
         const interval = window.setInterval(refresh, 60_000);
         window.addEventListener("focus", refresh);
         return () => {
             window.clearInterval(interval);
             window.removeEventListener("focus", refresh);
         };
-    }, []);
+    }, [project.timezone]);
 
     useEffect(() => {
         const keys = [backlogStorageKey(storageEmail, slug), legacySprintStorageKey(storageEmail, slug)];

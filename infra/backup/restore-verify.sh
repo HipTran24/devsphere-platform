@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Production PostgreSQL automated restore and integrity verification script.
 # Decrypts an AES-256 encrypted dump, verifies SHA-256 integrity, creates an isolated
-# temporary database, performs full restore, and verifies the V010 or V011 schema,
+# temporary database, performs full restore, and verifies the V010, V011, or V012 schema,
 # measures Recovery Time Objective (RTO), and cleans up all temporary resources.
 #
 # Usage:
@@ -170,13 +170,13 @@ case "${FLYWAY_STATUS}" in
   010:t|010:true|10:t|10:true)
     [[ "${TABLE_COUNT}" == "36" ]] || die "Restore verification FAILED: V010 requires 36 domain tables, found ${TABLE_COUNT}"
     ;;
-  011:t|011:true|11:t|11:true)
-    [[ "${TABLE_COUNT}" == "37" ]] || die "Restore verification FAILED: V011 requires 37 domain tables, found ${TABLE_COUNT}"
-    [[ "${INVITATION_TABLE_COUNT}" == "1" ]] || die "Restore verification FAILED: V011 requires public.project_invitations"
+  011:t|011:true|11:t|11:true|012:t|012:true|12:t|12:true)
+    [[ "${TABLE_COUNT}" == "37" ]] || die "Restore verification FAILED: V011 and V012 require 37 domain tables, found ${TABLE_COUNT}"
+    [[ "${INVITATION_TABLE_COUNT}" == "1" ]] || die "Restore verification FAILED: V011 and V012 require public.project_invitations"
     log "Verified public.project_invitations"
     ;;
   *)
-    die "Restore verification FAILED: Expected successful Flyway V010 or V011 (found ${FLYWAY_STATUS})"
+    die "Restore verification FAILED: Expected successful Flyway V010, V011, or V012 (found ${FLYWAY_STATUS})"
     ;;
 esac
 

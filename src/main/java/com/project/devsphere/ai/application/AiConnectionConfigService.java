@@ -75,7 +75,10 @@ public class AiConnectionConfigService {
     }
 
     public AiWorkspaceConfigResponse getConfig(SessionService.Principal principal, UUID workspaceId) {
-        accessPolicy.requireWorkspaceMember(principal, workspaceId);
+        var scope = accessPolicy.requireWorkspaceMember(principal, workspaceId);
+        if (accessPolicy.isClientOnlyWorkspaceMember(scope)) {
+            throw new org.springframework.security.access.AccessDeniedException("Access denied");
+        }
         WorkspaceAiConfigRecord record = loadConfigRecord(workspaceId, false);
         return toRedactedResponse(workspaceId, record);
     }

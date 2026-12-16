@@ -1,4 +1,11 @@
-# Quy trình Sol → Flash → Luna → Sol
+# Quy trình làm việc với GPT-6.2 Sol
+
+GPT-6.2 Sol trực tiếp lập kế hoạch, triển khai, kiểm tra và đọc diff trong Codex App.
+Chạy các lệnh kiểm tra dự án theo `AGENTS.md`.
+
+## Tài liệu lưu trữ cho runner cũ
+
+Phần dưới mô tả runner Antigravity trước đây, dành cho việc tra cứu các lần chạy cũ.
 
 Sol trong Codex App lập kế hoạch. Runner gọi Flash High qua Antigravity CLI, chạy các
 kiểm tra dự án; Codex App điều phối Luna và Sol qua native agents theo request do

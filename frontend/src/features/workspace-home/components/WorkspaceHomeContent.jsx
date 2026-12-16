@@ -1,24 +1,31 @@
 "use client";
 
+import { useLocale } from "../../appearance/LocaleProvider";
 import {
     ArrowDown,
     ArrowUp,
     ArrowUpRight,
     Bell,
     BriefcaseBusiness,
+    CalendarRange,
+    Check,
     ChevronLeft,
     ChevronRight,
     CircleCheck,
     Clock,
     FolderCode,
     Inbox,
+    Kanban,
     MailPlus,
+    MessageSquare,
     RotateCcw,
     Search,
+    ShieldCheck,
 } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { avatarInitials, avatarStyle } from "../../../lib/avatar";
+import { safeNotificationLink } from "../../account/account-api";
 import tableDimensions from "../../../styles/WorkspaceTableDimensions.module.css";
 import { filterProjectInvitations, InvitationExpiry, InvitationPagination, invitationPageSize, InvitationStatus } from "../../project/shared/ProjectInvitationPresentation";
 import { demoPeopleByName, projectRoles, receivedProjectInvitations, respondToProjectInvitation, sampleWorkspaces } from "../demo-workspaces";
@@ -44,7 +51,185 @@ const sampleInvitations = [
     { id: "developer-hub", workspace: "Developer Hub", inviter: "Linh Pham", role: "Developer", expiresAt: "2026-12-08T18:00:00Z" },
 ];
 
-const invitationDateFormat = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: "UTC" });
+function RealCommandStrip({ workspaces, projectSummaries, realNotifications, currentUser }) {
+    const { t, formatDate, formatNumber } = useLocale();
+    const projects = useMemo(
+        () => workspaces
+            .map((ws) => ({ workspace: ws, project: projectSummaries?.[ws.id] }))
+            .filter(({ project }) => Boolean(project)),
+        [workspaces, projectSummaries],
+    );
+    const unreadCount = useMemo(
+        () => (realNotifications ?? []).filter((item) => !item.readAt).length,
+        [realNotifications],
+    );
+    const isAdmin = currentUser?.systemRole?.toUpperCase() === "ADMIN";
+
+    return (
+        <section className={styles.commandStrip} aria-label={t("Active overview")}>
+            <div className={styles.commandHeader}>
+                <div className={styles.commandTitleBlock}>
+                    <h2>{t("Active overview")}</h2>
+                    <p>{t("Jump directly into your active projects, schedules, and unread updates.")}</p>
+                </div>
+                <dl className={styles.commandStats}>
+                    <div>
+                        <dt>{t("Workspaces")}</dt>
+                        <dd>{formatNumber(workspaces.length)}</dd>
+                    </div>
+                    <div>
+                        <dt>{t("Projects")}</dt>
+                        <dd>{formatNumber(projects.length)}</dd>
+                    </div>
+                    <div>
+                        <dt>{t("Unread notifications")}</dt>
+                        <dd>{formatNumber(unreadCount)}</dd>
+                    </div>
+                </dl>
+                {isAdmin && (
+                    <Link href="/admin" className="devsphere-button">
+                        <ShieldCheck size={15} aria-hidden="true" />
+                        {t("System administration")}
+                    </Link>
+                )}
+            </div>
+            {projects.length > 0 && (
+                <ul className={styles.projectCards}>
+                    {projects.map(({ workspace, project }) => {
+                        const base = `/w/${encodeURIComponent(workspace.slug)}/projects`;
+                        return (
+                            <li key={workspace.id} className={styles.projectQuickCard}>
+                                <div className={styles.projectQuickMeta}>
+                                    <span className={styles.projectKeyChip}>{project.projectKey}</span>
+                                    <Link href={base} className={styles.projectQuickTitle}>{project.name}</Link>
+                                    <span className={styles.projectQuickStatus}>{t(project.status === "PLANNING" ? "Planning" : project.status === "ACTIVE" ? "Active" : project.status)}</span>
+                                    {project.committedDeadline && (
+                                        <span className={styles.projectQuickDeadline}>
+                                            {t("Deadline")}: {formatDate(project.committedDeadline)}
+                                        </span>
+                                    )}
+                                </div>
+                                <div className={styles.projectQuickActions}>
+                                    <Link href={base} className={styles.quickActionPill}>{t("Overview")}</Link>
+                                    <Link href={`${base}?section=board`} className={styles.quickActionPill}>
+                                        <Kanban size={13} aria-hidden="true" /> {t("Board")}
+                                    </Link>
+                                    <Link href={`${base}?section=gantt`} className={styles.quickActionPill}>
+                                        <CalendarRange size={13} aria-hidden="true" /> {t("Gantt")}
+                                    </Link>
+                                    <Link href={`${base}?section=chat`} className={styles.quickActionPill}>
+                                        <MessageSquare size={13} aria-hidden="true" /> {t("Chat")}
+                                    </Link>
+                                </div>
+                            </li>
+                        );
+                    })}
+                </ul>
+            )}
+        </section>
+    );
+}
+
+function RealWorkspaceNotifications({
+    items,
+    loading,
+    error,
+    onRetry,
+    onMarkRead,
+    onMarkAllRead,
+}) {
+    const { t, formatDateTime, formatNumber } = useLocale();
+    const [filter, setFilter] = useState("all");
+    const [busy, setBusy] = useState(false);
+
+    const unreadCount = useMemo(() => items.filter((item) => !item.readAt).length, [items]);
+    const visible = useMemo(
+        () => (filter === "unread" ? items.filter((item) => !item.readAt) : items).slice(0, 6),
+        [items, filter],
+    );
+
+    async function handleSingleRead(id) {
+        if (!onMarkRead || busy) return;
+        setBusy(true);
+        try { await onMarkRead(id); } finally { setBusy(false); }
+    }
+
+    async function handleAllRead() {
+        if (!onMarkAllRead || busy) return;
+        setBusy(true);
+        try { await onMarkAllRead(); } finally { setBusy(false); }
+    }
+
+    return (
+        <section id="notifications" className={styles.realNotificationsContent} aria-labelledby="workspace-notifications-title">
+            <div className={styles.notificationHeader}>
+                <div className={styles.notificationHeadingGroup}>
+                    <h2 id="workspace-notifications-title">{t("Notifications")}</h2>
+                    <div className={styles.notificationFilters} role="group" aria-label={t("Filter notifications")}>
+                        <button type="button" aria-pressed={filter === "all"} onClick={() => setFilter("all")}>
+                            {t("All")} · {formatNumber(items.length)}
+                        </button>
+                        <button type="button" aria-pressed={filter === "unread"} onClick={() => setFilter("unread")}>
+                            {t("Unread")} · {formatNumber(unreadCount)}
+                        </button>
+                    </div>
+                </div>
+                <div className={styles.notificationActionsBar}>
+                    <button type="button" className="devsphere-button" disabled={busy || unreadCount === 0} onClick={handleAllRead}>
+                        {t("Mark all as read")}
+                    </button>
+                    <Link href="/notifications" className="devsphere-button">{t("View all notifications")}</Link>
+                </div>
+            </div>
+
+            {loading ? (
+                <LoadingState variant="list" label={t("Loading notifications…")} count={2} />
+            ) : error ? (
+                <ErrorState compact title={formatUiError(error).title}
+                    message={formatUiError(error, "Unable to load notifications.").message}
+                    code={formatUiError(error).code} onRetry={onRetry} retryLabel={t("Retry")} />
+            ) : visible.length === 0 ? (
+                <EmptyState compact icon={Bell} className={styles.emptyNotifications}
+                    title={t(filter === "unread" ? "You’re all caught up." : "No notifications yet")}
+                    description={t(filter === "unread" ? "Unread updates across your projects appear here." : "Activity updates across your workspaces will appear here.")} />
+            ) : (
+                <ul className={styles.realNotificationList}>
+                    {visible.map((item) => {
+                        const unread = !item.readAt;
+                        const link = safeNotificationLink(item.deeplink);
+                        return (
+                            <li key={item.id} className={styles.notificationItem} data-unread={unread}>
+                                <span className={styles.notificationIcon} aria-hidden="true">
+                                    <Bell size={17} />
+                                </span>
+                                <div className={styles.notificationText}>
+                                    <h3>{item.title}</h3>
+                                    <p>{item.body}</p>
+                                    {link && (
+                                        <Link href={link} className={styles.notificationTaskLink}>
+                                            {t("Open link")}
+                                        </Link>
+                                    )}
+                                </div>
+                                <div className={styles.notificationMeta}>
+                                    <time dateTime={item.createdAt}>{formatDateTime(item.createdAt)}</time>
+                                    {unread && (
+                                        <button type="button" className="devsphere-button" disabled={busy}
+                                            aria-label={`${t("Mark as read")}: ${item.title}`}
+                                            title={t("Mark as read")}
+                                            onClick={() => handleSingleRead(item.id)}>
+                                            <Check size={15} aria-hidden="true" />
+                                        </button>
+                                    )}
+                                </div>
+                            </li>
+                        );
+                    })}
+                </ul>
+            )}
+        </section>
+    );
+}
 
 export default function WorkspaceHomeContent({
     workspaces = sampleWorkspaces,
@@ -59,10 +244,16 @@ export default function WorkspaceHomeContent({
     invitationsLoading = false,
     invitationsError = null,
     onRetryInvitations,
+    projectSummaries,
+    realNotifications = [],
     notificationsLoading = false,
     notificationsError = null,
     onRetryNotifications,
+    onMarkNotificationRead,
+    onMarkAllNotificationsRead,
 }) {
+    const { locale, t } = useLocale();
+    const invitationDateFormat = new Intl.DateTimeFormat(locale === "vi" ? "vi-VN" : "en-GB", { dateStyle: "medium", timeZone: "UTC" });
     const invitationGradientPrefix = useId();
     const workspaceGradientPrefix = useId();
     const [invitationResponses, setInvitationResponses] = useState({});
@@ -79,20 +270,25 @@ export default function WorkspaceHomeContent({
     const [nameSort, setNameSort] = useState(null);
     const searchInputRef = useRef(null);
     const searchButtonRef = useRef(null);
-    const matchingWorkspaces = workspaces.filter(({ name }) =>
-        name.toLowerCase().includes(query.trim().toLowerCase())
-    );
-    if (nameSort) {
-        matchingWorkspaces.sort((first, second) =>
-            nameSort === "ascending"
-                ? first.name.localeCompare(second.name)
-                : second.name.localeCompare(first.name)
-        );
-    }
+    const matchingWorkspaces = useMemo(() => {
+        const q = query.trim().toLowerCase();
+        const list = q ? workspaces.filter(({ name }) => name.toLowerCase().includes(q)) : [...workspaces];
+        if (nameSort) {
+            list.sort((first, second) =>
+                nameSort === "ascending"
+                    ? first.name.localeCompare(second.name)
+                    : second.name.localeCompare(first.name)
+            );
+        }
+        return list;
+    }, [workspaces, query, nameSort]);
     const pageCount = Math.ceil(matchingWorkspaces.length / workspacesPerPage);
     const currentPage = Math.min(page, Math.max(1, pageCount));
     const pageStart = (currentPage - 1) * workspacesPerPage;
-    const visibleWorkspaces = matchingWorkspaces.slice(pageStart, pageStart + workspacesPerPage);
+    const visibleWorkspaces = useMemo(
+        () => matchingWorkspaces.slice(pageStart, pageStart + workspacesPerPage),
+        [matchingWorkspaces, pageStart],
+    );
     const userEmail = currentUser?.email ?? "";
     const baseInvitations = demo || pendingInvitations !== sampleInvitations ? pendingInvitations : [];
     const invitations = [...(demo && userEmail ? receivedProjectInvitations(userEmail) : []), ...baseInvitations].map((invite) => ({
@@ -150,68 +346,53 @@ export default function WorkspaceHomeContent({
             const element = document.getElementById(href.slice(1));
             return element ? [{ href, element }] : [];
         });
-        let frameId = null;
+        if (!sections.length) return;
 
-        function syncCurrentItem() {
-            frameId = null;
-            let activeHref = menuItems[0].href;
-
-            for (const { href, element } of sections) {
-                const scrollOffset = parseFloat(getComputedStyle(element).scrollMarginTop) || 0;
-                if (element.getBoundingClientRect().top <= scrollOffset + 24) {
-                    activeHref = href;
+        if (typeof IntersectionObserver === "function") {
+            const visibleSet = new Set();
+            const observer = new IntersectionObserver((entries) => {
+                for (const entry of entries) {
+                    const href = `#${entry.target.id}`;
+                    if (entry.isIntersecting) visibleSet.add(href);
+                    else visibleSet.delete(href);
                 }
-            }
-
-            setCurrentHref(activeHref);
+                const firstVisible = menuItems.find(({ href }) => visibleSet.has(href));
+                if (firstVisible) setCurrentHref(firstVisible.href);
+            }, { rootMargin: "-18% 0px -60% 0px", threshold: [0, 0.1] });
+            sections.forEach(({ element }) => observer.observe(element));
+            return () => observer.disconnect();
         }
-
-        function scheduleSync() {
-            if (frameId === null) frameId = requestAnimationFrame(syncCurrentItem);
-        }
-
-        const observer = new ResizeObserver(scheduleSync);
-        sections.forEach(({ element }) => observer.observe(element));
-        window.addEventListener("scroll", scheduleSync, { passive: true });
-        window.addEventListener("resize", scheduleSync);
-        window.addEventListener("hashchange", scheduleSync);
-        scheduleSync();
-
-        return () => {
-            observer.disconnect();
-            if (frameId !== null) cancelAnimationFrame(frameId);
-            window.removeEventListener("scroll", scheduleSync);
-            window.removeEventListener("resize", scheduleSync);
-            window.removeEventListener("hashchange", scheduleSync);
-        };
     }, []);
 
     return (
-        <section className={`${styles.section} ${tableDimensions.dimensions}`} aria-label="Workspace content"
+        <section className={`${styles.section} ${tableDimensions.dimensions}`} aria-label={t("Workspace content")}
             style={{ "--table-rows-per-page": workspacesPerPage }}>
-            <nav className={styles.sidebar} aria-label="Workspace navigation">
+            <nav className={styles.sidebar} aria-label={t("Workspace navigation")}>
                 <ul className={styles.menu}>
                     {menuItems.map(({ href, label, Icon }) => (
                         <li key={href}>
-                            {!demo && href === "#notifications" ? (
-                                <Link className={styles.menuLink} href="/notifications">
-                                    <Icon className={styles.menuIcon} size={18} aria-hidden="true" />
-                                    {label}
-                                </Link>
-                            ) : <a
+                            <a
                                 href={href}
                                 className={styles.menuLink}
                                 aria-current={href === currentHref ? "location" : undefined}
                             >
                                 <Icon className={styles.menuIcon} size={18} aria-hidden="true" />
-                                {label}
-                            </a>}
+                                {t(label)}
+                            </a>
                         </li>
                     ))}
                 </ul>
             </nav>
 
             <div className={styles.contentColumn}>
+                {!demo && !loading && !error && (
+                    <RealCommandStrip
+                        workspaces={workspaces}
+                        projectSummaries={projectSummaries}
+                        realNotifications={realNotifications}
+                        currentUser={currentUser}
+                    />
+                )}
                 <div
                     id="my-workspaces"
                     className={styles.workspaceContent}
@@ -222,7 +403,7 @@ export default function WorkspaceHomeContent({
                                 ref={searchButtonRef}
                                 type="button"
                                 className={styles.toolbarButton}
-                                aria-label="Search workspaces"
+                                aria-label={t("Search workspaces")}
                                 aria-expanded={searchOpen}
                                 onClick={() => searchOpen ? closeSearch() : setSearchOpen(true)}
                             >
@@ -232,8 +413,8 @@ export default function WorkspaceHomeContent({
                                 <input
                                     ref={searchInputRef}
                                     type="search"
-                                    aria-label="Filter workspaces by name"
-                                    placeholder="Search workspaces…"
+                                    aria-label={t("Filter workspaces by name")}
+                                    placeholder={t("Search workspaces…")}
                                     value={query}
                                     onChange={(event) => {
                                         setQuery(event.target.value);
@@ -258,7 +439,7 @@ export default function WorkspaceHomeContent({
                             isEmpty: workspaces.length === 0,
                         });
                         if (workspaceViewState === "loading") {
-                            return <LoadingState variant="list" label="Loading workspaces…" count={4} />;
+                            return <LoadingState variant="list" label={t("Loading workspaces…")} count={4} />;
                         }
                         if (workspaceViewState === "error") {
                             const formatted = formatUiError(error, "Unable to load your workspaces.");
@@ -268,7 +449,7 @@ export default function WorkspaceHomeContent({
                                     message={formatted.message}
                                     code={formatted.code}
                                     onRetry={onRetry}
-                                    retryLabel="Retry"
+                                    retryLabel={t("Retry")}
                                 />
                             );
                         }
@@ -276,9 +457,9 @@ export default function WorkspaceHomeContent({
                             return (
                                 <EmptyState
                                     icon={BriefcaseBusiness}
-                                    title="No workspaces yet"
-                                    description="You don’t have any workspaces yet. Create one to start planning and shipping together."
-                                    actionLabel={onCreateWorkspace ? "Create workspace" : undefined}
+                                    title={t("No workspaces yet")}
+                                    description={t("You don’t have any workspaces yet. Create one to start planning and shipping together.")}
+                                    actionLabel={onCreateWorkspace ? t("Create workspace") : undefined}
                                     onAction={onCreateWorkspace}
                                 />
                             );
@@ -287,9 +468,9 @@ export default function WorkspaceHomeContent({
                             return (
                                 <EmptyState
                                     icon={Search}
-                                    title="No matching workspaces found"
-                                    description={`No workspaces match “${query.trim()}”. Try another keyword or clear your search.`}
-                                    actionLabel="Clear search"
+                                    title={t("No matching workspaces found")}
+                                    description={t("No workspaces match “{query}”. Try another keyword or clear your search.", { query: query.trim() })}
+                                    actionLabel={t("Clear search")}
                                     onAction={closeSearch}
                                 />
                             );
@@ -298,12 +479,13 @@ export default function WorkspaceHomeContent({
                             <>
                                 <div
                                     className={styles.workspaceTableFrame}
+                                    data-adaptive={!demo ? "true" : undefined}
                                     style={{ "--workspaces-per-page": workspacesPerPage }}
                                     role="region"
-                                    aria-label="My Workspaces"
+                                    aria-label={t("My Workspaces")}
                                     tabIndex={0}
                                 >
-                                    <table className={styles.workspaceTable} aria-label="My Workspaces">
+                                    <table className={styles.workspaceTable} aria-label={t("My Workspaces")}>
                                         <thead>
                                             <tr>
                                                 <th scope="col" aria-sort={nameSort ?? "none"}>
@@ -315,7 +497,7 @@ export default function WorkspaceHomeContent({
                                                             setPage(1);
                                                         }}
                                                     >
-                                                        Workspace
+                                                        {t("Workspace")}
                                                         {nameSort === "ascending" ? (
                                                             <ArrowUp size={14} aria-hidden="true" />
                                                         ) : (
@@ -323,14 +505,15 @@ export default function WorkspaceHomeContent({
                                                         )}
                                                     </button>
                                                 </th>
-                                                <th scope="col">Your role</th>
-                                                <th scope="col">Created by</th>
-                                                <th scope="col">Status</th>
-                                                <th scope="col" className={styles.workspaceActionCell}>Action</th>
+                                                <th scope="col">{t("Your role")}</th>
+                                                <th scope="col">{t("Created by")}</th>
+                                                <th scope="col">{t("Status")}</th>
+                                                <th scope="col" className={styles.workspaceActionCell}>{t("Action")}</th>
                                             </tr>
                                         </thead>
                                         <tbody>
-                                            {visibleWorkspaces.map(({ slug, name, role, createdBy, status }, index) => {
+                                            {visibleWorkspaces.map(({ id: wsId, slug, name, role, createdBy, status }, index) => {
+                                                const project = !demo && wsId ? projectSummaries?.[wsId] : null;
                                                 const gradientId = `${workspaceGradientPrefix}-${index}`;
                                                 const creator = (createdBy === "You" ? currentUser : demo ? demoPeopleByName.get(createdBy) : null)
                                                     ?? { displayName: createdBy };
@@ -362,21 +545,22 @@ export default function WorkspaceHomeContent({
                                                                 </FolderCode>
                                                                 {destination && !demo ? <Link className={styles.workspaceNameText} href={destination}>{name}</Link>
                                                                     : <span className={styles.workspaceNameText}>{name}</span>}
+                                                                {project && <span className={styles.projectKeyBadge}>{project.projectKey}</span>}
                                                             </span>
                                                         </th>
-                                                        <td>{role}</td>
+                                                        <td>{t(role)}</td>
                                                         <td className={styles.workspaceCreator}>
                                                             <span className={styles.workspaceCreatorIdentity}>
                                                                 <span className={styles.workspaceCreatorAvatar} style={avatarStyle(creator)} aria-hidden="true">
                                                                     {avatarInitials(creator.displayName || creator.email || createdBy)}
                                                                 </span>
-                                                                {createdBy}
+                                                                {createdBy === "You" ? t("You") : createdBy}
                                                             </span>
                                                         </td>
                                                         <td>
                                                             <span className={styles.workspaceStatus} data-status={status}>
                                                                 <StatusIcon size={14} aria-hidden="true" />
-                                                                {inSetup ? "Setup" : "Active"}
+                                                                {t(inSetup ? "Setup" : "Active")}
                                                             </span>
                                                         </td>
                                                         <td className={styles.workspaceActionCell}>
@@ -384,8 +568,8 @@ export default function WorkspaceHomeContent({
                                                                 <Link
                                                                     href={destination}
                                                                     className={styles.workspaceAction}
-                                                                    aria-label={setupLink ? `Continue setup for ${name}` : `Open project for ${name}`}
-                                                                    title={action}
+                                                                    aria-label={t(setupLink ? "Continue setup for {name}" : "Open project for {name}", { name })}
+                                                                    title={t(action)}
                                                                 >
                                                                     <ArrowUpRight size={18} aria-hidden="true" />
                                                                 </Link>
@@ -394,9 +578,9 @@ export default function WorkspaceHomeContent({
                                                                     className={styles.workspaceAction}
                                                                     size={18}
                                                                     role="img"
-                                                                    aria-label={action}
+                                                                    aria-label={t(action)}
                                                                 >
-                                                                    <title>{action}</title>
+                                                                    <title>{t(action)}</title>
                                                                 </ArrowUpRight>
                                                             )}
                                                         </td>
@@ -408,11 +592,11 @@ export default function WorkspaceHomeContent({
                                 </div>
 
                                 {pageCount > 0 && (
-                                    <nav className={styles.workspacePagination} aria-label="Workspace pagination">
+                                    <nav className={styles.workspacePagination} aria-label={t("Workspace pagination")}>
                                         <button
                                             type="button"
                                             className={styles.workspacePageButton}
-                                            aria-label="Previous page"
+                                            aria-label={t("Previous page")}
                                             disabled={currentPage === 1}
                                             onClick={() => setPage(currentPage - 1)}
                                         >
@@ -424,7 +608,7 @@ export default function WorkspaceHomeContent({
                                         <button
                                             type="button"
                                             className={styles.workspacePageButton}
-                                            aria-label="Next page"
+                                            aria-label={t("Next page")}
                                             disabled={currentPage === pageCount}
                                             onClick={() => setPage(currentPage + 1)}
                                         >
@@ -441,16 +625,16 @@ export default function WorkspaceHomeContent({
                 {demo ? <section id="invitations" className={styles.invitesContent} aria-labelledby="workspace-invitations-title">
                     <div className={styles.inviteIntro}>
                         <div>
-                            <h2 id="workspace-invitations-title">My invitations</h2>
+                            <h2 id="workspace-invitations-title">{t("My invitations")}</h2>
                             <p>Accept or decline invitations to join a project.</p>
                         </div>
                         <div className={styles.inviteSearchFilters}>
-                            <input type="search" aria-label="Search invitations by project or inviter"
-                                placeholder="Search project or inviter…" value={inviteQuery} onChange={(event) => {
+                            <input type="search" aria-label={t("Search invitations by project or inviter")}
+                                placeholder={t("Search project or inviter…")} value={inviteQuery} onChange={(event) => {
                                     setInviteQuery(event.target.value);
                                     setInvitePage(1);
                                 }} />
-                            <select aria-label="Filter invitations by project role" value={inviteRole} onChange={(event) => {
+                            <select aria-label={t("Filter invitations by project role")} value={inviteRole} onChange={(event) => {
                                 setInviteRole(event.target.value);
                                 setInvitePage(1);
                             }}>
@@ -458,7 +642,7 @@ export default function WorkspaceHomeContent({
                                 {projectRoles.map((role) => <option key={role}>{role}</option>)}
                             </select>
                         </div>
-                        <div className={styles.inviteFilters} role="group" aria-label="Filter invitations">
+                        <div className={styles.inviteFilters} role="group" aria-label={t("Filter invitations")}>
                             {inviteFilters.map(({ key, label, invitations }) => (
                                 <button
                                     key={key}
@@ -467,7 +651,7 @@ export default function WorkspaceHomeContent({
                                     onClick={() => selectInviteFilter(key)}
                                 >
                                     <strong className={styles.inviteFilterCount}>{invitations.length}</strong>
-                                    <span>{label}</span>
+                                    <span>{t(label)}</span>
                                 </button>
                             ))}
                         </div>
@@ -476,7 +660,7 @@ export default function WorkspaceHomeContent({
                     <div className={styles.inviteList}>
                         {inviteError && <p role="alert">{inviteError}</p>}
                         {invitationsLoading ? (
-                            <LoadingState variant="list" label="Loading invitations…" count={2} />
+                            <LoadingState variant="list" label={t("Loading invitations…")} count={2} />
                         ) : invitationsError ? (
                             <ErrorState
                                 compact
@@ -485,7 +669,7 @@ export default function WorkspaceHomeContent({
                                 message={formatUiError(invitationsError, "Unable to load invitations.").message}
                                 code={formatUiError(invitationsError).code}
                                 onRetry={onRetryInvitations}
-                                retryLabel="Retry"
+                                retryLabel={t("Retry")}
                             />
                         ) : matchingInvites.length === 0 ? (
                             <EmptyState
@@ -582,14 +766,12 @@ export default function WorkspaceHomeContent({
                         )}
                     </div>
                 </section> : (
-                    <section id="invitations" className={styles.invitesContent} aria-labelledby="workspace-invitations-title">
-                        <div className={styles.inviteIntro}>
-                            <div>
-                                <h2 id="workspace-invitations-title">My invitations</h2>
-                                <p>Open the link in your invitation email to accept or decline it.</p>
-                            </div>
+                    <section id="invitations" className={styles.invitesContent} data-compact="true" aria-labelledby="workspace-invitations-title">
+                        <div className={styles.compactInviteBody}>
+                            <h2 id="workspace-invitations-title">{t("My invitations")}</h2>
+                            <p>{t("Open the link in your invitation email to accept or decline it.")}</p>
                         </div>
-                        <Link href="/workspace-invitations" className="devsphere-button">Enter a workspace invitation code</Link>
+                        <Link href="/workspace-invitations" className="devsphere-button">{t("Enter a workspace invitation code")}</Link>
                     </section>
                 )}
 
@@ -599,7 +781,16 @@ export default function WorkspaceHomeContent({
                     loading={notificationsLoading}
                     error={notificationsError}
                     onRetry={onRetryNotifications}
-                /> : null}
+                /> : (
+                    <RealWorkspaceNotifications
+                        items={realNotifications}
+                        loading={notificationsLoading}
+                        error={notificationsError}
+                        onRetry={onRetryNotifications}
+                        onMarkRead={onMarkNotificationRead}
+                        onMarkAllRead={onMarkAllNotificationsRead}
+                    />
+                )}
             </div>
         </section>
     );

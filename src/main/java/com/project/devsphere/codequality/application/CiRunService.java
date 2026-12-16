@@ -197,7 +197,7 @@ public class CiRunService {
             Integer prNumber,
             String headSha) {
         accessPolicy.requireAnyProjectRole(
-                principal, workspaceId, projectId, Set.of(ProjectRole.PM, ProjectRole.DEVELOPER, ProjectRole.VIEWER));
+                principal, workspaceId, projectId, ProjectRole.INTERNAL);
 
         if (workItemId != null) {
             return ciRunRepository.findByProjectIdAndWorkItemIdOrderByCreatedAtDesc(projectId, workItemId);
@@ -222,7 +222,7 @@ public class CiRunService {
             UUID projectId,
             UUID ciRunId) {
         accessPolicy.requireAnyProjectRole(
-                principal, workspaceId, projectId, Set.of(ProjectRole.PM, ProjectRole.DEVELOPER, ProjectRole.VIEWER));
+                principal, workspaceId, projectId, ProjectRole.INTERNAL);
         return ciRunRepository.findByIdAndProjectId(ciRunId, projectId)
                 .orElseThrow(() -> CodeQualityException.ciRunNotFound("CI run not found with ID: " + ciRunId));
     }

@@ -232,7 +232,7 @@ public class AiExecutionService {
             UUID channelId,
             UUID userMessageId,
             String promptBody) {
-        accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+        accessPolicy.requireAnyProjectRole(principal, workspaceId, projectId, java.util.Set.of(ProjectRole.PM, ProjectRole.DEVELOPER));
 
         ResolvedAiRoute route;
         try {

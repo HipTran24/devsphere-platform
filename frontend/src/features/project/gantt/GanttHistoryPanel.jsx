@@ -1,10 +1,10 @@
 import { useState } from "react";
+import { useLocale } from "../../appearance/LocaleProvider";
 import { scheduleChanges } from "./gantt-history";
 import { dateDay, dayLabel, scheduleLabel } from "./gantt-schedule";
 import styles from "./ProjectGantt.module.css";
 import GanttScheduleProposals from "./GanttScheduleProposals";
 
-const savedDate = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short" });
 const exclusionLabels = {
     cycle: "circular dependency",
     unavailable: "missing task or predecessor",
@@ -12,13 +12,14 @@ const exclusionLabels = {
     "fixed-conflict": "conflicting frozen dates",
 };
 
-function savedFinish(value, emptyText) {
+function savedFinish(value, emptyText, locale = "en") {
     const day = dateDay(value);
-    return Number.isFinite(day) ? dayLabel(day, true) : emptyText;
+    return Number.isFinite(day) ? dayLabel(day, true, locale) : emptyText;
 }
 
 export default function GanttHistoryPanel({ history, currentEntries, committedDeadline, projectFinish, forecast,
     comparison, pending, error, onBaseline, onCompare, criticalPath, onToggleCriticalPath, proposal, openProposals, proposalLoading }) {
+    const { locale, t, formatDateTime } = useLocale();
     const [selectedNumber, setSelectedNumber] = useState(comparison);
     const [confirmBaseline, setConfirmBaseline] = useState(false);
     const [showProposals, setShowProposals] = useState(Boolean(openProposals));
@@ -41,20 +42,20 @@ export default function GanttHistoryPanel({ history, currentEntries, committedDe
     return (
         <>
             <header className={styles.historyHeader}>
-                <h2>Schedule history</h2>
+                <h2>{t("Schedule history")}</h2>
             </header>
             <div className={styles.historyBody}>
                 {error && <p className={styles.historyError} role="alert">{error}</p>}
                 {projectFinish && <div className={styles.historyProjectDates}>
                     <dl>
-                        <dt>Project deadline</dt>
-                        <dd>{Number.isFinite(deadline) ? dayLabel(deadline, true) : "Not set"}</dd>
-                        <dt>Planned finish</dt>
-                        <dd>{projectFinish.finish === null ? "Not scheduled" : dayLabel(projectFinish.finish, true)}</dd>
+                        <dt>{t("Project deadline")}</dt>
+                        <dd>{Number.isFinite(deadline) ? dayLabel(deadline, true, locale) : t("Not set")}</dd>
+                        <dt>{t("Planned finish")}</dt>
+                        <dd>{projectFinish.finish === null ? t("Not scheduled") : dayLabel(projectFinish.finish, true, locale)}</dd>
                         {forecast && <>
-                            <dt>Forecast finish</dt>
-                            <dd>{forecast.finish ? dayLabel(dateDay(forecast.finish), true) : "Unavailable"}
-                                {forecast.partial && <small className={styles.historyForecastNote}> · Partial</small>}
+                            <dt>{t("Forecast finish")}</dt>
+                            <dd>{forecast.finish ? dayLabel(dateDay(forecast.finish), true, locale) : t("Unavailable")}
+                                {forecast.partial && <small className={styles.historyForecastNote}> · {t("Partial")}</small>}
                             </dd>
                         </>}
                     </dl>
@@ -92,34 +93,34 @@ export default function GanttHistoryPanel({ history, currentEntries, committedDe
                                         {version.number === baselineVersion && <span>Baseline</span>}
                                         {version.number === currentVersion.number && <span>{latestIsCurrent ? "Current" : "Latest saved"}</span>}
                                     </span>
-                                    <small>{version.actor || "Initial schedule"} · {savedDate.format(new Date(version.savedAt))}</small>
+                                    <small>{version.actor || t("Initial schedule")} · {formatDateTime(version.savedAt)}</small>
                                     {changed.length > 0 && <small>{changed.slice(0, 3).map(({ item }) => item.key).join(", ")}
                                         {changed.length > 3 ? ` +${changed.length - 3}` : ""}</small>}
                                 </button>
                             </li>;
                         })}
                     </ol>
-                    {forecast && !confirmingBaseline && <section className={styles.historyProjectDates} aria-label="Version forecast">
-                        <table className={styles.historyForecastComparison} aria-label="Finish dates by version">
+                    {forecast && !confirmingBaseline && <section className={styles.historyProjectDates} aria-label={t("Version forecast")}>
+                        <table className={styles.historyForecastComparison} aria-label={t("Finish dates by version")}>
                             <thead>
                                 <tr>
                                     <td />
                                     <th scope="col">v{selected.number}</th>
-                                    <th scope="col">Current</th>
+                                    <th scope="col">{t("Current")}</th>
                                 </tr>
                             </thead>
                             <tbody>
                                 <tr>
-                                    <th scope="row">Planned finish</th>
-                                    <td>{savedFinish(savedForecast?.plannedFinish, savedForecast ? "Not scheduled" : "Unavailable")}</td>
-                                    <td>{projectFinish?.finish == null ? "Not scheduled" : dayLabel(projectFinish.finish, true)}</td>
+                                    <th scope="row">{t("Planned finish")}</th>
+                                    <td>{savedFinish(savedForecast?.plannedFinish, t(savedForecast ? "Not scheduled" : "Unavailable"), locale)}</td>
+                                    <td>{projectFinish?.finish == null ? t("Not scheduled") : dayLabel(projectFinish.finish, true, locale)}</td>
                                 </tr>
                                 <tr>
-                                    <th scope="row">Forecast finish</th>
-                                    <td>{savedFinish(savedForecast?.forecastFinish, "Unavailable")}
-                                        {savedForecast?.partial && <small>Partial</small>}</td>
-                                    <td>{savedFinish(forecast.finish, "Unavailable")}
-                                        {forecast.partial && <small>Partial</small>}</td>
+                                    <th scope="row">{t("Forecast finish")}</th>
+                                    <td>{savedFinish(savedForecast?.forecastFinish, t("Unavailable"), locale)}
+                                        {savedForecast?.partial && <small>{t("Partial")}</small>}</td>
+                                    <td>{savedFinish(forecast.finish, t("Unavailable"), locale)}
+                                        {forecast.partial && <small>{t("Partial")}</small>}</td>
                                 </tr>
                             </tbody>
                         </table>

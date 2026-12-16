@@ -845,7 +845,7 @@ class Week8EndToEndJourneyIntegrationTest {
                         "periodStart", "2026-11-16",
                         "periodEnd", "2026-11-30",
                         "content", Map.of(
-                                "summary", "Week 8 E2E Sprint Delivery",
+                                "clientSummary", "Week 8 E2E Sprint Delivery",
                                 "metrics", Map.of("velocity", 21, "formulaAttack", "=CMD()")
                         )
                 )
@@ -860,7 +860,7 @@ class Week8EndToEndJourneyIntegrationTest {
         );
         assertThat(publishRes.statusCode()).isEqualTo(200);
 
-        // CLIENT getReports returns real JSONB content and honors type filter
+        // CLIENT gets the public summary and the type filter still applies.
         HttpResponse<String> clientReportsRes = sendJson(
                 "GET",
                 "/api/v1/workspaces/" + workspaceId + "/projects/" + projectId + "/reports?type=SPRINT",
@@ -870,7 +870,7 @@ class Week8EndToEndJourneyIntegrationTest {
         JsonNode clientReports = json.readTree(clientReportsRes.body());
         assertThat(clientReports).hasSize(1);
         assertThat(clientReports.get(0).get("content").get("summary").asText()).isEqualTo("Week 8 E2E Sprint Delivery");
-        assertThat(clientReports.get(0).get("content").get("metrics").get("velocity").asInt()).isEqualTo(21);
+        assertThat(clientReports.get(0).get("content").has("metrics")).isFalse();
 
         // POST .../export-attachment?format=XLSX uploads to S3 mock with CWE-1236 neutralization
         HttpResponse<String> exportXlsxRes = sendJson(
@@ -888,7 +888,7 @@ class Week8EndToEndJourneyIntegrationTest {
                 "SELECT storage_key, sha256, visibility, scan_status FROM attachments WHERE id = ?",
                 exportAttachmentId
         );
-        assertThat(exportRow.get("visibility")).isEqualTo("CLIENT_SHARED");
+        assertThat(exportRow.get("visibility")).isEqualTo("INTERNAL");
         assertThat(exportRow.get("scan_status")).isEqualTo("CLEAN");
         assertThat(exportRow.get("sha256")).isEqualTo(exportSha);
 

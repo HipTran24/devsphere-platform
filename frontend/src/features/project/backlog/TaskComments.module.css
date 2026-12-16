@@ -237,7 +237,7 @@
     padding: 4px;
     border: 1px solid var(--work-detail-border);
     border-radius: 6px;
-    background: light-dark(#f7faf9, #141417);
+    background: light-dark(var(--surface-inset), #141417);
 }
 
 .mentionSuggestions ul {

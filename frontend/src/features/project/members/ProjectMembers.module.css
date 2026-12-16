@@ -1,5 +1,5 @@
 main.page {
-    --members-border: light-dark(#c4d3cf, #30302e);
+    --members-border: light-dark(var(--line-subtle), #30302e);
     --members-page-gap: clamp(8px, 1.6dvh, 12px);
     display: block;
     height: auto;
@@ -80,11 +80,11 @@ main.page {
     align-items: center;
     gap: 8px;
     padding: 6px 12px;
-    border: 1px solid var(--members-border, light-dark(#c4d3cf, #333));
+    border: 1px solid var(--members-border, light-dark(var(--line-subtle), #333));
     border-radius: 8px;
-    background: var(--color-card, light-dark(#f6f9f8, #18181b));
+    background: var(--color-card, light-dark(var(--surface-canvas), #18181b));
     box-shadow: 0 6px 20px rgb(0 0 0 / 28%);
-    color: light-dark(#1c211f, #fff);
+    color: light-dark(var(--text-main), #fff);
     font-size: 13px;
     font-weight: 600;
     line-height: 17px;
@@ -246,7 +246,7 @@ main.page {
 
 .table thead th {
     height: var(--members-header-height);
-    background: light-dark(#f4f7f6, #242526);
+    background: light-dark(var(--surface-hover), #242526);
     color: color-mix(in srgb, var(--color-text-secondary) 80%, var(--color-white));
     font-weight: 600;
 }
@@ -320,6 +320,10 @@ main.page {
     flex-shrink: 0;
 }
 
+.memberRole > span {
+    overflow-wrap: anywhere;
+}
+
 .memberRole[data-role="PM"] {
     color: var(--color-primary);
 }
@@ -329,7 +333,7 @@ main.page {
 }
 
 .memberRole[data-role="Client"] {
-    color: light-dark(#99710a, #fbbf24);
+    color: light-dark(var(--status-warning), #fbbf24);
 }
 
 .mobileLabel {
@@ -418,7 +422,7 @@ main.page {
 
 .rowMenuTrigger:hover,
 .rowMenuTrigger:has(+ :popover-open) {
-    background: light-dark(#f0f3f2, #363637);
+    background: light-dark(var(--surface-raised), #363637);
     color: var(--color-white);
 }
 
@@ -473,7 +477,7 @@ main.page {
     padding: 4px 10px 4px 5px;
     border: 1px solid var(--members-border);
     border-radius: 999px;
-    background: light-dark(#f4f7f6, #242526);
+    background: light-dark(var(--surface-hover), #242526);
     font-size: 13px;
     overflow-wrap: anywhere;
 }
@@ -489,7 +493,7 @@ main.page {
     width: 100%;
     min-height: var(--editor-input-height);
     padding: 0 calc(var(--sprint-input-inset) + 1px);
-    border: 1px solid var(--sprint-input-border);
+    border: 1px solid light-dark(var(--line-control), var(--sprint-input-border));
     border-radius: var(--sprint-input-radius);
     background: var(--sprint-input-background);
     color: var(--color-text);
@@ -511,21 +515,30 @@ main.page {
     gap: 6px;
 }
 
-.roleEditor .editorEmail:focus {
+.roleEditor .editorEmail::placeholder {
+    color: var(--color-text-secondary);
+    opacity: 1;
+}
+
+.roleEditor .editorEmail:is(:autofill, :-webkit-autofill) {
+    -webkit-text-fill-color: var(--color-text);
+    box-shadow: inset 0 0 0 1000px var(--sprint-input-background);
+}
+
+.roleEditor .editorEmail:focus:not(:user-invalid) {
     border-color: var(--color-primary);
-    outline: none;
 }
 
 .roleSelect svg {
     flex: none;
 }
 
-.roleSelect:focus-visible {
-    outline: 1px solid var(--color-text-secondary);
+.roleEditor :is(.roleSelect, .editorEmail):focus-visible {
+    outline: 2px solid var(--focus-ring-color, var(--color-primary));
     outline-offset: 2px;
 }
 
-.roleEditor .roleSelect[data-invalid="true"] {
+.roleEditor :is(.roleSelect[data-invalid="true"], .editorEmail:user-invalid) {
     border-color: var(--color-error);
 }
 

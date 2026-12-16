@@ -318,6 +318,33 @@ test('session restoration and overlapping 401s share one refresh rotation', asyn
   assert.deepEqual(lockCalls, ['devsphere-auth-refresh']);
 });
 
+test('responses from a previous sign-in cannot restart requests or replace the current session', async (t) => {
+  const pending = new Map();
+  t.after(() => { clearAccessToken(); clearCsrfCache(); });
+  t.mock.method(globalThis, 'fetch', (url) => {
+    const path = new URL(url).pathname;
+    if (path.endsWith('/csrf')) return Promise.resolve(Response.json({ token: 'fixture-csrf' }));
+    return new Promise((resolve) => {
+      assert.equal(pending.has(path), false);
+      pending.set(path, resolve);
+    });
+  });
+  setAccessToken('old-session');
+  const expired = apiFetch('/api/v1/workspaces/expired');
+  const successful = apiFetch('/api/v1/workspaces/successful');
+  const refresh = refreshSession();
+  await new Promise((resolve) => setImmediate(resolve));
+  setAccessToken('new-session');
+  pending.get('/api/v1/workspaces/expired')(Response.json({}, { status: 401 }));
+  pending.get('/api/v1/workspaces/successful')(Response.json({ items: [] }));
+  pending.get('/api/v1/auth/refresh')(Response.json({ accessToken: 'obsolete-refresh' }));
+  for (const request of [expired, successful, refresh]) {
+    await assert.rejects(request, { code: 'SESSION_CHANGED' });
+  }
+  assert.equal(getAccessToken(), 'new-session');
+  assert.equal(pending.size, 3);
+});
+
 test('api-client gives up after a single retry and preserves rate-limit hints', async (t) => {
   clearAccessToken();
   clearCsrfCache();
@@ -380,12 +407,12 @@ test('RFC 7807 problem details are translated into structured ApiClientError', a
 
 test('auth methods (login, refreshSession, logout, fetchCurrentUser) format and execute correctly', async () => {
   const originalFetch = globalThis.fetch;
-  const calls = [];
+  let csrfCalls = 0;
 
   globalThis.fetch = async (url, options) => {
-    calls.push({ url, method: options?.method || 'GET', headers: options?.headers });
     if (url.includes('/api/v1/auth/csrf')) {
-      return new Response(JSON.stringify({ headerName: 'X-CSRF-TOKEN', token: 'csrf-1' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      csrfCalls += 1;
+      return Response.json({ headerName: 'X-CSRF-TOKEN', token: 'csrf-' + csrfCalls });
     }
     if (url.includes('/api/v1/auth/login')) {
       return new Response(JSON.stringify({ accessToken: 'login-token', expiresAt: '2026-11-24T18:00:00Z' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
@@ -397,6 +424,7 @@ test('auth methods (login, refreshSession, logout, fetchCurrentUser) format and 
       return new Response(JSON.stringify({ userId: 'u-1', displayName: 'Sarah PM', systemRole: 'USER' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
     }
     if (url.includes('/api/v1/auth/logout')) {
+      assert.equal(options.headers.get('X-CSRF-TOKEN'), 'csrf-3');
       return new Response(null, { status: 204 });
     }
     return new Response('{}', { status: 200 });
@@ -422,6 +450,7 @@ test('auth methods (login, refreshSession, logout, fetchCurrentUser) format and 
 
     // 4. logout
     await logout();
+    assert.equal(csrfCalls, 3);
     assert.equal(getAccessToken(), null);
   } finally {
     globalThis.fetch = originalFetch;

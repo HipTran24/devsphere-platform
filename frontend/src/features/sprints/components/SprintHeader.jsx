@@ -40,7 +40,7 @@ export default function SprintHeader({
       <div className={styles.topRow}>
         <div className={styles.titleArea}>
           <div className={styles.metaRow}>
-            {sprints.length > 1 ? (
+            {sprints.length > 1 && (
               <select
                 aria-label="Select sprint"
                 className={styles.sprintSelector}
@@ -53,8 +53,6 @@ export default function SprintHeader({
                   </option>
                 ))}
               </select>
-            ) : (
-              <span className={styles.sprintHeading}>{activeSprint?.name || "Active Sprint"}</span>
             )}
 
             <span

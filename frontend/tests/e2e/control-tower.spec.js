@@ -236,7 +236,7 @@ test("PM inspects dependencies and saves task details without changing the Gantt
     await expect(graph.locator("path[data-active=false]").first()).toHaveCSS("stroke", "rgb(82, 82, 91)");
     const photon = graph.locator("path[data-active] + path").first();
     await expect(photon).toHaveCSS("animation-duration", "2.3s");
-    await expect(photon).toHaveCSS("animation-iteration-count", "infinite");
+    await expect(photon).toHaveCSS("animation-iteration-count", "2");
     await b.hover();
     await expect(graph.locator("path[data-hovered=true]")).toHaveCount(2);
     await expect(photon).toHaveCSS("stroke-dasharray", "14px, 140px");

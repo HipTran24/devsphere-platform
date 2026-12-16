@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ArrowDownRight, ArrowLeft, ArrowUpRight, Calendar, Check, Clock, History, UserRound, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
+import { useLocale } from "../../appearance/LocaleProvider";
 import { avatarInitials, avatarStyle } from "../../../lib/avatar";
 import WorkDetailPicker from "../backlog/WorkDetailPicker";
 import { requestGanttCriticalPath, requestGanttSchedule, requestScheduleProposal } from "../gantt/gantt-backend";
@@ -13,8 +14,6 @@ const blankFilters = {
     type: "", severity: "", sprint: "", epic: "", story: "", assignee: "",
     taskStatus: "", alertStatus: "", task: "", dueFrom: "", dueTo: "",
 };
-const dateTime = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short" });
-const time = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
 const option = (value) => ({ value, label: value });
 const impactExclusionLabels = {
     cycle: "Circular dependency",
@@ -218,14 +217,15 @@ function AlertImpact({ row, path, byId, keyFor, slug, connected, onSelectTask })
 }
 
 function AlertEvents({ events }) {
+    const { t, formatDateTime } = useLocale();
     return events.length ? <ol className={styles.events}>{events.toReversed().map((event) => <li key={event.status}>
         <div className={styles.eventHeading}>
-            <strong>{event.status} · {event.ownerName}</strong>
-            <time dateTime={event.at} title={dateTime.format(new Date(event.at))}>{time.format(new Date(event.at))}</time>
+            <strong>{t(event.status)} · {event.ownerName}</strong>
+            <time dateTime={event.at} title={formatDateTime(event.at)}>{formatDateTime(event.at)}</time>
         </div>
-        <small>{event.actor} · {dateTime.format(new Date(event.at))}</small>
+        <small>{event.actor} · {formatDateTime(event.at)}</small>
         {event.note && <p>{event.note}</p>}
-    </li>)}</ol> : <p className={styles.muted}>No actions yet.</p>;
+    </li>)}</ol> : <p className={styles.muted}>{t("No actions yet.")}</p>;
 }
 
 function AlertEvidence({ row }) {
@@ -334,9 +334,9 @@ function AlertDetail({ row, record, assignees, keyFor, path, byId, slug, connect
                     <small className={styles.muted}>{count} {count === 1 ? "action" : "actions"}</small>
                 </div>
                 <AlertEvents events={record?.events ?? []} />
-                {record?.previous?.length > 0 && <details><summary>Previous alerts</summary>
+                {record?.previous?.length > 0 && <details><summary>{t("Previous alerts")}</summary>
                     {record.previous.toReversed().map((events, index) => <details key={`${events.at(-1).at}-${index}`}>
-                        <summary>Resolved · {dateTime.format(new Date(events.at(-1).at))}</summary>
+                        <summary>{t("Resolved")} · {formatDateTime(events.at(-1).at)}</summary>
                         <AlertEvents events={events} />
                     </details>)}
                 </details>}

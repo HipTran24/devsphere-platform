@@ -1,18 +1,22 @@
+"use client";
+
+import { useLocale } from "../../appearance/LocaleProvider";
 import CreateWorkspaceDialog from "./CreateWorkspaceDialog";
 import styles from "../styles/WorkspaceHomeHero.module.css";
 
 export default function WorkspaceHomeHero({ workspaces, onCreate, demo = true }) {
+    const { t } = useLocale();
     return (
         <section className={styles.hero}>
             <h1 className={styles.title}>
-                The platform for{" "}
-                <span className={styles.accent}>software delivery</span>
+                {t("The platform for")}{" "}
+                <span className={styles.accent}>{t("software delivery")}</span>
             </h1>
 
             <p className={styles.description}>
-                Plan together, connect your GitHub repositories,
+                {t("Plan together, connect your GitHub repositories,")}
                 <br />
-                and track progress from the first task.
+                {t("and track progress from the first task.")}
             </p>
 
             <div className={styles.buttons}>
@@ -24,7 +28,7 @@ export default function WorkspaceHomeHero({ workspaces, onCreate, demo = true })
                 />
 
                 <a href="#my-workspaces" className="devsphere-button">
-                    My workspaces
+                    {t("My workspaces")}
                 </a>
             </div>
         </section>

@@ -1,7 +1,7 @@
 .shell {
     --topbar-height: 56px;
     --sidebar-width: 248px;
-    --sidebar-surface: light-dark(#f8fbfa, #131315);
+    --sidebar-surface: light-dark(var(--surface-inset), #131315);
     --nav-border: color-mix(in srgb, var(--color-text) 9%, transparent);
     --nav-hover: color-mix(in srgb, var(--color-text) 6%, transparent);
     --ease-slide: cubic-bezier(.22, 1, .36, 1);
@@ -234,6 +234,7 @@
 }
 
 .menuButton,
+.drawerClose,
 .backdrop {
     display: none;
 }
@@ -286,8 +287,43 @@
 .sidebarNav {
     position: relative;
     height: 100%;
-    padding: 20px 0 24px;
+    padding: 16px 0 76px;
     overflow: auto;
+}
+
+.roleBanner {
+    display: grid;
+    gap: 2px;
+    margin: 0 12px 14px;
+    padding: 8px 10px;
+    border: 1px solid var(--nav-border);
+    border-radius: 10px;
+    background: light-dark(var(--surface-panel), rgb(255 255 255 / 4%));
+}
+
+.roleBadge {
+    width: fit-content;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+    color: var(--action-accent);
+}
+
+.roleBanner[data-role="PM"] .roleBadge {
+    color: var(--color-primary);
+}
+
+.roleBanner[data-role="DEVELOPER"] .roleBadge {
+    color: var(--action-accent);
+}
+
+.rolePosition {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
+    color: var(--color-text-secondary);
 }
 
 .sidebarNav,
@@ -456,8 +492,15 @@
         transform: rotate(180deg);
     }
 
+    .shell[data-collapsed="true"] .roleBanner {
+        display: none;
+    }
+
     .shell[data-collapsed="true"] .groupLabel {
+        max-width: 100%;
         padding-inline: 8px;
+        overflow: hidden;
+        text-overflow: ellipsis;
         font-size: 11px;
     }
 
@@ -513,12 +556,25 @@
     }
 
     .sidebar {
+        display: flex;
+        flex-direction: column;
         position: fixed;
         inset-inline-start: 0;
         width: min(248px, 85vw);
         visibility: hidden;
         transform: translateX(-100%);
         transition: transform 180ms var(--ease-slide), visibility 0s linear 180ms;
+    }
+
+    .drawerClose {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        width: auto;
+        flex: none;
+        align-self: flex-end;
+        margin-inline-end: 8px;
+        padding-inline: 8px;
     }
 
     .backdrop {
@@ -528,7 +584,7 @@
         display: block;
         visibility: hidden;
         opacity: 0;
-        background: light-dark(rgb(252 255 254 / 0.55), rgb(0 0 0 / 55%));
+        background: var(--scrim-backdrop, light-dark(rgb(15 23 42 / 0.48), rgb(0 0 0 / 55%)));
         transition: opacity 180ms ease, visibility 0s linear 180ms;
     }
 
@@ -591,11 +647,18 @@
 :global(html[data-theme="light"]) .shell {
     --sidebar-surface: var(--surface-nav);
     --nav-border: var(--line-subtle);
-    --nav-hover: var(--surface-raised);
+    --nav-hover: var(--surface-hover);
+    background: var(--surface-canvas);
+}
+
+:global(html[data-theme="light"]) .collapseButton {
+    border-color: var(--line-control);
+    box-shadow: var(--shadow-control);
 }
 
 :global(html[data-theme="light"]) :is(.workspacePopover, .searchDialog) {
-    box-shadow: 0 16px 42px rgb(11 55 46 / 16%);
+    background: var(--surface-panel);
+    box-shadow: var(--shadow-popover);
 }
 
 :global(html[data-theme="light"]) .navItem[aria-current="page"] {

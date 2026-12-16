@@ -56,14 +56,15 @@ try {
     const created = makeNotice(99, 'New notification from HTTP'); notifications.unshift(created);
     const baseline = notificationGets;
     emit({ ...created, createdAt: null, title: 'Untrusted socket title' }); emit({ ...created, createdAt: null, title: 'Untrusted socket title' });
-    await expect(page.getByRole('heading', { name: created.title, exact: true })).toHaveCount(1);
-    await expect(page.getByText('Page 1', { exact: true })).toBeVisible();
-    assert.equal(await page.getByText('Untrusted socket title', { exact: true }).count(), 0);
-    // Development Strict Mode may start the replacement ledger effect twice.
-    // One auth GET plus at most two mount GETs still proves the duplicate event
-    // did not trigger a second invalidation batch.
+    await expect(page.getByText('Page 2', { exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Existing notification 29', exact: true })).toBeVisible();
+    assert.equal(await page.getByRole('heading', { name: created.title, exact: true }).count(), 0);
     await expect.poll(() => notificationGets).toBeGreaterThanOrEqual(baseline + 2);
     assert.ok(notificationGets <= baseline + 3);
+    await page.getByRole('button', { name: 'Previous', exact: true }).click();
+    await expect(page.getByText('Page 1', { exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: created.title, exact: true })).toHaveCount(1);
+    assert.equal(await page.getByText('Untrusted socket title', { exact: true }).count(), 0);
     const beforeSpoof = notificationGets;
     emit({ ...created, id: makeNotice(100, '').id, userId: userB });
     await page.setViewportSize({ width: 390, height: 844 });
@@ -84,5 +85,5 @@ try {
     assert.ok(frames.some(text => text.startsWith('SUBSCRIBE') && text.includes('destination:/user/queue/notifications')));
     assert.equal(frames.some(text => text.startsWith('SEND\n')), false);
     assert.equal(urls.some(url => new URL(url).search), false);
-    console.log('PASS notification browser HTTP/WS fixtures: one subscription across filter/page changes, latest-page refetch, duplicate/spoof rejection, HTTP-only content, account-denial cleanup and replacement-session isolation, light mobile layout. No live delivery or credential claim.');
+    console.log('PASS notification browser HTTP/WS fixtures: one subscription across filter/page changes, refetch of the current page, duplicate/spoof rejection, HTTP-only content, account-denial cleanup and replacement-session isolation, light mobile layout. No live delivery or credential claim.');
 } finally { await browser.close(); }

@@ -224,7 +224,7 @@ class StompJwtChannelInterceptorTest {
     void subscribeControlTowerEnforcesInternalRoles() {
         sessionRegistry.registerAuthenticatedSession("ws-dev", userId, authSessionId);
         String dest = "/topic/workspaces/" + workspaceId + "/projects/" + projectId + "/control-tower";
-        Set<ProjectRole> internalRoles = Set.of(ProjectRole.PM, ProjectRole.DEVELOPER, ProjectRole.VIEWER);
+        Set<ProjectRole> internalRoles = ProjectRole.INTERNAL;
 
         when(accessPolicy.requireAnyProjectRole(principal, workspaceId, projectId, internalRoles))
                 .thenReturn(new ProjectScope(workspaceId, projectId, userId, Set.of(ProjectRole.VIEWER)));

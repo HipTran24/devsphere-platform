@@ -94,8 +94,18 @@ export function readBacklogState(userEmail, slug, isSampleProject, shared) {
 }
 
 export function writeBacklogState(key, state, shared) {
-    writeDemoValue(key, state, shared);
-    return JSON.stringify(readDemoValue(key, shared)) === JSON.stringify(state);
+    try {
+        const serialized = JSON.stringify(state);
+        const storage = shared ? globalThis.localStorage : globalThis.sessionStorage;
+        if (storage) {
+            storage.setItem(key, serialized);
+            return true;
+        }
+        writeDemoValue(key, state, shared);
+        return true;
+    } catch {
+        return false;
+    }
 }
 
 const sampleBacklog = [

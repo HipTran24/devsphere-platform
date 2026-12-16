@@ -206,7 +206,7 @@ public class CodeReviewService {
             Integer prNumber,
             String headSha) {
         accessPolicy.requireAnyProjectRole(
-                principal, workspaceId, projectId, Set.of(ProjectRole.PM, ProjectRole.DEVELOPER, ProjectRole.VIEWER));
+                principal, workspaceId, projectId, ProjectRole.INTERNAL);
 
         if (workItemId != null) {
             return codeReviewRepository.findByProjectIdAndWorkItemIdOrderByCreatedAtDesc(projectId, workItemId);
@@ -231,7 +231,7 @@ public class CodeReviewService {
             UUID projectId,
             UUID reviewId) {
         accessPolicy.requireAnyProjectRole(
-                principal, workspaceId, projectId, Set.of(ProjectRole.PM, ProjectRole.DEVELOPER, ProjectRole.VIEWER));
+                principal, workspaceId, projectId, ProjectRole.INTERNAL);
         return codeReviewRepository.findByIdAndProjectId(reviewId, projectId)
                 .orElseThrow(() -> CodeQualityException.codeReviewNotFound("Code review not found with ID: " + reviewId));
     }

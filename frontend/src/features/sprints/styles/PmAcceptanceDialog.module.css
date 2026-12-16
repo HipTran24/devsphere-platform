@@ -1,7 +1,7 @@
 .backdrop {
   position: fixed;
   inset: 0;
-  background: light-dark(rgb(252 255 254 / 0.7), rgba(0, 0, 0, 0.7));
+  background: var(--scrim-backdrop, light-dark(rgb(15 23 42 / 0.48), rgba(0, 0, 0, 0.7)));
   backdrop-filter: blur(2px);
   z-index: 110;
   display: flex;
@@ -21,13 +21,14 @@
 }
 
 .dialog {
-  background: light-dark(#f6f9f8, #18181b);
-  border: 1px solid light-dark(#c4d3cf, #3f3f46);
+  background: var(--surface-panel, light-dark(#ffffff, #18181b));
+  border: 1px solid light-dark(var(--line-subtle), #3f3f46);
+  box-shadow: var(--shadow-dialog, none);
   border-radius: 12px;
   width: 100%;
   max-width: 540px;
   box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.5), 0 8px 10px -6px rgba(0, 0, 0, 0.4);
-  color: light-dark(#222725, #f4f4f5);
+  color: light-dark(var(--text-main), #f4f4f5);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -47,7 +48,7 @@
 
 .header {
   padding: 18px 24px;
-  border-bottom: 1px solid light-dark(#c4d3cf, #27272a);
+  border-bottom: 1px solid light-dark(var(--line-subtle), #27272a);
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -63,14 +64,14 @@
 .title {
   font-size: 16px;
   font-weight: 700;
-  color: light-dark(#222725, #f4f4f5);
+  color: light-dark(var(--text-main), #f4f4f5);
   margin: 0;
 }
 
 .closeButton {
   background: transparent;
   border: none;
-  color: light-dark(#494e4c, #a1a1aa);
+  color: light-dark(var(--text-muted), #a1a1aa);
   cursor: pointer;
   padding: 4px;
   border-radius: 4px;
@@ -80,8 +81,8 @@
 }
 
 .closeButton:hover {
-  background: light-dark(#f3f6f5, #27272a);
-  color: light-dark(#1c211f, #ffffff);
+  background: light-dark(var(--surface-hover), #27272a);
+  color: light-dark(var(--text-main), #ffffff);
 }
 
 .closeButton:focus-visible {
@@ -96,8 +97,8 @@
 }
 
 .taskSummary {
-  background: light-dark(#f7faf9, #141416);
-  border: 1px solid light-dark(#c4d3cf, #27272a);
+  background: light-dark(var(--surface-inset), #141416);
+  border: 1px solid light-dark(var(--line-subtle), #27272a);
   border-radius: 8px;
   padding: 14px 16px;
   display: flex;
@@ -109,7 +110,7 @@
   font-family: monospace;
   font-size: 12px;
   font-weight: 700;
-  color: light-dark(#494e4c, #a1a1aa);
+  color: light-dark(var(--text-muted), #a1a1aa);
 }
 
 .taskTitle {
@@ -126,7 +127,7 @@
   padding: 14px;
   display: flex;
   gap: 12px;
-  color: light-dark(#99710a, #fbbf24);
+  color: light-dark(var(--status-warning), #fbbf24);
 }
 
 .gateBox {
@@ -160,7 +161,7 @@
 }
 
 .gateHeaderFailed {
-  color: light-dark(#990a0a, #f87171);
+  color: light-dark(var(--status-danger), #f87171);
 }
 
 .gateDetailsList {
@@ -175,7 +176,7 @@
 
 .blockerWarning {
   font-size: 13px;
-  color: light-dark(#990a0a, #fca5a5);
+  color: light-dark(var(--status-danger), #fca5a5);
   margin: 0;
   line-height: 1.5;
 }
@@ -193,11 +194,11 @@
 }
 
 .rejectionTextarea {
-  background: light-dark(#f3f6f5, #27272a);
-  border: 1px solid light-dark(#c4d3cf, #3f3f46);
+  background: light-dark(var(--surface-hover), #27272a);
+  border: 1px solid light-dark(var(--line-subtle), #3f3f46);
   border-radius: 6px;
   padding: 8px 12px;
-  color: light-dark(#222725, #f4f4f5);
+  color: light-dark(var(--text-main), #f4f4f5);
   font-size: 13px;
   resize: vertical;
   min-height: 60px;
@@ -209,11 +210,11 @@
 
 .footer {
   padding: 16px 24px;
-  border-top: 1px solid light-dark(#c4d3cf, #27272a);
+  border-top: 1px solid light-dark(var(--line-subtle), #27272a);
   display: flex;
   justify-content: flex-end;
   gap: 10px;
-  background: light-dark(#f7faf9, #141416);
+  background: light-dark(var(--surface-inset), #141416);
 }
 
 .btnPrimary {
@@ -242,7 +243,7 @@
 
 .btnDanger {
   background: rgba(239, 68, 68, 0.18);
-  color: light-dark(#990a0a, #f87171);
+  color: light-dark(var(--status-danger), #f87171);
   border: 1px solid rgba(239, 68, 68, 0.4);
   border-radius: 6px;
   padding: 8px 16px;
@@ -261,9 +262,9 @@
 }
 
 .btnSecondary {
-  background: light-dark(#f3f6f5, #27272a);
+  background: light-dark(var(--surface-hover), #27272a);
   color: light-dark(#292e2c, #e4e4e7);
-  border: 1px solid light-dark(#c4d3cf, #3f3f46);
+  border: 1px solid light-dark(var(--line-subtle), #3f3f46);
   border-radius: 6px;
   padding: 8px 16px;
   font-size: 13px;
@@ -272,5 +273,5 @@
 }
 
 .btnSecondary:hover {
-  background: light-dark(#edf0ef, #3f3f46);
+  background: light-dark(var(--surface-raised), #3f3f46);
 }

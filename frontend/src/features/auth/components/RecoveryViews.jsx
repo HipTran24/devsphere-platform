@@ -1,5 +1,6 @@
 "use client";
 
+import { useLocale } from '../../appearance/LocaleProvider';
 import { useEffect, useId, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -21,9 +22,11 @@ function RecoveryHeading({ kind, title, children }) {
         <p className={styles.description}>{children}</p></>;
 }
 function LoginLink({ compact = false }) {
-    return <p className={`${styles.footer} ${compact ? styles.compactFooter : ''}`}>Remembered it? <Link href="/login">Log in</Link></p>;
+    const { t } = useLocale();
+    return <p className={`${styles.footer} ${compact ? styles.compactFooter : ''}`}>{t("Remembered it?")} <Link href="/login">{t("Log in")}</Link></p>;
 }
 export function ForgotPasswordView() {
+    const { t, translateError } = useLocale();
     const router = useRouter();
     const { ready } = useAuth();
     const { errorRef, ...form } = useAuthForm();
@@ -31,7 +34,7 @@ export function ForgotPasswordView() {
     const message = form.fieldErrors.email || form.formError;
     const disabled = !ready || form.isSubmitting;
     return <div className={`${formStyles.form} ${styles.view}`}>
-        <RecoveryHeading kind="lock" title="Forgot password?">Enter your email to request a reset code.</RecoveryHeading>
+        <RecoveryHeading kind="lock" title={t("Forgot password?")}>{t("Enter your email to request a reset code.")}</RecoveryHeading>
         <form method="post" className={`${styles.forgotFields} ${formStyles.registrationErrors}`} noValidate aria-busy={form.isSubmitting}
             onSubmit={event => form.submit(event, data => {
                 const emailError = !data.email.trim() ? 'Enter your email.' : validateEmail(data.email) ? 'Enter a valid email.' : '';
@@ -42,12 +45,13 @@ export function ForgotPasswordView() {
                 router.push('/check-email');
             })}>
             <AuthField id="email" label="Email" kind="email" autoComplete="email" error={form.fieldErrors.email} errorMessageId={errorMessageId} disabled={disabled} />
-            <p id={errorMessageId} ref={errorRef} className={formStyles.registrationMessage} aria-live="polite" aria-atomic="true" tabIndex={-1} hidden={!message}>{message}</p>
-            <button className={formStyles.primary} type="submit" disabled={disabled}>{form.isSubmitting ? 'Sending…' : 'Send Code'}</button>
+            <p id={errorMessageId} ref={errorRef} className={formStyles.registrationMessage} aria-live="polite" aria-atomic="true" tabIndex={-1} hidden={!message}>{translateError(message)}</p>
+            <button className={formStyles.primary} type="submit" disabled={disabled}>{t(form.isSubmitting ? 'Sending…' : 'Send Code')}</button>
         </form><LoginLink compact />
     </div>;
 }
 export function CheckEmailView() {
+    const { t, translateError } = useLocale();
     const [digits, setDigits] = useState(Array(6).fill(''));
     const [flow, setFlow] = useState(null);
     const [hydrated, setHydrated] = useState(false);
@@ -125,8 +129,8 @@ export function CheckEmailView() {
     else if (flow?.purpose === 'VERIFY_EMAIL') instructions = 'Enter the 6-digit verification code when your email arrives.';
     else if (flow?.purpose === 'RESET_PASSWORD') instructions = 'If your account is eligible, you can enter the 6-digit code when the email arrives.';
     return <div className={`${formStyles.form} ${styles.view}`}>
-        <RecoveryHeading kind="mail" title="Check your email">{hydrated ? instructions : 'Loading verification…'}</RecoveryHeading>
-        <div className={styles.otp} role="group" aria-label="6-digit verification code" aria-busy={pending} onPaste={event => {
+        <RecoveryHeading kind="mail" title={t("Check your email")}>{t(hydrated ? instructions : 'Loading verification…')}</RecoveryHeading>
+        <div className={styles.otp} role="group" aria-label={t("6-digit verification code")} aria-busy={pending} onPaste={event => {
             if (busy.current || success || !flow) return;
             const pasted = event.clipboardData.getData('text').replace(/\D/g, '').slice(0,6);
             if (!pasted) return;
@@ -138,7 +142,7 @@ export function CheckEmailView() {
         }}>
             {digits.map((digit,index) => <input key={index} ref={element => { inputs.current[index] = element; }}
                 className={styles.digit} type="text" inputMode="numeric" maxLength={index === 0 ? 6 : 1}
-                autoComplete={index===0 ? 'one-time-code' : 'off'} aria-label={`Digit ${index+1}`}
+                autoComplete={index===0 ? 'one-time-code' : 'off'} aria-label={t("Digit {index}", { index: index + 1 })}
                 aria-invalid={invalid || undefined} aria-describedby={invalid ? errorId : undefined} disabled={!flow || pending || success}
                 value={digit} onChange={event => updateDigit(index,event.target.value)} onKeyDown={event => {
                     if (event.key === 'Backspace' && !digit && index > 0) {
@@ -166,8 +170,8 @@ export function CheckEmailView() {
                     }
                 }} />)}
         </div>
-        <p id={errorId} className={`${formStyles.registrationMessage} ${success ? formStyles.successMessage : ''}`} role="status" aria-live="polite" aria-atomic="true" hidden={!message}>{message}</p>
-        <p className={styles.resend}>Didn’t get it? <button type="button" disabled={!hydrated || pending || success || seconds>0} onClick={async () => {
+        <p id={errorId} className={`${formStyles.registrationMessage} ${success ? formStyles.successMessage : ''}`} role="status" aria-live="polite" aria-atomic="true" hidden={!message}>{translateError(message)}</p>
+        <p className={styles.resend}>{t("Didn’t get it?")} <button type="button" disabled={!hydrated || pending || success || seconds>0} onClick={async () => {
             if (busy.current) return;
             if (!flow || flow.stage!=='code') { router.replace('/forgot-password'); return; }
             busy.current = true;
@@ -192,10 +196,11 @@ export function CheckEmailView() {
                 busy.current = false;
                 if (active.current) setPending(false);
             }
-        }}>{seconds>0 ? `Resend in ${seconds}s` : pending ? 'Please wait…' : 'Resend code'}</button></p>
+        }}>{seconds > 0 ? t("Resend in {seconds}s", { seconds }) : t(pending ? 'Please wait…' : 'Resend code')}</button></p>
     </div>;
 }
 export function CreateNewPasswordView() {
+    const { t, translateError } = useLocale();
     const router = useRouter();
     const auth = useAuth();
     const { errorRef, ...form } = useAuthForm();
@@ -203,7 +208,7 @@ export function CreateNewPasswordView() {
     const message = registrationErrorMessage(form.fieldErrors) || form.formError;
     const disabled = !auth.ready || form.isSubmitting;
     return <div className={`${formStyles.form} ${styles.view}`}>
-        <RecoveryHeading kind="key" title="Create new password">Choose a new, secure password.</RecoveryHeading>
+        <RecoveryHeading kind="key" title={t("Create new password")}>{t("Choose a new, secure password.")}</RecoveryHeading>
         <form method="post" className={`${styles.fields} ${styles.resetFields} ${formStyles.registrationErrors}`} noValidate aria-busy={form.isSubmitting}
             onSubmit={event => form.submit(event, validateNewPassword, async (data,element) => {
                 const flow=getAuthFlow(authMode);
@@ -216,10 +221,10 @@ export function CreateNewPasswordView() {
             <div><div className={formStyles.fieldGroup}>
                 <AuthField id="password" label="New password" kind="password" autoComplete="new-password" error={form.fieldErrors.password} errorMessageId={errorMessageId} disabled={disabled} />
                 <AuthField id="confirmPassword" label="Confirm password" kind="confirm" autoComplete="new-password" error={form.fieldErrors.confirmPassword} errorMessageId={errorMessageId} disabled={disabled} />
-            </div><p id={errorMessageId} ref={errorRef} className={formStyles.registrationMessage} aria-live="polite" aria-atomic="true" tabIndex={-1} hidden={!message}>{message}</p></div>
-            <button className={formStyles.primary} type="submit" disabled={disabled}>{form.isSubmitting ? 'Resetting…' : 'Reset password'}</button>
+            </div><p id={errorMessageId} ref={errorRef} className={formStyles.registrationMessage} aria-live="polite" aria-atomic="true" tabIndex={-1} hidden={!message}>{translateError(message)}</p></div>
+            <button className={formStyles.primary} type="submit" disabled={disabled}>{t(form.isSubmitting ? 'Resetting…' : 'Reset password')}</button>
         </form>
-        <p className={styles.resend}><Link href="/forgot-password">Request a new code</Link></p>
+        <p className={styles.resend}><Link href="/forgot-password">{t("Request a new code")}</Link></p>
         <LoginLink compact />
     </div>;
 }

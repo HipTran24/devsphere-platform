@@ -17,7 +17,7 @@
     justify-items: center;
     gap: 14px;
     padding: 40px 28px;
-    border: 1px solid light-dark(#c4d3cf, #30302e);
+    border: 1px solid light-dark(var(--line-subtle), #30302e);
     border-radius: 16px;
     background: var(--color-card);
     text-align: center;

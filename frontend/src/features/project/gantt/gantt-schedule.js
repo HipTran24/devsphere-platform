@@ -1,8 +1,7 @@
+import { formatLocaleDate } from "../../appearance/locale.js";
 import { sprintStatus } from "../backlog/sprint-lifecycle";
 
 const dayMilliseconds = 86_400_000;
-const dateFormat = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
-const fullDateFormat = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 
 export function dateDay(value) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(value ?? "")) return NaN;
@@ -27,8 +26,13 @@ export function startOfWeek(day) {
     return day - ((new Date(day * dayMilliseconds).getUTCDay() + 6) % 7);
 }
 
-export function dayLabel(day, full = false) {
-    return (full ? fullDateFormat : dateFormat).format(day * dayMilliseconds);
+export function dayLabel(day, full = false, locale = "en") {
+    return formatLocaleDate(
+        locale,
+        day * dayMilliseconds,
+        full ? { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" } : { day: "numeric", month: "short", timeZone: "UTC" },
+        "",
+    );
 }
 
 export function scheduleRange(item) {

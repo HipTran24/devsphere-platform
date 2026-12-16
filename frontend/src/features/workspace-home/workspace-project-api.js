@@ -4,27 +4,34 @@ export { createWorkspace } from "../../lib/api-client.js";
 
 export const projectPath = (workspaceId, projectId) => `/api/v1/workspaces/${workspaceId}/projects/${projectId}`;
 
-export async function listAccountWorkspaces() {
-    const initial = await fetchWorkspaces();
+const roleLabels = {
+    PM: "PM", DEVELOPER: "Developer", CLIENT: "Client", VIEWER: "Viewer",
+    PO: "Product Owner", QA: "QA / Tester", BA: "Business Analyst", SCRUM_MASTER: "Scrum Master",
+};
+export const projectRoleOptions = Object.entries(roleLabels)
+    .filter(([role]) => role !== "PM").map(([code, name]) => ({ code, name }));
+
+export async function listAccountWorkspaces({ signal } = {}) {
+    const initial = await fetchWorkspaces({ signal });
     const pages = await Promise.all(Array.from({ length: Math.max(0, initial.totalPages - 1) },
-        (_, index) => fetchWorkspaces({ page: index + 1 })));
+        (_, index) => fetchWorkspaces({ page: index + 1, signal })));
     return [initial, ...pages].flatMap((page) => page.items ?? page.content);
 }
 
-export async function discoverProject(slug, userId, { setup = false, isCurrent = () => true } = {}) {
-    const workspaces = await listAccountWorkspaces();
+export async function discoverProject(slug, userId, { setup = false, isCurrent = () => true, signal } = {}) {
+    const workspaces = await listAccountWorkspaces({ signal });
     if (!isCurrent()) return null;
     const workspace = workspaces.find((item) => item.slug === slug);
     if (!workspace) return null;
 
     const isOwner = workspace.ownerId === userId;
     const [projects, setupDetails] = await Promise.all([
-        fetchProjects(workspace.id),
-        setup && isOwner ? apiFetch(`/api/v1/workspaces/${workspace.id}/setup`) : null,
+        fetchProjects(workspace.id, { signal }),
+        setup && isOwner ? apiFetch(`/api/v1/workspaces/${workspace.id}/setup`, { signal, cache: "no-store" }) : null,
     ]);
     if (!isCurrent()) return null;
     const [project] = projects;
-    const activeMembers = project ? (await apiFetch(`${projectPath(workspace.id, project.id)}/members`))
+    const activeMembers = project ? (await apiFetch(`${projectPath(workspace.id, project.id)}/members`, { signal, cache: "no-store" }))
         .filter((member) => member.status === "ACTIVE") : [];
     const roles = activeMembers.filter((member) => member.userId === userId).flatMap((member) => member.roles);
     return {
@@ -35,12 +42,17 @@ export async function discoverProject(slug, userId, { setup = false, isCurrent =
 }
 
 export function displayRole(role) {
-    return role === "PM" ? role : role[0] + role.slice(1).toLowerCase();
+    return roleLabels[role] ?? role;
 }
 
 export async function loadProjectMembers(connection) {
-    const { workspace, project, activeMembers } = connection;
+    const { workspace } = connection;
     const roster = await apiFetch(`/api/v1/workspaces/${workspace.id}/members`);
+    return projectMembersWithProfiles(connection, roster);
+}
+
+export function projectMembersWithProfiles(connection, roster) {
+    const { workspace, project, activeMembers } = connection;
     const profiles = new Map(roster.map((member) => [member.userId, member]));
     const members = activeMembers.map((member) => ({
         ...profiles.get(member.userId),
@@ -48,6 +60,8 @@ export async function loadProjectMembers(connection) {
         displayName: profiles.get(member.userId)?.displayName || "Project member",
         role: member.userId === workspace.ownerId ? "Owner" : "Member",
         roles: member.roles.map(displayRole),
+        roleCodes: member.roles,
+        positions: member.positions ?? {},
     }));
     const pm = members.find((member) => member.roles.includes("PM"));
     return {

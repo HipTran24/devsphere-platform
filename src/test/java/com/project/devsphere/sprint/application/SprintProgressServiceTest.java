@@ -72,7 +72,7 @@ class SprintProgressServiceTest {
 
         SprintProgressResponse response = progressService.getSprintProgress(principal, workspaceId, projectId, sprintId);
 
-        verify(accessPolicy).requireProjectMember(principal, workspaceId, projectId);
+        verify(accessPolicy).requireInternalProjectMember(principal, workspaceId, projectId);
 
         assertThat(response.sprintId()).isEqualTo(sprintId);
         assertThat(response.sprintName()).isEqualTo("Sprint Alpha");

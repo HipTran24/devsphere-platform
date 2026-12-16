@@ -221,14 +221,33 @@ public class ProjectService {
 
     @Transactional(readOnly = true)
     public List<ProjectResponse> listProjectResponses(SessionService.Principal principal, UUID workspaceId) {
-        return listProjects(principal, workspaceId).stream()
-                .map(this::toResponse)
+        var scope = accessPolicy.requireWorkspaceMember(principal, workspaceId);
+        boolean clientOnly = accessPolicy.isClientOnlyWorkspaceMember(scope);
+        return projectRepository.findByWorkspaceId(workspaceId).stream()
+                .map(project -> clientOnly ? toClientResponse(project) : toResponse(project))
                 .toList();
     }
 
     @Transactional(readOnly = true)
     public ProjectResponse getProjectResponse(SessionService.Principal principal, UUID workspaceId, UUID projectId) {
-        return toResponse(getProject(principal, workspaceId, projectId));
+        if (workspaceId == null || projectId == null) {
+            throw WorkspaceProjectException.validationFailed("Workspace ID and Project ID must not be null");
+        }
+        Project project = projectRepository.findById(projectId)
+                .orElseThrow(() -> WorkspaceProjectException.resourceNotFound("Project not found: " + projectId));
+        if (!workspaceId.equals(project.getWorkspaceId())) {
+            throw new AccessDeniedException("Access denied");
+        }
+        var scope = accessPolicy.requireWorkspaceMember(principal, workspaceId);
+        return accessPolicy.isClientOnlyWorkspaceMember(scope) ? toClientResponse(project) : toResponse(project);
+    }
+
+    private ProjectResponse toClientResponse(Project project) {
+        var response = toResponse(project);
+        return new ProjectResponse(response.id(), response.workspaceId(), response.projectKey(), response.name(),
+                null, response.objective(), response.status(), response.timezone(), null,
+                response.committedDeadline(), null, response.deadlineApproverId(), null,
+                null, null, null);
     }
 
     public ProjectResponse createProject(SessionService.Principal principal, UUID workspaceId, CreateProjectRequest request) {

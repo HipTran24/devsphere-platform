@@ -3,6 +3,7 @@ package com.project.devsphere.project.application;
 import com.project.devsphere.identity.application.AccessPolicy;
 import com.project.devsphere.identity.application.SessionService;
 import com.project.devsphere.identity.domain.ProjectRole;
+import com.project.devsphere.realtime.application.RealtimeSessionRegistry;
 import com.project.devsphere.workspace.application.WorkspaceProjectException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -10,9 +11,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.List;
 import java.util.UUID;
@@ -23,6 +27,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -32,6 +37,8 @@ class ProjectRoleServiceTest {
 
     @Mock private JdbcTemplate jdbcTemplate;
     @Mock private AccessPolicy accessPolicy;
+    @Mock private ObjectProvider<RealtimeSessionRegistry> realtimeSessions;
+    @Mock private RealtimeSessionRegistry realtimeRegistry;
 
     private ProjectRoleService projectRoleService;
 
@@ -109,7 +116,8 @@ class ProjectRoleServiceTest {
                 eq(projectMemberId),
                 eq("DEVELOPER"),
                 eq(userId),
-                eq(targetUser)
+                eq(targetUser),
+                isNull()
         );
     }
 
@@ -166,6 +174,29 @@ class ProjectRoleServiceTest {
                 contains("UPDATE projects SET deadline_approver_id = NULL"),
                 any(), any()
         );
+    }
+
+    @Test
+    void revokingProjectRoleDisconnectsItsExistingSubscriptionsAfterCommit() {
+        UUID targetUser = UUID.randomUUID();
+        UUID projectMemberId = UUID.randomUUID();
+        ProjectRoleService service = new ProjectRoleService(jdbcTemplate, accessPolicy, realtimeSessions);
+
+        when(realtimeSessions.getIfAvailable()).thenReturn(realtimeRegistry);
+        when(jdbcTemplate.query(contains("SELECT id FROM project_members"), any(RowMapper.class), eq(projectId), eq(targetUser)))
+                .thenReturn(List.of(projectMemberId));
+        when(jdbcTemplate.update(contains("UPDATE project_member_roles SET revoked_at = now()"),
+                eq(projectId), eq(projectMemberId), eq("QA"))).thenReturn(1);
+
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            service.revokeProjectRole(principal, workspaceId, projectId, targetUser, ProjectRole.QA);
+            verify(realtimeRegistry, never()).disconnectUserFromWorkspace(workspaceId, targetUser);
+            TransactionSynchronizationManager.getSynchronizations().forEach(TransactionSynchronization::afterCommit);
+            verify(realtimeRegistry).disconnectUserFromWorkspace(workspaceId, targetUser);
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
     }
 
     @Test

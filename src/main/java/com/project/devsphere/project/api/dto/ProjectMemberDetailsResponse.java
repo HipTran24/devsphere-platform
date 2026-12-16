@@ -2,6 +2,7 @@ package com.project.devsphere.project.api.dto;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 public record ProjectMemberDetailsResponse(
@@ -11,6 +12,7 @@ public record ProjectMemberDetailsResponse(
         UUID userId,
         String status,
         Instant joinedAt,
-        List<String> roles
+        List<String> roles,
+        Map<String, String> positions
 ) {
 }

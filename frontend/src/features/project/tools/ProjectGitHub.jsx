@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { GitBranch, GitCommit, GitPullRequest, Plus, RefreshCw, ShieldCheck, Workflow } from "lucide-react";
+import { useLocale } from "../../appearance/LocaleProvider";
 import EmptyState from "../../../components/ui/EmptyState";
 import {
     displayDate, enumLabel, projectToolsAccess, projectToolsPath, selectHeadEvidence, toolsPost,
@@ -18,6 +19,7 @@ export default function ProjectGitHub(props) {
 }
 
 function GitHub({ scope, access }) {
+    const { t } = useLocale();
     const [selected, setSelected] = useState(null);
     const [connecting, setConnecting] = useState(false);
     const [notice, setNotice] = useState("");
@@ -30,17 +32,17 @@ function GitHub({ scope, access }) {
     return (
         <main className={styles.tools} id="main-content" tabIndex={-1}>
             <ToolsHeading title="GitHub and CI" description="Trace repository activity through CI, review and the quality gate."
-                actions={canConnect && !connecting && <button className={styles.primary} type="button" onClick={() => { setNotice(""); setConnecting(true); }}><Plus size={16} /> Connect repository</button>} />
+                actions={canConnect && !connecting && <button className={styles.primary} type="button" onClick={() => { setNotice(""); setConnecting(true); }}><Plus size={16} /> {t("Connect repository")}</button>} />
             {connecting && canConnect && <ConnectRepository scope={scope} onCancel={() => setConnecting(false)}
                 onSuccess={(repo) => { setSelected(repo.id); setConnecting(false); setNotice("Repository connected."); repos.refresh(); }} />}
-            <p role="status" className={styles.notice}>{notice}</p>
+            <p role="status" className={styles.notice}>{t(notice)}</p>
             <ToolsResource resource={repos} label="repositories">
                 {(rows) => current ? (
                     <>
                         <div className={styles.repoSelect}>
-                            <label className={styles.inlineField}>Repository
+                            <label className={styles.inlineField}>{t("Repository")}
                                 <select value={current.id} onChange={(event) => { setSelected(event.target.value); setNotice(""); }}>
-                                    {rows.map((repo) => <option key={repo.id} value={repo.id}>{repo.fullName}{!repo.active && " (disconnected)"}</option>)}
+                                    {rows.map((repo) => <option key={repo.id} value={repo.id}>{repo.fullName}{!repo.active && ` (${t("disconnected")})`}</option>)}
                                 </select>
                             </label>
                         </div>
@@ -55,6 +57,7 @@ function GitHub({ scope, access }) {
 }
 
 function ConnectRepository({ scope, onCancel, onSuccess }) {
+    const { t } = useLocale();
     const action = useToolsAction();
     const [invalid, setInvalid] = useState(false);
 
@@ -80,26 +83,27 @@ function ConnectRepository({ scope, onCancel, onSuccess }) {
 
     return (
         <form className={styles.form} onSubmit={connect}>
-            <h2>Connect repository</h2>
-            <p>Use the IDs from an existing GitHub App installation and repository.</p>
+            <h2>{t("Connect repository")}</h2>
+            <p>{t("Use the IDs from an existing GitHub App installation and repository.")}</p>
             <div className={styles.formGrid}>
-                <label>Repository name<input name="name" placeholder="owner/repository" pattern="[^\/\s]+\/[^\/\s]+" maxLength={255} required /></label>
-                <label>Default branch<input name="branch" type="text" maxLength={120} pattern=".*\S.*" required /></label>
-                <label>Installation ID<input name="installation" inputMode="numeric" pattern="[1-9][0-9]*" required /></label>
-                <label>Repository ID<input name="repository" inputMode="numeric" pattern="[1-9][0-9]*" required /></label>
-                <label className={styles.checkField}><input name="private" type="checkbox" /> Private repository</label>
+                <label>{t("Repository name")}<input name="name" placeholder="owner/repository" pattern="[^\/\s]+\/[^\/\s]+" maxLength={255} required /></label>
+                <label>{t("Default branch")}<input name="branch" type="text" maxLength={120} pattern=".*\S.*" required /></label>
+                <label>{t("Installation ID")}<input name="installation" inputMode="numeric" pattern="[1-9][0-9]*" required /></label>
+                <label>{t("Repository ID")}<input name="repository" inputMode="numeric" pattern="[1-9][0-9]*" required /></label>
+                <label className={styles.checkField}><input name="private" type="checkbox" /> {t("Private repository")}</label>
             </div>
-            {invalid && <p className={styles.error} role="alert">Enter valid positive numeric IDs.</p>}
+            {invalid && <p className={styles.error} role="alert">{t("Enter valid positive numeric IDs.")}</p>}
             <ToolsActionError error={action.error} fallback="Could not connect the repository. Check the installation details and refresh before trying again." />
             <div className={styles.actions}>
-                <button type="submit" className={styles.primary} disabled={action.pending}>{action.pending ? "Connecting…" : "Connect repository"}</button>
-                <button type="button" disabled={action.pending} onClick={onCancel}>Cancel</button>
+                <button type="submit" className={styles.primary} disabled={action.pending}>{t(action.pending ? "Connecting…" : "Connect repository")}</button>
+                <button type="button" disabled={action.pending} onClick={onCancel}>{t("Cancel")}</button>
             </div>
         </form>
     );
 }
 
 function RepositoryEvidence({ scope, repository, canManage, onChanged, onNotice }) {
+    const { locale, t } = useLocale();
     const [selected, setSelected] = useState(null);
     const [confirm, setConfirm] = useState(false);
     const action = useToolsAction();
@@ -122,25 +126,25 @@ function RepositoryEvidence({ scope, repository, canManage, onChanged, onNotice 
             <div className={styles.repositoryStatus}>
                 <div>
                     <ToolsStatus value={repository.active ? "CONNECTED" : "DISCONNECTED"} tone={repository.active ? "good" : "neutral"} />
-                    <span>{repository.defaultBranch ? `Branch ${repository.defaultBranch}` : "Default branch unknown"}</span>
-                    <span>{repository.lastSyncedAt ? `Last synced ${displayDate(repository.lastSyncedAt)}` : "No completed sync recorded"}</span>
+                    <span>{repository.defaultBranch ? `${t("Branch")} ${repository.defaultBranch}` : t("Default branch unknown")}</span>
+                    <span>{repository.lastSyncedAt ? `${t("Last synced")} ${displayDate(repository.lastSyncedAt, locale)}` : t("No completed sync recorded")}</span>
                 </div>
                 <div className={styles.actions}>
-                    <button type="button" disabled={action.pending} onClick={onChanged}><RefreshCw size={15} /> Refresh evidence</button>
+                    <button type="button" disabled={action.pending} onClick={onChanged}><RefreshCw size={15} /> {t("Refresh evidence")}</button>
                     {canManage && repository.active && (
                         <>
-                            <button type="button" className={styles.primary} disabled={action.pending || confirm} onClick={() => change("sync")}>{action.pending && !confirm ? "Syncing…" : "Sync repository"}</button>
-                            {!confirm && <button type="button" disabled={action.pending} onClick={() => setConfirm(true)}>Disconnect</button>}
+                            <button type="button" className={styles.primary} disabled={action.pending || confirm} onClick={() => change("sync")}>{t(action.pending && !confirm ? "Syncing…" : "Sync repository")}</button>
+                            {!confirm && <button type="button" disabled={action.pending} onClick={() => setConfirm(true)}>{t("Disconnect")}</button>}
                         </>
                     )}
                 </div>
             </div>
             {confirm && canManage && repository.active && (
                 <div className={styles.confirmBox}>
-                    <p>Disconnect this repository from the project?</p>
+                    <p>{t("Disconnect this repository from the project?")}</p>
                     <div className={styles.actions}>
-                        <button type="button" disabled={action.pending} onClick={() => change("disconnect")}>{action.pending ? "Disconnecting…" : "Confirm disconnect"}</button>
-                        <button type="button" disabled={action.pending} onClick={() => setConfirm(false)}>Cancel</button>
+                        <button type="button" disabled={action.pending} onClick={() => change("disconnect")}>{t(action.pending ? "Disconnecting…" : "Confirm disconnect")}</button>
+                        <button type="button" disabled={action.pending} onClick={() => setConfirm(false)}>{t("Cancel")}</button>
                     </div>
                 </div>
             )}
@@ -148,14 +152,14 @@ function RepositoryEvidence({ scope, repository, canManage, onChanged, onNotice 
             <ToolsResource resource={activities} label="repository activity">
                 {() => activity ? (
                     <div className={styles.evidenceLayout}>
-                        <section className={styles.evidenceActivity} aria-label="Repository activity">
-                            <div className={styles.sectionHeading}><h2>Activity</h2></div>
+                        <section className={styles.evidenceActivity} aria-label={t("Repository activity")}>
+                            <div className={styles.sectionHeading}><h2>{t("Activity")}</h2></div>
                             <ul>{rows.map((row) => (
                                 <li key={row.id}>
                                     <button type="button" aria-pressed={activity.id === row.id} onClick={() => setSelected(row.id)}>
                                         {row.prNumber ? <GitPullRequest size={17} /> : <GitCommit size={17} />}
-                                        <span><strong>{row.title || (row.prNumber ? `Pull request #${row.prNumber}` : enumLabel(row.kind))}</strong>
-                                            <small>{displayDate(row.happenedAt)}</small></span>
+                                        <span><strong>{row.title || (row.prNumber ? `${t("Pull request")} #${row.prNumber}` : t(enumLabel(row.kind)))}</strong>
+                                            <small>{displayDate(row.happenedAt, locale)}</small></span>
                                     </button>
                                 </li>
                             ))}</ul>
@@ -169,6 +173,7 @@ function RepositoryEvidence({ scope, repository, canManage, onChanged, onNotice 
 }
 
 function EvidenceChain({ scope, activity }) {
+    const { locale, t } = useLocale();
     const head = activity.prHeadSha || activity.commitSha;
     const filter = activity.prNumber != null ? `?prNumber=${activity.prNumber}`
         : head ? `?headSha=${encodeURIComponent(head)}` : "";
@@ -178,51 +183,51 @@ function EvidenceChain({ scope, activity }) {
     const gate = useToolsResource(scope, activity.workItemId ? `/work-items/${activity.workItemId}/quality-gate` : null);
 
     return (
-        <ol className={styles.chain} aria-label="Evidence chain">
-            <EvidenceStep icon={activity.prNumber ? GitPullRequest : GitCommit} title={activity.prNumber ? `Pull request #${activity.prNumber}` : enumLabel(activity.kind)}>
+        <ol className={styles.chain} aria-label={t("Evidence chain")}>
+            <EvidenceStep icon={activity.prNumber ? GitPullRequest : GitCommit} title={activity.prNumber ? `${t("Pull request")} #${activity.prNumber}` : t(enumLabel(activity.kind))}>
                 {activity.title && <p>{activity.title}</p>}
                 <div className={styles.evidenceMeta}>
                     {activity.state && <ToolsStatus value={activity.state} />}
-                    <span>{displayDate(activity.happenedAt)}</span>
+                    <span>{displayDate(activity.happenedAt, locale)}</span>
                     {activity.actorLogin && <span>{activity.actorLogin}</span>}
                 </div>
-                {head ? <p>Head SHA <code>{head}</code></p> : <p>Head SHA is unavailable.</p>}
+                {head ? <p>Head SHA <code>{head}</code></p> : <p>{t("Head SHA is unavailable.")}</p>}
             </EvidenceStep>
-            <EvidenceStep icon={Workflow} title="CI evidence">
+            <EvidenceStep icon={Workflow} title={t("CI evidence")}>
                 <ToolsResource resource={ci} label="CI evidence">
                     {(entries) => <ToolsResource resource={byHead} label="CI evidence for the head SHA">{(additional) => (
                         <HeadEvidence activity={activity} entries={mergeEvidence(entries, additional)} label="CI run" includeUnlinked renderEntry={(run) => (
                         <>
-                            <div className={styles.evidenceMeta}><ToolsStatus value={run.conclusion || run.status} /><span>{displayDate(run.completedAt || run.startedAt || run.createdAt)}</span></div>
-                            {run.checks?.length > 0 && <details><summary>Checks</summary><StructuredValue value={run.checks} /></details>}
+                            <div className={styles.evidenceMeta}><ToolsStatus value={run.conclusion || run.status} /><span>{displayDate(run.completedAt || run.startedAt || run.createdAt, locale)}</span></div>
+                            {run.checks?.length > 0 && <details><summary>{t("Checks")}</summary><StructuredValue value={run.checks} /></details>}
                         </>
                         )} />
                     )}</ToolsResource>}
                 </ToolsResource>
             </EvidenceStep>
-            <EvidenceStep icon={GitPullRequest} title="Code review">
+            <EvidenceStep icon={GitPullRequest} title={t("Code review")}>
                 <ToolsResource resource={reviews} label="code reviews">
                     {(entries) => <HeadEvidence activity={activity} entries={entries} label="review" renderEntry={(review) => (
                         <>
-                            <div className={styles.evidenceMeta}><ToolsStatus value={review.status} /><span>{enumLabel(review.reviewerKind)}</span><span>{displayDate(review.completedAt || review.createdAt)}</span></div>
+                            <div className={styles.evidenceMeta}><ToolsStatus value={review.status} /><span>{t(enumLabel(review.reviewerKind))}</span><span>{displayDate(review.completedAt || review.createdAt, locale)}</span></div>
                             {review.summary && <p>{review.summary}</p>}
-                            {review.findings?.length > 0 && <details><summary>Findings</summary><StructuredValue value={review.findings} /></details>}
+                            {review.findings?.length > 0 && <details><summary>{t("Findings")}</summary><StructuredValue value={review.findings} /></details>}
                         </>
                     )} />}
                 </ToolsResource>
             </EvidenceStep>
-            <EvidenceStep icon={ShieldCheck} title="Quality gate">
+            <EvidenceStep icon={ShieldCheck} title={t("Quality gate")}>
                 <ToolsResource resource={gate} label="quality gate">
                     {(value) => {
-                        if (!value) return <p>No work item is linked to this activity.</p>;
+                        if (!value) return <p>{t("No work item is linked to this activity.")}</p>;
                         if (activity.prNumber && value.prNumber && value.prNumber !== activity.prNumber) {
-                            return <p className={styles.warning}>The current work-item gate evaluates pull request #{value.prNumber}.</p>;
+                            return <p className={styles.warning}>{t("The current work-item gate evaluates pull request #{number}.", { number: value.prNumber })}</p>;
                         }
                         if (head && value.headSha && value.headSha.toLowerCase() !== head.toLowerCase()) {
-                            return <p className={styles.warning}>The current work-item gate evaluates a different head SHA.</p>;
+                            return <p className={styles.warning}>{t("The current work-item gate evaluates a different head SHA.")}</p>;
                         }
                         return <>
-                            {(!head || !value.headSha) && <p className={styles.warning}>The work-item gate could not be matched to this activity by head SHA.</p>}
+                            {(!head || !value.headSha) && <p className={styles.warning}>{t("The work-item gate could not be matched to this activity by head SHA.")}</p>}
                             <ToolsStatus value={value.status} />
                             {value.details && <p>{value.details}</p>}
                             {value.blockers?.length > 0 && <StructuredValue value={value.blockers} />}
@@ -243,12 +248,13 @@ function mergeEvidence(first = [], second = []) {
 }
 
 function HeadEvidence({ activity, entries, label, includeUnlinked, renderEntry }) {
+    const { t } = useLocale();
     const { matches, mismatched } = selectHeadEvidence(activity, entries ?? [], { includeUnlinked });
-    if (!activity.prHeadSha && !activity.commitSha) return <p>A head SHA is required to match evidence.</p>;
+    if (!activity.prHeadSha && !activity.commitSha) return <p>{t("A head SHA is required to match evidence.")}</p>;
     return (
         <>
-            {matches.length === 0 && <p>No {label} is available for this head SHA.</p>}
-            {mismatched && <p className={styles.warning}>Recorded {label} evidence also exists for a different head SHA.</p>}
+            {matches.length === 0 && <p>{t("No {item} is available for this head SHA.", { item: t(label) })}</p>}
+            {mismatched && <p className={styles.warning}>{t("Recorded {item} evidence also exists for a different head SHA.", { item: t(label) })}</p>}
             {matches.length > 0 && <ul className={styles.evidenceEntries}>{matches.map((entry) => <li key={entry.id}>{renderEntry(entry)}</li>)}</ul>}
         </>
     );

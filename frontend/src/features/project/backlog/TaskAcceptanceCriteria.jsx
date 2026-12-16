@@ -147,6 +147,7 @@ function InlineCriterionTitle({ criterion, pending, run }) {
 }
 
 function CriterionEvidenceAttachment({ evidence: { kind, value, actor }, people }) {
+    const href = kind === "MANUAL" ? null : normalizeCriterionEvidence(kind, value);
     const person = actor
         ? people.find(({ displayName }) => displayName === actor)
             ?? people.find(({ email }) => email === actor || email?.split("@")[0] === actor)
@@ -163,10 +164,10 @@ function CriterionEvidenceAttachment({ evidence: { kind, value, actor }, people 
                 </>}
                 <span>{evidenceTypes[kind]}</span>
             </div>
-            {kind === "MANUAL" ? (
+            {!href ? (
                 <span className={styles.attachmentNote}>{value}</span>
             ) : (
-                <a className={styles.attachmentLink} href={value} target="_blank" rel="noreferrer" title={value}>
+                <a className={styles.attachmentLink} href={href} target="_blank" rel="noreferrer" title={value}>
                     <span>{value}</span><ArrowUpRight size={12} aria-hidden="true" />
                 </a>
             )}
@@ -184,11 +185,11 @@ function PullRequestEvidence({ evidence: { value, actor } }) {
 
     return (
         <li className={styles.pullRequestEvidence}>
-            <a className={styles.attachmentLink} href={value} target="_blank" rel="noreferrer" title={value}>
+            {url ? <a className={styles.attachmentLink} href={url} target="_blank" rel="noreferrer" title={value}>
                 <GitPullRequest size={14} aria-hidden="true" />
                 <span>{label}</span>
                 <ArrowUpRight size={12} aria-hidden="true" />
-            </a>
+            </a> : <span>{label}</span>}
             {actor && <span className={styles.meta}>{actor}</span>}
         </li>
     );
@@ -290,12 +291,13 @@ function CriterionRow({ criterion, index, anchorId, workItemSupportsCompact, isM
                     <ul className={styles.evidenceList}>
                         {visibleEvidence.map((entry) => {
                             const { id, kind, value, actor } = entry;
+                            const href = kind === "MANUAL" ? null : normalizeCriterionEvidence(kind, value);
                             if (compactPullRequest && kind === "PR") return <PullRequestEvidence key={id} evidence={entry} />;
                             return entry === linkedEvidence ? (
                                 <CriterionEvidenceAttachment key={id} evidence={entry} people={people} />
                             ) : (
                                 <li key={id}>
-                                    {kind === "MANUAL" ? <span>{value}</span> : <a href={value} target="_blank" rel="noreferrer">{value}</a>}
+                                    {href ? <a href={href} target="_blank" rel="noreferrer">{value}</a> : <span>{value}</span>}
                                     <span className={styles.meta}>{evidenceTypes[kind]} · Added by {actor}</span>
                                 </li>
                             );

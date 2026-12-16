@@ -36,7 +36,7 @@ public class ChangeRequestService {
 
     /**
      * Submits a new Change Request (CR).
-     * Allowed for CLIENT or PM roles.
+     * Allowed for CLIENT, PO, and PM roles.
      * Initial status is PENDING.
      */
     @Transactional
@@ -45,7 +45,7 @@ public class ChangeRequestService {
             UUID workspaceId,
             UUID projectId,
             CreateChangeRequest request) {
-        accessPolicy.requireAnyProjectRole(principal, workspaceId, projectId, Set.of(ProjectRole.CLIENT, ProjectRole.PM));
+        accessPolicy.requireAnyProjectRole(principal, workspaceId, projectId, Set.of(ProjectRole.CLIENT, ProjectRole.PM, ProjectRole.PO));
 
         if (request == null || request.title() == null || request.title().isBlank()) {
             throw WorkspaceProjectException.validationFailed("Title is required");
@@ -147,16 +147,17 @@ public class ChangeRequestService {
 
     /**
      * Lists change requests in a project.
-     * PM sees all CRs; CLIENT sees only their own submitted CRs.
+     * PM and PO see all requests. Client sees their own requests and the published decision.
      */
     @Transactional(readOnly = true)
     public List<ChangeRequestResponse> listChangeRequests(
             SessionService.Principal principal,
             UUID workspaceId,
             UUID projectId) {
-        ProjectScope scope = accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+        ProjectScope scope = accessPolicy.requireAnyProjectRole(principal, workspaceId, projectId,
+                Set.of(ProjectRole.PM, ProjectRole.PO, ProjectRole.CLIENT));
 
-        boolean isPm = scope.hasRole(ProjectRole.PM);
+        boolean canDecide = scope.hasRole(ProjectRole.PM) || scope.hasRole(ProjectRole.PO);
 
         StringBuilder sql = new StringBuilder("""
                 SELECT r.id, r.project_id, r.code, r.title, r.description, r.status,
@@ -171,7 +172,7 @@ public class ChangeRequestService {
         List<Object> params = new java.util.ArrayList<>();
         params.add(projectId);
 
-        if (!isPm) {
+        if (!canDecide) {
             sql.append(" AND r.requested_by = ?");
             params.add(principal.userId());
         }
@@ -197,11 +198,11 @@ public class ChangeRequestService {
                     rs.getString("description"),
                     rs.getString("status"),
                     rs.getString("change_request_status"),
-                    rs.getString("parent_requirement_id") != null ? UUID.fromString(rs.getString("parent_requirement_id")) : null,
+                    canDecide && rs.getString("parent_requirement_id") != null ? UUID.fromString(rs.getString("parent_requirement_id")) : null,
                     UUID.fromString(rs.getString("requested_by")),
-                    rs.getString("approved_by") != null ? UUID.fromString(rs.getString("approved_by")) : null,
+                    canDecide && rs.getString("approved_by") != null ? UUID.fromString(rs.getString("approved_by")) : null,
                     decisionReason,
-                    rs.getString("proposal_id") != null ? UUID.fromString(rs.getString("proposal_id")) : null,
+                    canDecide && rs.getString("proposal_id") != null ? UUID.fromString(rs.getString("proposal_id")) : null,
                     toInstant(rs.getTimestamp("created_at")),
                     toInstant(rs.getTimestamp("updated_at")),
                     rs.getLong("version")
@@ -211,7 +212,7 @@ public class ChangeRequestService {
 
     /**
      * Decides on a Change Request (APPROVED, REJECTED, DEFERRED).
-     * Guarded by requireProjectRole(PM).
+     * Guarded by the PM and PO project roles.
      * TC-33 Invariant: When approved, generates a draft plan_proposals row without altering the baseline.
      */
     @Transactional
@@ -221,7 +222,7 @@ public class ChangeRequestService {
             UUID projectId,
             UUID crId,
             ChangeRequestDecisionRequest request) {
-        accessPolicy.requireProjectRole(principal, workspaceId, projectId, ProjectRole.PM);
+        accessPolicy.requireAnyProjectRole(principal, workspaceId, projectId, Set.of(ProjectRole.PM, ProjectRole.PO));
 
         if (request == null || request.decision() == null || request.decision().isBlank()) {
             throw WorkspaceProjectException.validationFailed("Decision is required");

@@ -1,7 +1,7 @@
 .page,
 .dialog {
-    --gantt-border: light-dark(#c4d3cf, #30302e);
-    --gantt-surface: light-dark(#f5f8f7, #20201e);
+    --gantt-border: light-dark(var(--line-subtle), #30302e);
+    --gantt-surface: light-dark(var(--surface-canvas), #20201e);
 }
 
 .page {
@@ -1160,6 +1160,45 @@
     animation: ganttIntersectionEnter 200ms ease-out both;
 }
 
+:global(html[data-theme="light"]) .chartFrame {
+    --gantt-line: var(--line-grid);
+    --gantt-surface: var(--surface-inset);
+    --table-ground: var(--surface-panel);
+    --table-grid-line: var(--line-grid);
+    box-shadow: var(--shadow-panel);
+}
+
+:global(html[data-theme="light"]) :is(.group, .trackRow[data-group="true"]) {
+    background: var(--surface-hover);
+}
+
+:global(html[data-theme="light"]) .group:is(:hover, :focus-visible) {
+    background: var(--surface-selected);
+}
+
+:global(html[data-theme="light"]) .ticks button[aria-pressed="true"] {
+    background: var(--surface-selected);
+    color: var(--action-accent);
+    box-shadow: inset 0 2px var(--action-accent);
+}
+
+:global(html[data-theme="light"]) .columnShade {
+    background: color-mix(in srgb, var(--surface-selected) 50%, transparent);
+}
+
+:global(html[data-theme="light"]) :is(.columnMarker, .columnDot, .columnIntersection) {
+    background: var(--action-accent);
+    box-shadow: 0 0 0 2px rgb(9 92 78 / 14%);
+}
+
+:global(html[data-theme="light"]) .columnMarker {
+    box-shadow: none;
+}
+
+:global(html[data-theme="light"]) .columnRadarRing {
+    border-color: var(--action-accent);
+}
+
 @keyframes ganttIntersectionEnter {
     from { scale: 0; opacity: 0; }
     to { scale: 1; opacity: 1; }
@@ -1216,12 +1255,12 @@
     container-type: inline-size;
     z-index: 2;
     padding-inline: 3px;
-    border-color: color-mix(in srgb, white 90%, var(--color-white));
+    border-color: light-dark(#07493e, color-mix(in srgb, white 90%, var(--color-white)));
     border-radius: 9px;
-    background: color-mix(in srgb, white 60%, var(--color-white));
+    background: light-dark(#095c4e, color-mix(in srgb, white 60%, var(--color-white)));
     color: var(--color-black);
     font-family: var(--font-family-base);
-    box-shadow: 0 3px 14px color-mix(in srgb, var(--color-white) 16%, transparent);
+    box-shadow: light-dark(0 2px 10px rgb(9 92 78 / 22%), 0 3px 14px color-mix(in srgb, var(--color-white) 16%, transparent));
     pointer-events: auto;
 }
 
@@ -1252,7 +1291,7 @@
 }
 
 .taskBar:not([data-blocked="true"], [data-late-full="true"], [data-status="Done"]:not([data-planned-late="true"], [data-approved-late="true"])):hover {
-    background: light-dark(#22302d, white);
+    background: light-dark(#07493e, white);
 }
 
 .taskBar:focus-visible {
@@ -1644,7 +1683,6 @@
 
     .arrows > g[data-highlighted="true"] .dependencyPulse {
         opacity: 1;
-        filter: drop-shadow(0 0 3px var(--color-white));
         animation: ganttDependencyPulse 1.05s linear infinite;
     }
 }
@@ -2031,24 +2069,24 @@
 .milestoneTaskLink svg { color: var(--color-text-secondary); }
 
 .dialog {
-    --schedule-surface: light-dark(#f8fbfa, #121214);
+    --schedule-surface: light-dark(var(--surface-inset), #121214);
     --schedule-border: color-mix(in srgb, var(--color-white) 10%, var(--schedule-surface));
-    --schedule-muted: light-dark(#405451, #a1a1aa);
+    --schedule-muted: light-dark(var(--text-muted), #a1a1aa);
     max-height: calc(100dvh - 32px);
     width: min(100% - 32px, 490px);
     padding: clamp(20px, 5vw, 28px);
-    border-color: light-dark(#c4d3cf, #3f3f46);
+    border-color: light-dark(var(--line-subtle), #3f3f46);
     border-radius: 20px;
     background: var(--schedule-surface);
-    color: light-dark(#222725, #f4f4f5);
-    accent-color: light-dark(#222725, #f4f4f5);
+    color: light-dark(var(--text-main), #f4f4f5);
+    accent-color: light-dark(var(--text-main), #f4f4f5);
     font-family: var(--font-family-base);
     font-size: 14px;
-    box-shadow: 0 24px 65px rgb(0 0 0 / 88%);
+    box-shadow: var(--shadow-dialog, 0 24px 65px rgb(0 0 0 / 88%));
 }
 
 .dialog::backdrop {
-    background: color-mix(in srgb, var(--color-black) 65%, transparent);
+    background: var(--scrim-backdrop, light-dark(rgb(15 23 42 / 0.48), rgb(0 0 0 / 65%)));
 }
 
 .scheduleCorners {
@@ -2150,8 +2188,8 @@
 }
 
 .closeSchedule:hover:not(:disabled) {
-    background: light-dark(#f3f6f5, #27272a);
-    color: light-dark(#1c211f, #fff);
+    background: light-dark(var(--surface-hover), #27272a);
+    color: light-dark(var(--text-main), #fff);
 }
 
 .dialog button:focus-visible {
@@ -2177,7 +2215,7 @@
 }
 
 .fields label:focus-within {
-    color: light-dark(#1c211f, #fff);
+    color: light-dark(var(--text-main), #fff);
 }
 
 .dueDate {
@@ -2205,8 +2243,8 @@
 }
 
 .dateField:focus-within {
-    border-color: light-dark(#c4d3cf, #52525b);
-    background: light-dark(#f7faf9, #16161a);
+    border-color: light-dark(var(--line-subtle), #52525b);
+    background: light-dark(var(--surface-inset), #16161a);
 }
 
 .dateField::after {
@@ -2240,8 +2278,7 @@
     border: 0;
     border-radius: inherit;
     background: transparent;
-    color: light-dark(#222725, #f4f4f5);
-    color-scheme: dark;
+    color: light-dark(var(--text-main), #f4f4f5);
     font-size: 13px;
 }
 
@@ -2260,7 +2297,7 @@
 }
 
 .dateField:focus-within .dateIcon {
-    color: light-dark(#1c211f, #fff);
+    color: light-dark(var(--text-main), #fff);
 }
 
 @supports selector(input::-webkit-calendar-picker-indicator) {
@@ -2277,7 +2314,7 @@
     .dateField input::-webkit-datetime-edit-day-field:focus,
     .dateField input::-webkit-datetime-edit-year-field:focus {
         background: light-dark(#e9eceb, #52525b);
-        color: light-dark(#1c211f, #fff);
+        color: light-dark(var(--text-main), #fff);
     }
 }
 
@@ -2287,21 +2324,22 @@
     min-height: 42px;
     min-width: 162px;
     padding: 9px 20px;
-    border-color: light-dark(#68827c, #fff);
-    background: light-dark(#22302d, #fff);
+    border-color: light-dark(#095c4e, #fff);
+    background: light-dark(#095c4e, #fff);
     color: var(--color-black);
     font-size: 14px;
     font-weight: 600;
-    box-shadow: 0 4px 18px rgb(255 255 255 / 20%);
+    box-shadow: light-dark(0 4px 14px rgb(9 92 78 / 20%), 0 4px 18px rgb(255 255 255 / 20%));
 }
 
 .scheduleSave:hover:not(:disabled) {
-    background: light-dark(#22302d, #e4e4e7);
+    background: light-dark(#07493e, #e4e4e7);
 }
 
 .scheduleSave:disabled {
-    opacity: 1;
-    box-shadow: 0 4px 18px rgb(255 255 255 / 14%);
+    opacity: 0.55;
+    cursor: not-allowed;
+    box-shadow: none;
 }
 
 .schedulePreview {
@@ -2333,7 +2371,7 @@
     overflow: hidden;
     border: 1px solid var(--schedule-border);
     border-radius: 999px;
-    background: light-dark(#f6f9f8, #19191c);
+    background: light-dark(var(--surface-canvas), #19191c);
 }
 
 .schedulePreviewTrack > span {
@@ -2364,7 +2402,7 @@
 }
 
 .resetSchedule:hover:not(:disabled) {
-    color: light-dark(#1c211f, #fff);
+    color: light-dark(var(--text-main), #fff);
 }
 
 .saveSweep {

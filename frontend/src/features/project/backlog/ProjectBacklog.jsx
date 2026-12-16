@@ -3,7 +3,9 @@
 import { Activity, AlignLeft, ArrowLeft, ArrowUpRight, CalendarDays, CalendarRange, Check, CheckCircle2, ChevronDown, ChevronRight,
     Clock3, Ellipsis, Flag, GitPullRequest, IterationCw, Link2, ListChecks, ListFilter, ListTree, MessageSquare, Minus, Play, Plus, Search,
     TriangleAlert, User, UserRound, X } from "lucide-react";
-import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
+import { Fragment, memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useLocale } from "../../appearance/LocaleProvider";
+import { formatLocaleDate, formatLocaleDateTime, formatLocaleNumber } from "../../appearance/locale";
 import { isAuthMock } from "../../auth/api";
 import { readDemoValue, writeDemoValue } from "../../auth/demo-store";
 import { avatarInitials, avatarStyle } from "../../../lib/avatar";
@@ -140,8 +142,6 @@ const filters = { assignee: "Assignee", status: "Status", type: "Work type", spr
 const emptyFilters = { assignee: [], status: [], type: [], sprint: [], attention: [] };
 const backlogFilterTypes = [...movableTypes, "Subtask"];
 const dependencyKeyList = new Intl.ListFormat("en", { type: "conjunction" });
-const sprintDateFormat = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
-const dueDateFormat = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 const workItemDragType = "application/x-devsphere-work-item";
 
 function isProductBacklogItem(item) {
@@ -285,10 +285,10 @@ function SelectGroupItems({ name, items, selectedItems, onSelect }) {
 
 const sprintStatusLabels = { PLANNED: "Planned", ACTIVE: "Active", COMPLETED: "Completed" };
 
-function sprintDates(sprint) {
+function sprintDates(sprint, locale = "en") {
     return [sprint.start, sprint.end].map((date) => {
-        const day = date && new Date(date.slice(0, 10));
-        return day && Number.isFinite(day.getTime()) ? sprintDateFormat.format(day) : "—";
+        const iso = date?.slice(0, 10);
+        return iso ? formatLocaleDate(locale, `${iso}T00:00:00Z`, { day: "numeric", month: "short", timeZone: "UTC" }, "—") : "—";
     }).join(" – ");
 }
 
@@ -444,9 +444,6 @@ function SprintGroup({ sprint, sprintItems, visibleCount, selectableItems, selec
     );
 }
 
-const sprintTimestampFormat = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short" });
-const sprintPointFormat = new Intl.NumberFormat("en", { maximumFractionDigits: 2 });
-
 function SprintWorkList({ title, carryover = false, items, keyFor }) {
     if (!items.length) return null;
     return (
@@ -466,14 +463,15 @@ function SprintWorkList({ title, carryover = false, items, keyFor }) {
 }
 
 function SprintCompletionStats({ review, committedPoints }) {
-    const committed = Number.isFinite(committedPoints) ? sprintPointFormat.format(committedPoints) : "—";
+    const { locale } = useLocale();
+    const committed = Number.isFinite(committedPoints) ? formatLocaleNumber(locale, committedPoints, { maximumFractionDigits: 2 }) : "—";
     return (
         <dl className={styles.sprintCompletionStats}>
-            <div><dt>Done</dt><dd>{review.done.length}</dd></div>
-            <div><dt>Unfinished</dt><dd>{review.unfinished.length}</dd></div>
+            <div><dt>Done</dt><dd>{formatLocaleNumber(locale, review.done.length)}</dd></div>
+            <div><dt>Unfinished</dt><dd>{formatLocaleNumber(locale, review.unfinished.length)}</dd></div>
             <div>
                 <dt title="Completed / committed">Story points</dt>
-                <dd>{sprintPointFormat.format(review.points)} / {committed}</dd>
+                <dd>{formatLocaleNumber(locale, review.points, { maximumFractionDigits: 2 })} / {committed}</dd>
             </div>
         </dl>
     );
@@ -513,6 +511,7 @@ function SprintNoteEditor() {
 }
 
 function SprintLifecycleForm({ sprint, mode, work, preview, capacityWarnings, capacityChoices, keyFor, error, invalid, pending, onConfirm, onClose }) {
+    const { locale } = useLocale();
     const starting = mode === "startSprint";
     const summary = mode === "sprintSummary";
     const completing = mode === "completeSprint";
@@ -534,12 +533,12 @@ function SprintLifecycleForm({ sprint, mode, work, preview, capacityWarnings, ca
                 {(completing || summary) && <SprintCompletionStats review={review} committedPoints={committedPoints} />}
                 {starting && <dl className={styles.sprintReviewFacts}>
                     <dt>Goal</dt><dd>{sprint.goal || "No goal set"}</dd>
-                    <dt>Schedule</dt><dd>{sprintDates(sprint)}</dd>
-                    <dt>Scope</dt><dd>{work.length} work items · {sprintPointFormat.format(sprintPoints(work))} story points</dd>
+                    <dt>Schedule</dt><dd>{sprintDates(sprint, locale)}</dd>
+                    <dt>Scope</dt><dd>{work.length} work items · {formatLocaleNumber(locale, sprintPoints(work), { maximumFractionDigits: 2 })} story points</dd>
                 </dl>}
                 {summary && <dl className={styles.sprintReviewFacts}>
-                    <dt>Started</dt><dd>{sprintTimestampFormat.format(new Date(sprint.startedAt))}</dd>
-                    <dt>Completed</dt><dd>{sprintTimestampFormat.format(new Date(sprint.completedAt))}</dd>
+                    <dt>Started</dt><dd>{formatLocaleDateTime(locale, sprint.startedAt)}</dd>
+                    <dt>Completed</dt><dd>{formatLocaleDateTime(locale, sprint.completedAt)}</dd>
                 </dl>}
                 {starting && capacityWarnings.length > 0 && <section className={styles.sprintCapacityWarnings} aria-label="Capacity warnings">
                     <strong>Capacity warnings</strong>
@@ -640,8 +639,6 @@ function DeleteWorkItemForm({ impact: { subtasks, linkedItems, dependents, waiti
     );
 }
 
-const deletedWorkDate = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short" });
-
 function RestoreNotice({ message }) {
     return (
         <p className={styles.restoreNotice} role="status">
@@ -652,6 +649,7 @@ function RestoreNotice({ message }) {
 }
 
 function DeletedWorkItems({ items, deletedItems, keyFor, pending, error, onRestore }) {
+    const { locale } = useLocale();
     const roots = deletedItems.filter(({ deletedWithParentId }) => !deletedWithParentId).toReversed();
     return (
         <div className={`${shared.formFields} ${styles.deletedWorkItems}`} aria-busy={pending}>
@@ -665,7 +663,7 @@ function DeletedWorkItems({ items, deletedItems, keyFor, pending, error, onResto
                             <li key={item.id} className={styles.deletedWorkItem}>
                                 <div>
                                     <strong>{keyFor(item)} · {item.title}</strong>
-                                    <div>Deleted by {item.deletedBy} · <time dateTime={item.deletedAt}>{deletedWorkDate.format(new Date(item.deletedAt))}</time></div>
+                                    <div>Deleted by {item.deletedBy} · <time dateTime={item.deletedAt}>{formatLocaleDateTime(locale, item.deletedAt)}</time></div>
                                     {children > 0 && <div>{children} {children === 1 ? "subtask" : "subtasks"} will be restored with this item.</div>}
                                     {needsParent && <div>Restore the parent work item first.</div>}
                                     {error?.itemId === item.id && <p className={styles.restoreError} role="alert">{error.message}</p>}
@@ -1356,11 +1354,19 @@ export default function ProjectBacklog({ currentUser, storageEmail: userEmail, s
 
     const selected = items.find(({ id }) => id === selectedId);
     const activeSprint = isBoard ? sprints.find((sprint) => sprintStatus(sprint) === "ACTIVE") : null;
-    const completedSprints = new Set(sprints.filter((sprint) => sprintStatus(sprint) === "COMPLETED").map(({ name }) => name));
-    const backlogParentIds = new Set(items.filter(({ type, sprint, status }) => type === "Subtask" && !sprint && status !== "Done")
-        .map(({ parentId }) => parentId));
-    const backlogItems = items.filter((item) => item.type !== "Subtask" && (!item.sprint || backlogParentIds.has(item.id)));
-    const backlogOrderPeers = backlogItems.filter(isProductBacklogItem);
+    const completedSprints = useMemo(
+        () => new Set(sprints.filter((sprint) => sprintStatus(sprint) === "COMPLETED").map(({ name }) => name)),
+        [sprints],
+    );
+    const backlogParentIds = useMemo(
+        () => new Set(items.filter(({ type, sprint, status }) => type === "Subtask" && !sprint && status !== "Done").map(({ parentId }) => parentId)),
+        [items],
+    );
+    const backlogItems = useMemo(
+        () => items.filter((item) => item.type !== "Subtask" && (!item.sprint || backlogParentIds.has(item.id))),
+        [items, backlogParentIds],
+    );
+    const backlogOrderPeers = useMemo(() => backlogItems.filter(isProductBacklogItem), [backlogItems]);
     const managedSprint = sprints.find(({ name }) => name === managedSprintName);
     function isWorkEditable(item, currentSprints) {
         const sprint = currentSprints.find(({ name }) => name === item.sprint);
@@ -1398,13 +1404,18 @@ export default function ProjectBacklog({ currentUser, storageEmail: userEmail, s
     const showAssignedFilter = isDeveloper && Boolean(currentMember.id);
     const filterByAssignment = showAssignedFilter && assignedToMe;
     const isAssignedDeveloper = (item) => showAssignedFilter && assignees.idFor(item) === currentMember.id;
-    const subtasksByParent = Map.groupBy(items.filter((item) => item.type === "Subtask"
-        && (!isBoard || item.sprint === activeSprint?.name)), ({ parentId }) => parentId);
-    const sprintNames = sprints.map(({ name }) => name);
-    const openSprintNames = sprintNames.filter((name) => !completedSprints.has(name));
-    const itemsBySprint = Map.groupBy(items.filter(({ type }) => movableTypes.includes(type)), ({ sprint }) => sprint);
-    const boardWork = activeSprint ? items.filter(({ sprint, type }) =>
-        sprint === activeSprint.name && boardTypes.includes(type)) : [];
+    const activeSprintName = activeSprint?.name;
+    const subtasksByParent = useMemo(
+        () => Map.groupBy(items.filter((item) => item.type === "Subtask" && (!isBoard || item.sprint === activeSprintName)), ({ parentId }) => parentId),
+        [items, isBoard, activeSprintName],
+    );
+    const sprintNames = useMemo(() => sprints.map(({ name }) => name), [sprints]);
+    const openSprintNames = useMemo(() => sprintNames.filter((name) => !completedSprints.has(name)), [sprintNames, completedSprints]);
+    const itemsBySprint = useMemo(() => Map.groupBy(items.filter(({ type }) => movableTypes.includes(type)), ({ sprint }) => sprint), [items]);
+    const boardWork = useMemo(
+        () => activeSprintName ? items.filter(({ sprint, type }) => sprint === activeSprintName && boardTypes.includes(type)) : [],
+        [items, activeSprintName],
+    );
     const assigneeFilterKey = (item) => {
         const id = assignees.idFor(item);
         if (id) return "member:" + id;
@@ -1427,14 +1438,17 @@ export default function ProjectBacklog({ currentUser, storageEmail: userEmail, s
     const sampleDeveloperEmail = sampleDeveloper?.email;
     const sampleDeveloperId = sampleDeveloper?.id;
     const sampleDeveloperName = sampleDeveloper?.displayName;
-    const keyFor = (item) => `${itemKeyPrefix}-${item.sequence}`;
-    const blockedReasons = new Map();
-    for (const item of items) {
-        if (item.status === "Done") continue;
-        const waiting = dependencyWaitReason(readWorkItemDependencies(item, items, deletedItems), keyFor);
-        const reason = [waiting, item.blockedReason].filter(Boolean).join(" · ");
-        if (reason) blockedReasons.set(item.id, reason);
-    }
+    const keyFor = useCallback((item) => `${itemKeyPrefix}-${item.sequence}`, [itemKeyPrefix]);
+    const blockedReasons = useMemo(() => {
+        const reasons = new Map();
+        for (const item of items) {
+            if (item.status === "Done") continue;
+            const waiting = dependencyWaitReason(readWorkItemDependencies(item, items, deletedItems), keyFor);
+            const reason = [waiting, item.blockedReason].filter(Boolean).join(" · ");
+            if (reason) reasons.set(item.id, reason);
+        }
+        return reasons;
+    }, [items, deletedItems, keyFor]);
     const searchText = query.trim().toLowerCase();
     const matchesSearch = (item) => `${keyFor(item)} ${item.title}`.toLowerCase().includes(searchText);
     const matchesFields = (item) => Object.entries(fieldFilters)
@@ -2596,15 +2610,16 @@ function SprintAssigneePicker({ itemKey, assignee, choices, onChange, getForecas
     );
 }
 
-function WorkItemRow({ item, itemKey, Icon, assignee, assigneeChoices, getForecast, inSprint, blockedReason, overdueReason, checked, onSelect, onUpdate, draggable,
+const WorkItemRow = memo(function WorkItemRow({ item, itemKey, Icon, assignee, assigneeChoices, getForecast, inSprint, blockedReason, overdueReason, checked, onSelect, onUpdate, draggable,
     reorderDrag, open, onDelete, sprintPeers, sprintNames, onMoveTo, onReorder, orderDisabled }) {
+    const { locale } = useLocale();
     const actionMenuId = useId();
     const actionButton = useRef(null);
     const PriorityIcon = priorityIcons[item.priority];
     const points = String(item.points ?? "");
     const dueDate = Date.parse(item.dueDate);
     const dueDateLabel = Number.isFinite(dueDate)
-        ? <time dateTime={item.dueDate}>{dueDateFormat.format(dueDate)}</time>
+        ? <time dateTime={item.dueDate}>{formatLocaleDate(locale, dueDate, { month: "short", day: "numeric", timeZone: "UTC", englishVariant: "US" }, "—")}</time>
         : "—";
     const status = onUpdate && allowsManualStatus(item) ? (
         <WorkItemStatusMenu value={item.status} label={`Status for ${itemKey}`}
@@ -2689,4 +2704,4 @@ function WorkItemRow({ item, itemKey, Icon, assignee, assigneeChoices, getForeca
             </td>
         </tr>
     );
-}
+});

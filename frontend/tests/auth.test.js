@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { registrationErrorMessage, validateEmail, validateLogin, validateRegistration } from "../src/features/auth/validation.js";
+import { registrationErrorMessage, resolveSignInEmail, validateEmail, validateLogin, validateRegistration } from "../src/features/auth/validation.js";
 
 test("registration summary prioritizes missing inputs before invalid values and terms", () => {
     const values = { displayName: "", email: "", password: "short", confirmPassword: "other" };
@@ -29,6 +29,16 @@ test("login does not apply registration password length rules", () => {
     assert.deepEqual(validateLogin({ email: "demo@example.com", password: "short" }), {});
     assert.ok(validateLogin({ email: "", password: "" }).password);
     assert.ok(validateEmail("bad@example.com extra"));
+});
+
+test("the local admin username resolves only when an account email is configured", () => {
+    const localEmail = "operator@example.test";
+    assert.equal(resolveSignInEmail(" ADMIN ", localEmail), localEmail);
+    assert.equal(resolveSignInEmail("person@example.test", localEmail), "person@example.test");
+    assert.equal(resolveSignInEmail("admin", undefined), "admin");
+    assert.ok(validateLogin({ email: "admin", password: "placeholder" }).email);
+    assert.deepEqual(validateLogin({ email: "admin", password: "placeholder" }, localEmail), {});
+    assert.ok(validateLogin({ email: "admin", password: "" }, localEmail).password);
 });
 
 test("mock adapter handles errors, OTP expiry/replay, reset purpose and production gating", async t => {
@@ -176,7 +186,9 @@ test("password login continues only with a real email verification receipt", asy
     const responses = [
         ["csrf", 200, { token: "synthetic-csrf" }],
         ["login", 403, { code: "CSRF_INVALID", verification }],
+        ["csrf", 200, { token: "synthetic-csrf" }],
         ["login", 403, { code: "EMAIL_UNVERIFIED", detail: "Contact support for a new verification code." }],
+        ["csrf", 200, { token: "synthetic-csrf" }],
         ["login", 403, { code: "EMAIL_UNVERIFIED", verification }],
     ];
     t.mock.method(globalThis, "fetch", async url => {

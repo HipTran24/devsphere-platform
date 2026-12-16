@@ -1,3 +1,5 @@
+import { formatLocaleDate } from "../../appearance/locale.js";
+
 export const workTypes = ["EPIC", "USER_STORY", "TASK", "SUBTASK", "BUG"];
 export const workPriorities = ["LOW", "MEDIUM", "HIGH", "CRITICAL"];
 export const workStatuses = ["TO_DO", "IN_PROGRESS", "IN_REVIEW", "DONE"];
@@ -8,17 +10,19 @@ export function label(value) {
     return text[0].toUpperCase() + text.slice(1);
 }
 
-const dateFormat = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: "UTC" });
-export function displayDate(value) {
-    const date = new Date(value);
-    return value && Number.isFinite(date.valueOf()) ? dateFormat.format(date) : "Not set";
+export function displayDate(value, locale = "en") {
+    return formatLocaleDate(locale, value, { dateStyle: "medium", timeZone: "UTC" }, "Not set");
 }
 
 export function getDeliveryAccess(roles = []) {
     return {
-        allowed: roles.some((role) => ["PM", "DEVELOPER", "VIEWER"].includes(role)),
+        allowed: roles.some((role) => ["PM", "DEVELOPER", "VIEWER", "PO", "QA", "BA", "SCRUM_MASTER"].includes(role)),
         pm: roles.includes("PM"),
         developer: roles.includes("DEVELOPER"),
+        ...(roles.includes("PO") && { po: true }),
+        ...(roles.includes("QA") && { qa: true }),
+        ...(roles.includes("BA") && { ba: true }),
+        ...(roles.includes("SCRUM_MASTER") && { scrumMaster: true }),
     };
 }
 

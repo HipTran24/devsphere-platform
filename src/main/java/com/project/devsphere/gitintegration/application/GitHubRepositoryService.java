@@ -14,7 +14,6 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -103,7 +102,7 @@ public class GitHubRepositoryService {
             UUID workspaceId,
             UUID projectId) {
         accessPolicy.requireAnyProjectRole(
-                principal, workspaceId, projectId, Set.of(ProjectRole.PM, ProjectRole.DEVELOPER, ProjectRole.VIEWER));
+                principal, workspaceId, projectId, ProjectRole.INTERNAL);
         return repositoryRepository.findByProjectIdOrderByCreatedAtDesc(projectId);
     }
 
@@ -117,7 +116,7 @@ public class GitHubRepositoryService {
             UUID workspaceId,
             UUID projectId) {
         accessPolicy.requireAnyProjectRole(
-                principal, workspaceId, projectId, Set.of(ProjectRole.PM, ProjectRole.DEVELOPER, ProjectRole.VIEWER));
+                principal, workspaceId, projectId, ProjectRole.INTERNAL);
         return repositoryRepository.findByProjectIdAndActiveTrue(projectId);
     }
 

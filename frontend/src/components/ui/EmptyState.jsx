@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useLocale } from "../../features/appearance/LocaleProvider";
 import styles from "./UiStates.module.css";
 
 export default function EmptyState({
@@ -14,6 +15,7 @@ export default function EmptyState({
     headingLevel = "h2",
     className = "",
 }) {
+    const { t } = useLocale();
     const Heading = headingLevel === "h1" ? "h1" : headingLevel === "h3" ? "h3" : "h2";
 
     return (
@@ -27,12 +29,12 @@ export default function EmptyState({
                     <Icon size={compact ? 18 : 22} strokeWidth={1.6} />
                 </span>
             )}
-            {title && <Heading className={styles.stateTitle}>{title}</Heading>}
-            {description && <p className={styles.stateMessage}>{description}</p>}
+            {title && <Heading className={styles.stateTitle}>{t(title)}</Heading>}
+            {description && <p className={styles.stateMessage}>{t(description)}</p>}
             {actionLabel && (actionHref || onAction) && (
                 <div className={styles.stateActions}>
-                    {actionHref ? <Link className={styles.primaryAction} href={actionHref}>{actionLabel}</Link>
-                        : <button type="button" className={styles.primaryAction} onClick={onAction}>{actionLabel}</button>}
+                    {actionHref ? <Link className={styles.primaryAction} href={actionHref}>{t(actionLabel)}</Link>
+                        : <button type="button" className={styles.primaryAction} onClick={onAction}>{t(actionLabel)}</button>}
                 </div>
             )}
         </div>

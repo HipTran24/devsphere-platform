@@ -1,5 +1,5 @@
 import { apiFetch } from "../../../lib/api-client.js";
-import { createPlanningProject, createWorkspace, discoverProject, loadProjectMembers, projectPath } from "../../workspace-home/workspace-project-api.js";
+import { createPlanningProject, createWorkspace, discoverProject, loadProjectMembers, projectPath, projectRoleOptions } from "../../workspace-home/workspace-project-api.js";
 
 export { discoverProject, displayRole, listAccountWorkspaces } from "../../workspace-home/workspace-project-api.js";
 
@@ -52,8 +52,22 @@ export function listProjectInvites(connection) {
     return apiFetch(invitesPath(connection), { cache: "no-store" });
 }
 
-export function sendProjectInvite(connection, email, role) {
-    return apiFetch(invitesPath(connection), { method: "POST", body: { email, role: role.toUpperCase() } });
+export function sendProjectInvite(connection, email, role, position) {
+    return apiFetch(invitesPath(connection), {
+        method: "POST", body: { email, role: projectRoleCode(role), ...(position && { position }) },
+    });
+}
+
+function projectRoleCode(role) {
+    return projectRoleOptions.find(({ name }) => name === role)?.code ?? role;
+}
+
+export function changeMemberRole(connection, userId, role, revoke) {
+    const base = `${projectPath(connection.workspace.id, connection.project.id)}/members`;
+    const code = projectRoleCode(role);
+    return revoke
+        ? apiFetch(`${base}/${encodeURIComponent(userId)}/roles/${encodeURIComponent(code)}`, { method: "DELETE" })
+        : apiFetch(base, { method: "POST", body: { userId, role: code } });
 }
 
 export function changeProjectInvite(connection, id, resend) {

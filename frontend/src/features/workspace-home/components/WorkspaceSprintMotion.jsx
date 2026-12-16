@@ -2,7 +2,7 @@
 
 'use client';
 
-import React, { useEffect, useRef, useState, useCallback } from 'react';
+import React, { memo, useEffect, useRef, useState, useCallback } from 'react';
 import styles from '../styles/WorkspaceSprintMotion.module.css';
 
 const TIMELINE_DURATION_MS = 12000;
@@ -53,6 +53,40 @@ const LOWER_SHOOTING_STARS = [
   { id: 'm5', left: '56%', top: '62%', delay: '4.2s', duration: '4.9s', length: 74 },
   { id: 'm6', left: '78%', top: '58%', delay: '2.8s', duration: '5.6s', length: 66 },
 ];
+
+const StarfieldLayer = memo(function StarfieldLayer({ paused }) {
+  return (
+    <div className={styles.starfieldLayer} data-paused={paused} aria-hidden="true">
+      {LOWER_STARFIELD_STARS.map((star) => (
+        <span
+          key={star.id}
+          className={`${styles.twinkleStar} ${starToneStyles[star.tone]} ${star.glint ? styles.twinkleStarGlint : ''}`}
+          style={{
+            left: star.left,
+            top: star.top,
+            width: star.size,
+            height: star.size,
+            animationDelay: star.delay,
+            animationDuration: star.duration,
+          }}
+        />
+      ))}
+      {LOWER_SHOOTING_STARS.map((meteor) => (
+        <span
+          key={meteor.id}
+          className={styles.shootingStar}
+          style={{
+            left: meteor.left,
+            top: meteor.top,
+            width: meteor.length,
+            animationDelay: meteor.delay,
+            animationDuration: meteor.duration,
+          }}
+        />
+      ))}
+    </div>
+  );
+});
 
 const starToneStyles = {
   teal: styles.twinkleStarTeal,
@@ -578,19 +612,37 @@ export default function WorkspaceSprintMotion() {
 
     let rafId = null;
     let lastTs = null;
+    let lastCommit = 0;
 
     const step = (ts) => {
+      if (document.hidden) {
+        rafId = null;
+        lastTs = null;
+        return;
+      }
       if (lastTs === null) lastTs = ts;
       const delta = ts - lastTs;
       lastTs = ts;
 
       elapsedRef.current = (elapsedRef.current + delta) % TIMELINE_DURATION_MS;
-      setElapsedSec(elapsedRef.current / 1000);
+      if (ts - lastCommit >= 40) {
+        lastCommit = ts;
+        setElapsedSec(elapsedRef.current / 1000);
+      }
       rafId = window.requestAnimationFrame(step);
     };
 
-    rafId = window.requestAnimationFrame(step);
+    const handleVisibility = () => {
+      if (!document.hidden && rafId === null) {
+        lastTs = null;
+        rafId = window.requestAnimationFrame(step);
+      }
+    };
+
+    if (!document.hidden) rafId = window.requestAnimationFrame(step);
+    document.addEventListener('visibilitychange', handleVisibility);
     return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
       if (rafId !== null) window.cancelAnimationFrame(rafId);
     };
   }, [reducedMotion, inView]);
@@ -759,35 +811,7 @@ export default function WorkspaceSprintMotion() {
       className={styles.panel}
       aria-label="DevSphere Sprint Flow, Bottleneck Detection, and Smart Auto-Reassignment"
     >
-      <div className={styles.starfieldLayer} aria-hidden="true">
-        {LOWER_STARFIELD_STARS.map((star) => (
-          <span
-            key={star.id}
-            className={`${styles.twinkleStar} ${starToneStyles[star.tone]} ${star.glint ? styles.twinkleStarGlint : ''}`}
-            style={{
-              left: star.left,
-              top: star.top,
-              width: star.size,
-              height: star.size,
-              animationDelay: star.delay,
-              animationDuration: star.duration,
-            }}
-          />
-        ))}
-        {LOWER_SHOOTING_STARS.map((meteor) => (
-          <span
-            key={meteor.id}
-            className={styles.shootingStar}
-            style={{
-              left: meteor.left,
-              top: meteor.top,
-              width: meteor.length,
-              animationDelay: meteor.delay,
-              animationDuration: meteor.duration,
-            }}
-          />
-        ))}
-      </div>
+      <StarfieldLayer paused={reducedMotion || !inView} />
       {/* Full-width 3D Perspective Viewport */}
       <div className={styles.viewport} role="group" aria-label="Sprint dependency diagram" tabIndex={0}>
         <div ref={rigRef} className={styles.cameraRig} style={cameraStyle}>
@@ -807,7 +831,7 @@ export default function WorkspaceSprintMotion() {
                 markerHeight="5"
                 orient="auto-start-reverse"
               >
-                <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="rgba(255, 255, 255, 0.72)" />
+                <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="var(--color-text-secondary)" />
               </marker>
               <marker
                 id="arrowRed"
@@ -829,7 +853,7 @@ export default function WorkspaceSprintMotion() {
                 markerHeight="5.5"
                 orient="auto-start-reverse"
               >
-                <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="rgba(255, 255, 255, 0.88)" />
+                <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="var(--color-text)" />
               </marker>
               <marker
                 id="arrowTeal"
@@ -840,7 +864,7 @@ export default function WorkspaceSprintMotion() {
                 markerHeight="5.5"
                 orient="auto-start-reverse"
               >
-                <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="rgba(255, 255, 255, 0.88)" />
+                <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="var(--color-text)" />
               </marker>
               <mask id="redDashRevealMask">
                 <path

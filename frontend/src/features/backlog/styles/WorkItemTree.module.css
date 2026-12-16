@@ -1,8 +1,9 @@
 .treeContainer {
-  background: var(--color-card, light-dark(#f7faf9, #171716));
-  border: 1px solid light-dark(#c4d3cf, #27272a);
+  background: var(--color-card, light-dark(var(--surface-inset), #171716));
+  border: 1px solid light-dark(var(--line-subtle), #27272a);
   border-radius: 12px;
-  overflow: hidden;
+  overflow-x: auto;
+  overflow-y: hidden;
 }
 
 .tableHeader {
@@ -10,13 +11,13 @@
   grid-template-columns: minmax(320px, 3fr) 110px 120px 100px 130px 110px 80px;
   gap: 12px;
   padding: 12px 16px;
-  background: light-dark(#f8fbfa, #111113);
-  border-bottom: 1px solid light-dark(#c4d3cf, #27272a);
+  background: light-dark(var(--surface-inset), #111113);
+  border-bottom: 1px solid light-dark(var(--line-subtle), #27272a);
   font-size: 12px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  color: var(--color-text-secondary, light-dark(#484d4b, #a8aba6));
+  color: var(--color-text-secondary, light-dark(var(--text-muted), #a8aba6));
 }
 
 .tableBody {
@@ -30,7 +31,7 @@
   gap: 12px;
   align-items: center;
   padding: 10px 16px;
-  border-bottom: 1px solid light-dark(#c4d3cf, #1f1f23);
+  border-bottom: 1px solid light-dark(var(--line-subtle), #1f1f23);
   font-size: 13px;
   transition: background-color 0.1s ease;
   cursor: pointer;
@@ -62,7 +63,7 @@
 .chevronBtn {
   background: transparent;
   border: none;
-  color: var(--color-text-secondary, light-dark(#484d4b, #a8aba6));
+  color: var(--color-text-secondary, light-dark(var(--text-muted), #a8aba6));
   cursor: pointer;
   padding: 2px;
   display: inline-flex;
@@ -73,7 +74,7 @@
 }
 
 .chevronBtn:hover {
-  color: var(--color-text, light-dark(#2a2f2d, #e3e5e1));
+  color: var(--color-text, light-dark(var(--text-main), #e3e5e1));
   background: light-dark(rgb(28 56 52 / 0.1), rgba(255, 255, 255, 0.1));
 }
 
@@ -97,7 +98,7 @@
 }
 
 .titleText {
-  color: var(--color-text, light-dark(#2a2f2d, #e3e5e1));
+  color: var(--color-text, light-dark(var(--text-main), #e3e5e1));
   font-weight: 500;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -107,8 +108,8 @@
 .childCountBadge {
   font-size: 11px;
   font-weight: 600;
-  color: light-dark(#494e4c, #a1a1aa);
-  background: light-dark(#f3f6f5, #27272a);
+  color: light-dark(var(--text-muted), #a1a1aa);
+  background: light-dark(var(--surface-hover), #27272a);
   padding: 1px 6px;
   border-radius: 10px;
   flex-shrink: 0;
@@ -117,7 +118,7 @@
 .blockedFlag {
   display: inline-flex;
   align-items: center;
-  color: light-dark(#960d0d, #ef4444);
+  color: light-dark(var(--status-danger), #ef4444);
   cursor: help;
   position: relative;
   flex-shrink: 0;
@@ -163,7 +164,7 @@
 
 .typeBug {
   background: rgba(239, 68, 68, 0.18);
-  color: light-dark(#990a0a, #f87171);
+  color: light-dark(var(--status-danger), #f87171);
   border: 1px solid rgba(239, 68, 68, 0.35);
 }
 
@@ -180,8 +181,8 @@
 }
 
 .statusToDo {
-  background: light-dark(#f3f6f5, #27272a);
-  color: light-dark(#494e4c, #a1a1aa);
+  background: light-dark(var(--surface-hover), #27272a);
+  color: light-dark(var(--text-muted), #a1a1aa);
 }
 
 .statusInProgress {
@@ -210,7 +211,7 @@
 }
 
 .priorityCritical {
-  color: light-dark(#960d0d, #ef4444);
+  color: light-dark(var(--status-danger), #ef4444);
 }
 
 .priorityHigh {
@@ -222,7 +223,7 @@
 }
 
 .priorityLow {
-  color: light-dark(#494e4c, #a1a1aa);
+  color: light-dark(var(--text-muted), #a1a1aa);
 }
 
 /* Assignee */
@@ -239,8 +240,8 @@
   width: 22px;
   height: 22px;
   border-radius: 50%;
-  background: light-dark(#edf0ef, #3f3f46);
-  color: light-dark(#1c211f, #fff);
+  background: light-dark(var(--surface-raised), #3f3f46);
+  color: light-dark(var(--text-main), #fff);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -251,7 +252,7 @@
 
 .assigneeName {
   font-size: 12px;
-  color: var(--color-text, light-dark(#2a2f2d, #e3e5e1));
+  color: var(--color-text, light-dark(var(--text-main), #e3e5e1));
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -265,7 +266,7 @@
 /* Estimates & Points */
 .estimateCell {
   font-size: 12px;
-  color: var(--color-text-secondary, light-dark(#484d4b, #a8aba6));
+  color: var(--color-text-secondary, light-dark(var(--text-muted), #a8aba6));
   font-family: monospace;
 }
 
@@ -278,8 +279,8 @@
 
 .actionBtn {
   background: transparent;
-  border: 1px solid light-dark(#c4d3cf, #3f3f46);
-  color: var(--color-text-secondary, light-dark(#484d4b, #a8aba6));
+  border: 1px solid light-dark(var(--line-subtle), #3f3f46);
+  color: var(--color-text-secondary, light-dark(var(--text-muted), #a8aba6));
   border-radius: 4px;
   padding: 4px 8px;
   font-size: 11px;
@@ -288,9 +289,9 @@
 }
 
 .actionBtn:hover {
-  background: light-dark(#f3f6f5, #27272a);
-  color: var(--color-text, light-dark(#2a2f2d, #e3e5e1));
-  border-color: light-dark(#c4d3cf, #52525b);
+  background: light-dark(var(--surface-hover), #27272a);
+  color: var(--color-text, light-dark(var(--text-main), #e3e5e1));
+  border-color: light-dark(var(--line-subtle), #52525b);
 }
 
 .actionBtn:focus-visible {

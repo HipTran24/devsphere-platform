@@ -216,8 +216,8 @@ function LegacyWorkspaceHome() {
                     <span>{auth.session.user.displayName}</span>
                     <button
                         type="button"
-                        onClick={() => {
-                            auth.logout();
+                        onClick={async () => {
+                            await auth.logout();
                             router.replace("/login");
                         }}
                     >

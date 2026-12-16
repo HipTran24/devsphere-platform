@@ -50,5 +50,5 @@ public class ProjectMemberRole extends UuidEntity {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
-    public enum Role { PM, DEVELOPER, CLIENT, VIEWER }
+    public enum Role { PM, DEVELOPER, CLIENT, VIEWER, PO, QA, BA, SCRUM_MASTER }
 }

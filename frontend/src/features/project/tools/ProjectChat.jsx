@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { useLocale } from "../../appearance/LocaleProvider";
 import Link from "next/link";
 import useChatRealtime from "./useChatRealtime";
 import ChatMessageFiles from "./ChatMessageFiles";
@@ -24,16 +25,18 @@ const DEFAULT_CHANNEL_NAMES = {
 
 export default function ProjectChat(props) {
     const access = projectToolsAccess(props.roles, props.workspaceId, props.projectId, props.userId);
-    const clientOnly = !access.read && props.roles.includes("CLIENT");
+    const hasClientRole = props.roles.includes("CLIENT");
+    const clientOnly = !access.read && hasClientRole;
+    const chatWrite = props.roles.some((role) => ["PM", "DEVELOPER", "PO", "QA", "BA", "SCRUM_MASTER"].includes(role));
     if (!access.read && !clientOnly) return <ToolsDenied />;
     return (
-        <Chat key={JSON.stringify([access.key, props.requestedChannel])} scope={projectToolsPath(props.workspaceId, props.projectId)} access={access}
+        <Chat key={JSON.stringify([access.key, props.requestedChannel])} scope={projectToolsPath(props.workspaceId, props.projectId)} access={access} chatWrite={chatWrite} hasClientRole={hasClientRole}
             clientOnly={clientOnly} userId={props.userId} members={clientOnly ? [] : props.members ?? []}
             requestedChannel={props.requestedChannel} slug={props.slug} />
     );
 }
 
-function Chat({ scope, access, clientOnly, userId, members, requestedChannel, slug }) {
+function Chat({ scope, access, clientOnly, chatWrite, hasClientRole, userId, members, requestedChannel, slug }) {
     const [selected, setSelected] = useState(null);
     const [create, setCreate] = useState(false);
     const channels = useToolsResource(scope, "/chat/channels");
@@ -44,10 +47,10 @@ function Chat({ scope, access, clientOnly, userId, members, requestedChannel, sl
 
     return (
         <Layout className={styles.tools} {...(!clientOnly && { id: "main-content", tabIndex: -1 })}>
-            <ToolsHeading title="Project chat" actions={access.contribute && !create && channels.data && (
+            <ToolsHeading title="Project chat" actions={chatWrite && !create && channels.data && (
                 <button className={styles.primary} type="button" onClick={() => setCreate(true)}><Plus size={16} /> New channel</button>
             )} />
-            {create && access.contribute && <ChannelForm scope={scope} canManage={access.manage} onCancel={() => setCreate(false)}
+            {create && chatWrite && <ChannelForm scope={scope} canManage={access.manage} onCancel={() => setCreate(false)}
                 onSuccess={(result) => { setSelected(result.id); setCreate(false); channels.refresh(); }} />}
             <ToolsResource resource={channels} label="chat channels">
                 {() => visible.length || target ? (
@@ -65,7 +68,8 @@ function Chat({ scope, access, clientOnly, userId, members, requestedChannel, sl
                             </ul>
                         </aside>
                         {current ? <Conversation key={current.id} scope={scope} channel={current} userId={userId}
-                            canWrite={(clientOnly || access.contribute) && !current.archivedAt}
+                            canWrite={(current.type === "CLIENT_PM" ? hasClientRole || access.manage : chatWrite) && !current.archivedAt}
+                            canManageMembers={(access.manage || (chatWrite && current.type !== "CLIENT_PM")) && !current.archivedAt}
                             fileAccess={access.read && current.type !== "CLIENT_PM"} members={members} />
                             : <EmptyState compact title="Channel unavailable" description={visible.length
                                 ? "Choose an available channel to continue." : "Your account has no available channels in this project."} />}
@@ -131,7 +135,8 @@ function ChannelForm({ scope, canManage, onCancel, onSuccess }) {
     );
 }
 
-function Conversation({ scope, channel, userId, canWrite, fileAccess, members }) {
+function Conversation({ scope, channel, userId, canWrite, canManageMembers, fileAccess, members }) {
+    const { t } = useLocale();
     const path = `/chat/channels/${channel.id}`;
     const [generation, setGeneration] = useState(0);
     const [sent, setSent] = useState([]);
@@ -175,17 +180,17 @@ function Conversation({ scope, channel, userId, canWrite, fileAccess, members })
             <header className={styles.sectionHeading}>
                 <div><h2>{channelName(channel)}</h2><p>{enumLabel(channel.type)} channel{channel.archivedAt && " · Archived"}</p></div>
                 <div className={styles.actions}>
-                    {canWrite && members.length > 0 && <button type="button" onClick={() => setAdding((open) => !open)} aria-expanded={adding}>{adding ? "Close member form" : "Add member"}</button>}
+                    {canManageMembers && members.length > 0 && <button type="button" onClick={() => setAdding((open) => !open)} aria-expanded={adding}>{adding ? "Close member form" : "Add member"}</button>}
                     <button aria-label="Refresh messages" className={styles.iconButton} type="button" disabled={action.pending} onClick={() => {
                         setGeneration((value) => value + 1); realtime.reconnect();
                     }}><RefreshCw size={17} /></button>
                 </div>
             </header>
-            {realtime.status && <p className={styles.notice} role="status">{({
+            {realtime.status && <p className={styles.notice} role="status">{t(({
                 connecting: "Connecting live updates…", connected: "Live updates connected", reconnecting: "Reconnecting live updates…",
-                offline: "Live updates unavailable. Refresh messages to check for updates.",
-            })[realtime.status]}</p>}
-            {adding && canWrite && <AddMember scope={scope} path={path} channel={channel} userId={userId} members={members} />}
+                offline: "Checking for new messages periodically.",
+            })[realtime.status])}</p>}
+            {adding && canManageMembers && <AddMember scope={scope} path={path} channel={channel} userId={userId} members={members} />}
             <MessageStream key={generation} scope={scope} path={path} userId={userId} members={members} sent={sent}
                 onReply={canWrite ? setReply : null} onDenied={deny} onReadable={markReadable}
                 onFiles={fileAccess ? setFilesFor : null} />
@@ -228,7 +233,7 @@ function AddMember({ scope, path, channel, userId, members }) {
         if (!member.userId || member.userId === userId || (member.status && member.status !== "ACTIVE")) return false;
         const roles = member.roles ?? [];
         return channel.type === "CLIENT_PM" ? roles.some((role) => role === "CLIENT" || role === "PM")
-            : roles.some((role) => role === "PM" || role === "DEVELOPER" || role === "VIEWER");
+            : roles.some((role) => ["PM", "DEVELOPER", "VIEWER", "PO", "QA", "BA", "SCRUM_MASTER"].includes(role));
     });
 
     function add(event) {
@@ -257,15 +262,17 @@ function AddMember({ scope, path, channel, userId, members }) {
     );
 }
 
-function MessageStream({ scope, path, userId, members, sent, onReply, onDenied, onReadable, onFiles }) {
+const MessageStream = memo(function MessageStream({ scope, path, userId, members, sent, onReply, onDenied, onReadable, onFiles }) {
     const [history, setHistory] = useState({ page: 0, messages: [] });
-    const page = useToolsResource(scope, `${path}/messages?page=${history.page}&size=${CHANNEL_PAGE_SIZE}&sort=sentAt,desc`);
+    const page = useToolsResource(scope, `${path}/messages?page=${history.page}&size=${CHANNEL_PAGE_SIZE}&sort=sentAt,desc`,
+        history.page > 0 ? { interval: 0 } : undefined);
     const accessLost = [401, 403, 404].includes(page.error?.status);
     useEffect(() => {
         if (accessLost) onDenied(page.error);
         else if (page.data) onReadable();
     }, [accessLost, page.data, page.error, onDenied, onReadable]);
-    const merged = accessLost ? [] : mergeMessages(mergeMessages(history.messages, sent), page.data ?? []);
+    const merged = accessLost ? [] : mergeMessages(history.messages, sent, page.data ?? []);
+    const messagesById = new Map(merged.map((message) => [message.id, message]));
 
     return (
         <>
@@ -273,7 +280,7 @@ function MessageStream({ scope, path, userId, members, sent, onReply, onDenied, 
                 {merged.length > 0 && (
                     <ol className={styles.messageList}>
                         {merged.map((message) => {
-                            const parent = merged.find((item) => item.id === message.replyToId);
+                            const parent = messagesById.get(message.replyToId);
                             const author = authorName(message, userId, members);
                             return (
                                 <li key={message.id} data-mine={message.senderId === userId}>
@@ -302,7 +309,7 @@ function MessageStream({ scope, path, userId, members, sent, onReply, onDenied, 
             </div>
         </>
     );
-}
+});
 
 function memberName(member) {
     return member.displayName || member.name || member.email || `Project member ${member.userId.slice(0, 8)}`;

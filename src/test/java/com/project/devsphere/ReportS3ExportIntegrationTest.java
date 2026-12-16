@@ -297,9 +297,9 @@ public class ReportS3ExportIntegrationTest {
         addClientMember(projectId, workspaceId, client, pm);
 
         insertReport(projectId, "WEEKLY", "PUBLISHED", true, pm, pm,
-                "{\"summary\":\"Real weekly milestone delivery\",\"metrics\":{\"velocity\":34}}");
+                "{\"clientSummary\":\"Real weekly milestone delivery\",\"metrics\":{\"velocity\":34}}");
         insertReport(projectId, "SPRINT", "PUBLISHED", true, pm, pm,
-                "{\"summary\":\"Real sprint 8 wrap-up\",\"metrics\":{\"completed\":15}}");
+                "{\"clientSummary\":\"Real sprint 8 wrap-up\",\"metrics\":{\"completed\":15}}");
         insertReport(projectId, "WEEKLY", "DRAFT", false, pm, null,
                 "{\"summary\":\"Internal draft hidden from client\"}");
 
@@ -311,7 +311,7 @@ public class ReportS3ExportIntegrationTest {
                 .andExpect(jsonPath("$.length()").value(2))
                 .andExpect(jsonPath("$[?(@.type=='WEEKLY')].content.summary").value("Real weekly milestone delivery"))
                 .andExpect(jsonPath("$[?(@.type=='SPRINT')].content.summary").value("Real sprint 8 wrap-up"))
-                .andExpect(jsonPath("$[?(@.type=='SPRINT')].content.metrics.completed").value(15));
+                .andExpect(jsonPath("$[?(@.type=='SPRINT')].content.metrics").isEmpty());
 
         mvc.perform(get("/api/v1/workspaces/{w}/projects/{p}/reports", workspaceId, projectId)
                         .param("type", "SPRINT")
@@ -342,7 +342,7 @@ public class ReportS3ExportIntegrationTest {
         String pmToken = issueAccessToken(pm);
         String clientToken = issueAccessToken(client);
 
-        // 1. Export published report as PDF -> uploaded to S3, CLIENT_SHARED, CLEAN
+        // 1. Export published report as PDF -> uploaded to S3, INTERNAL, CLEAN
         MvcResult pdfRes = mvc.perform(post("/api/v1/workspaces/{w}/projects/{p}/reports/{r}/export-attachment",
                         workspaceId, projectId, publishedReport)
                         .param("format", "PDF")
@@ -363,7 +363,7 @@ public class ReportS3ExportIntegrationTest {
 
         var pdfRow = jdbc.queryForMap("SELECT kind, storage_key, sha256, file_size, visibility, scan_status, report_id FROM attachments WHERE id = ?", pdfAttachmentId);
         assertThat(pdfRow.get("kind")).isEqualTo("REPORT_EXPORT");
-        assertThat(pdfRow.get("visibility")).isEqualTo("CLIENT_SHARED");
+        assertThat(pdfRow.get("visibility")).isEqualTo("INTERNAL");
         assertThat(pdfRow.get("scan_status")).isEqualTo("CLEAN");
         assertThat(pdfRow.get("report_id")).isEqualTo(publishedReport);
         assertThat(pdfRow.get("sha256")).isEqualTo(pdfSha);
@@ -404,8 +404,12 @@ public class ReportS3ExportIntegrationTest {
         mvc.perform(get("/api/v1/workspaces/{w}/projects/{p}/attachments/{a}/download",
                         workspaceId, projectId, pdfAttachmentId)
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + clientToken))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.attachmentId").value(pdfAttachmentId.toString()))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/api/v1/workspaces/{w}/projects/{p}/reports/{r}/export-attachment",
+                        workspaceId, projectId, publishedReport)
+                        .param("format", "PDF")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + clientToken))
+                .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.downloadUrl").isNotEmpty());
     }
 

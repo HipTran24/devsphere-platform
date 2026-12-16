@@ -77,24 +77,22 @@ public class ClientPortalService {
         String cacheKey = projectId.toString();
         if (summaryCache != null) {
             ClientProjectOverviewResponse cached = summaryCache.get(cacheKey, ClientProjectOverviewResponse.class);
-            if (cached != null) {
+            if (cached != null && cached.description() == null && cached.plannedStart() == null) {
                 return cached;
             }
         }
 
         // Fetch high-level project information only (Zero Data Leak: no git, no PRs, no CI, no capacity)
         Map<String, Object> projectRow = jdbcTemplate.queryForMap("""
-                SELECT name, project_key, description, objective, status, planned_start, committed_deadline
+                SELECT name, project_key, objective, status, committed_deadline
                 FROM projects
                 WHERE id = ? AND workspace_id = ?
                 """, projectId, workspaceId);
 
         String projectName = (String) projectRow.get("name");
         String projectKey = (String) projectRow.get("project_key");
-        String description = (String) projectRow.get("description");
         String objective = (String) projectRow.get("objective");
         String status = (String) projectRow.get("status");
-        LocalDate plannedStart = projectRow.get("planned_start") instanceof Date d ? d.toLocalDate() : null;
         LocalDate committedDeadline = projectRow.get("committed_deadline") instanceof Date d ? d.toLocalDate() : null;
 
         // Fetch published milestones
@@ -129,7 +127,9 @@ public class ClientPortalService {
 
         // Fetch published reports visible to client
         List<PublishedReportResponse> publishedReports = jdbcTemplate.query("""
-                SELECT id, project_id, type, period_start, period_end, status, published_at, content
+                SELECT id, project_id, type, period_start, period_end, status, published_at,
+                       CASE WHEN jsonb_typeof(content -> 'clientSummary') = 'string'
+                            THEN content ->> 'clientSummary' END AS client_summary
                 FROM reports
                 WHERE project_id = ? AND visible_to_client = true AND status = 'PUBLISHED'
                 ORDER BY period_end DESC
@@ -142,7 +142,7 @@ public class ClientPortalService {
                         rs.getDate("period_end") != null ? rs.getDate("period_end").toLocalDate() : null,
                         rs.getString("status"),
                         rs.getTimestamp("published_at") != null ? rs.getTimestamp("published_at").toInstant() : null,
-                        Map.of("summary", "Published Report")
+                        publishedSummary(rs.getString("client_summary"))
                 ),
                 projectId
         );
@@ -151,10 +151,10 @@ public class ClientPortalService {
                 projectId,
                 projectName,
                 projectKey,
-                description,
+                null,
                 objective,
                 status,
-                plannedStart,
+                null,
                 committedDeadline,
                 publishedMilestones.size(),
                 acceptedMilestonesCount,
@@ -223,6 +223,13 @@ public class ClientPortalService {
         String normDecision = decision != null ? decision.trim().toUpperCase(Locale.ROOT) : "";
         if (!"ACCEPTED".equals(normDecision) && !"CHANGES_REQUESTED".equals(normDecision)) {
             throw ClientPortalException.invalidDecision("Decision must be ACCEPTED or CHANGES_REQUESTED, got: " + decision);
+        }
+
+        if (milestone.getAcceptanceStatus() == Milestone.AcceptanceStatus.ACCEPTED) {
+            throw ClientPortalException.milestoneNotEditable();
+        }
+        if ("CHANGES_REQUESTED".equals(normDecision) && (comments == null || comments.isBlank())) {
+            throw ClientPortalException.invalidDecision("Describe the requested changes");
         }
 
         Instant now = Instant.now();
@@ -340,6 +347,10 @@ public class ClientPortalService {
         }
         evictProjectCaches(projectId);
         return PublishedMilestoneResponse.from(milestone);
+    }
+
+    private static Map<String, Object> publishedSummary(String summary) {
+        return summary == null || summary.isBlank() ? Map.of() : Map.of("summary", summary);
     }
 
     private void evictProjectCaches(UUID projectId) {

@@ -1,5 +1,6 @@
 "use client";
 
+import { memo } from "react";
 import {
   ChevronDown,
   ChevronRight,
@@ -66,7 +67,7 @@ function getPriorityDetails(priority) {
   }
 }
 
-export default function WorkItemRow({
+export default memo(function WorkItemRow({
   item,
   depth = 0,
   isCollapsed = false,
@@ -109,6 +110,7 @@ export default function WorkItemRow({
       style={{ paddingLeft: `${16 + depth * 22}px` }}
       onClick={() => onItemClick(item)}
       onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return;
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
           onItemClick(item);
@@ -227,4 +229,4 @@ export default function WorkItemRow({
       </div>
     </div>
   );
-}
+});

@@ -1,34 +1,39 @@
+"use client";
+
 import styles from "../styles/WorkspaceHomeNavbar.module.css";
 import Link from "next/link";
+import BrandMark from "../../../components/ui/BrandMark";
+import { useLocale } from "../../appearance/LocaleProvider";
 import WorkspaceAccountDropdown from "./WorkspaceAccountDropdown";
 
 export default function WorkspaceHomeNavbar({ onSetupPage = false }) {
+    const { t } = useLocale();
     const homePrefix = onSetupPage ? "/workspace-home" : "";
 
     return (
         <header className={styles.header}>
-            <nav className={onSetupPage ? `${styles.navbar} ${styles.setupNavbar}` : styles.navbar} aria-label="Main navigation">
-                <Link href="/workspace-home" className="devsphere-brand" aria-label="DevSphere Workspace Home">
-                    <span className="devsphere-logo-frame" aria-hidden="true" />
-                    <span>DEVSPHERE</span>
+            <nav className={onSetupPage ? `${styles.navbar} ${styles.setupNavbar}` : styles.navbar} aria-label={t("Main navigation")}>
+                <Link href="/workspace-home" className="devsphere-brand" aria-label={t("DevSphere Workspace Home")}>
+                    <BrandMark />
+                    <span>DevSphere</span>
                 </Link>
                 <ul className={styles.navLinks}>
                     <li>
                         <Link href="/workspace-home" className={styles.navLink}>
-                            Home
+                            {t("Home")}
                         </Link>
                     </li>
 
                     <li>
-                        <a href={`${homePrefix}#my-workspaces`} className={styles.navLink}>Workspaces</a>
+                        <a href={`${homePrefix}#my-workspaces`} className={styles.navLink}>{t("Workspaces")}</a>
                     </li>
                     <li>
-                        <a href={`${homePrefix}#invitations`} className={styles.navLink}>Invitations</a>
+                        <a href={`${homePrefix}#invitations`} className={styles.navLink}>{t("Invitations")}</a>
                     </li>
 
                     <li>
                         <a href={`${homePrefix}#lien-he`} className={styles.navLink}>
-                            Contact
+                            {t("Contact")}
                         </a>
                     </li>
                 </ul>

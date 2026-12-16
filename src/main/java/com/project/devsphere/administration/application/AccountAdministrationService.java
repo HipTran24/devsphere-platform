@@ -30,6 +30,7 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.*;
 
@@ -634,18 +635,45 @@ public class AccountAdministrationService {
         return new AdminPageResponse<>(logs, page, size, totalElements, totalPages, effectiveFrom, effectiveTo);
     }
 
-    /** Counts audit events per action inside the (validated) window, most frequent first. */
+    /** Counts audit events by action and UTC day within the same database snapshot. */
     public AuditSummaryResponse summarizeAuditLogs(Instant from, Instant to) {
         AuditWhere where = buildAuditWhere(AuditLogFilter.range(from, to));
-        List<AuditSummaryResponse.ActionCount> actions = jdbcTemplate.query(
-                "SELECT action, count(*) AS events FROM audit_logs" + where.sql() +
-                        " GROUP BY action ORDER BY events DESC, action ASC LIMIT " + MAX_SUMMARY_GROUPS,
-                (rs, rowNum) -> new AuditSummaryResponse.ActionCount(rs.getString("action"), rs.getLong("events")),
-                where.params().toArray()
-        );
-        Long total = jdbcTemplate.queryForObject(
-                "SELECT count(*) FROM audit_logs" + where.sql(), Long.class, where.params().toArray());
-        return new AuditSummaryResponse(where.effectiveFrom(), where.effectiveTo(), total != null ? total : 0L, actions);
+        String sql = """
+                WITH counts AS (
+                    SELECT day, action, count(*) AS events
+                    FROM (
+                        SELECT (occurred_at AT TIME ZONE 'UTC')::date AS day, action
+                        FROM audit_logs %s
+                    ) matching
+                    GROUP BY GROUPING SETS ((day), (action))
+                ), top_actions AS (
+                    SELECT day, action, events FROM counts WHERE day IS NULL
+                    ORDER BY events DESC, action ASC LIMIT %d
+                )
+                SELECT day, action, events FROM counts WHERE day IS NOT NULL
+                UNION ALL
+                SELECT day, action, events FROM top_actions
+                ORDER BY day ASC NULLS LAST, events DESC, action ASC
+                """.formatted(where.sql(), MAX_SUMMARY_GROUPS);
+        List<AuditSummaryResponse.ActionCount> actions = new ArrayList<>();
+        Map<LocalDate, Long> countsByDay = new HashMap<>();
+        jdbcTemplate.query(sql, rs -> {
+            LocalDate day = rs.getObject("day", LocalDate.class);
+            long count = rs.getLong("events");
+            if (day == null) {
+                actions.add(new AuditSummaryResponse.ActionCount(rs.getString("action"), count));
+            } else {
+                countsByDay.put(day, count);
+            }
+        }, where.params().toArray());
+
+        LocalDate first = where.effectiveFrom().atOffset(ZoneOffset.UTC).toLocalDate();
+        LocalDate last = where.effectiveTo().atOffset(ZoneOffset.UTC).toLocalDate();
+        List<AuditSummaryResponse.DayCount> daily = first.datesUntil(last.plusDays(1))
+                .map(day -> new AuditSummaryResponse.DayCount(day, countsByDay.getOrDefault(day, 0L)))
+                .toList();
+        long total = daily.stream().mapToLong(AuditSummaryResponse.DayCount::count).sum();
+        return new AuditSummaryResponse(where.effectiveFrom(), where.effectiveTo(), total, actions, daily);
     }
 
     /**

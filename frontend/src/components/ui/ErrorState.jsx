@@ -1,6 +1,7 @@
 "use client";
 
 import { AlertTriangle, RotateCw } from "lucide-react";
+import { useLocale } from "../../features/appearance/LocaleProvider";
 import styles from "./UiStates.module.css";
 
 export default function ErrorState({
@@ -14,6 +15,7 @@ export default function ErrorState({
     actions,
     className = "",
 }) {
+    const { t, translateError } = useLocale();
     const Heading = headingLevel === "h1" ? "h1" : headingLevel === "h3" ? "h3" : "h2";
 
     return (
@@ -26,8 +28,8 @@ export default function ErrorState({
             <span className={`${styles.stateIconWrap} ${styles.errorIconWrap}`} aria-hidden="true">
                 <AlertTriangle size={compact ? 18 : 22} />
             </span>
-            <Heading className={styles.stateTitle}>{title}</Heading>
-            <p className={styles.stateMessage}>{message}</p>
+            <Heading className={styles.stateTitle}>{t(title)}</Heading>
+            <p className={styles.stateMessage}>{translateError(message)}</p>
             {code && <code className={styles.stateCode}>{code}</code>}
             {(onRetry || actions) && (
                 <div className={styles.stateActions}>
@@ -38,7 +40,7 @@ export default function ErrorState({
                             onClick={onRetry}
                         >
                             <RotateCw size={15} aria-hidden="true" />
-                            <span>{retryLabel}</span>
+                            <span>{t(retryLabel)}</span>
                         </button>
                     )}
                     {actions}

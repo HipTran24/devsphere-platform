@@ -31,7 +31,7 @@ public class SprintProgressService {
             UUID workspaceId,
             UUID projectId,
             UUID sprintId) {
-        accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+        accessPolicy.requireInternalProjectMember(principal, workspaceId, projectId);
 
         String sprintSql = """
                 SELECT id, name, status, committed_points, completed_points

@@ -107,3 +107,77 @@ tr[data-done="true"] .bar { background: var(--schedule-done); }
 :global(html[data-theme="light"]) .track {
     background-color: var(--surface-nav);
 }
+
+.titleRow {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+}
+
+.roleTag {
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
+    padding: 0 10px;
+    border: 1px solid var(--schedule-border);
+    border-radius: 999px;
+    background: var(--schedule-raised);
+    color: var(--schedule-accent);
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.summaryRow {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+    gap: .7rem;
+}
+
+.summaryCard {
+    display: grid;
+    gap: 4px;
+    padding: .75rem .9rem;
+    border: 1px solid var(--schedule-border);
+    border-radius: 9px;
+    background: var(--schedule-panel);
+}
+
+.summaryCard span {
+    font-size: .78rem;
+    color: var(--schedule-muted);
+}
+
+.summaryCard strong {
+    font-size: 1.25rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.summaryCard[data-alert="true"] strong {
+    color: var(--status-danger, light-dark(#b32d26, #ff9b97));
+}
+
+.scroll[data-zoom="weeks"] :is(.axisHead, .timeline) {
+    min-width: 40rem;
+}
+
+.scroll[data-zoom="days"] :is(.axisHead, .timeline) {
+    min-width: 64rem;
+}
+
+.todayLine {
+    position: absolute;
+    inset-block: 0;
+    width: 2px;
+    background: var(--status-danger, #f25f58);
+    opacity: .85;
+    pointer-events: none;
+}
+
+.bar[data-status="IN_REVIEW"] {
+    background: var(--status-warning, light-dark(#9a6110, #f1c46c));
+}
+
+.bar[data-status="TO_DO"] {
+    background: color-mix(in srgb, var(--schedule-muted) 72%, var(--schedule-accent));
+}

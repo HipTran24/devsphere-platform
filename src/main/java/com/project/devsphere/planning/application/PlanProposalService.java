@@ -16,6 +16,7 @@ import com.project.devsphere.planning.api.dto.AsyncSolveResponse;
 import com.project.devsphere.planning.api.dto.CreatePlanProposalRequest;
 import com.project.devsphere.planning.api.dto.DeadlineConfirmationRequest;
 import com.project.devsphere.planning.api.dto.DeadlineConsentResponse;
+import com.project.devsphere.planning.api.dto.PendingDeadlineReviewResponse;
 import com.project.devsphere.planning.api.dto.MilestoneImpactDTO;
 import com.project.devsphere.planning.api.dto.PlanProposalPreviewResponse;
 import com.project.devsphere.planning.api.dto.PlanProposalResponse;
@@ -796,6 +797,28 @@ public class PlanProposalService {
                 proposal.getDeadlineConfirmedAt(),
                 milestoneImpacts
         );
+    }
+
+    @Transactional(readOnly = true)
+    public List<PendingDeadlineReviewResponse> listPendingDeadlineReviews(
+            SessionService.Principal principal, UUID workspaceId, UUID projectId) {
+        var scope = accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+        if (!scope.hasRole(ProjectRole.CLIENT)) {
+            return List.of();
+        }
+        return jdbcTemplate.query("""
+                SELECT proposal.id, proposal.proposed_committed_deadline
+                FROM plan_proposals proposal JOIN projects project ON project.id = proposal.project_id
+                WHERE project.id = ? AND project.workspace_id = ? AND project.deadline_approver_id = ?
+                  AND proposal.status = 'APPROVED' AND proposal.changes_committed_deadline
+                  AND proposal.proposed_committed_deadline IS NOT NULL
+                  AND proposal.proposed_committed_deadline IS DISTINCT FROM project.committed_deadline
+                  AND proposal.base_project_version = project.version
+                  AND proposal.deadline_confirmed_by IS NULL
+                  AND proposal.approved_by IS DISTINCT FROM project.deadline_approver_id
+                ORDER BY proposal.approved_at DESC, proposal.id
+                """, (rs, row) -> new PendingDeadlineReviewResponse(rs.getObject("id", UUID.class),
+                rs.getObject("proposed_committed_deadline", LocalDate.class)), projectId, workspaceId, principal.userId());
     }
 
     /**

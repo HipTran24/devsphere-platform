@@ -3,10 +3,15 @@ package com.project.devsphere.project.application;
 import com.project.devsphere.identity.application.AccessPolicy;
 import com.project.devsphere.identity.application.SessionService;
 import com.project.devsphere.identity.domain.ProjectRole;
+import com.project.devsphere.realtime.application.RealtimeSessionRegistry;
 import com.project.devsphere.workspace.application.WorkspaceProjectException;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -25,10 +30,18 @@ public class ProjectRoleService {
 
     private final JdbcTemplate jdbcTemplate;
     private final AccessPolicy accessPolicy;
+    private final ObjectProvider<RealtimeSessionRegistry> realtimeSessionRegistry;
 
     public ProjectRoleService(JdbcTemplate jdbcTemplate, AccessPolicy accessPolicy) {
+        this(jdbcTemplate, accessPolicy, null);
+    }
+
+    @Autowired
+    public ProjectRoleService(JdbcTemplate jdbcTemplate, AccessPolicy accessPolicy,
+                              ObjectProvider<RealtimeSessionRegistry> realtimeSessionRegistry) {
         this.jdbcTemplate = Objects.requireNonNull(jdbcTemplate, "jdbcTemplate must not be null");
         this.accessPolicy = Objects.requireNonNull(accessPolicy, "accessPolicy must not be null");
+        this.realtimeSessionRegistry = realtimeSessionRegistry;
     }
 
     /**
@@ -40,7 +53,7 @@ public class ProjectRoleService {
             SessionService.Principal principal,
             UUID workspaceId,
             UUID projectId) {
-        accessPolicy.requireWorkspaceMember(principal, workspaceId);
+        var workspace = accessPolicy.requireWorkspaceMember(principal, workspaceId);
 
         String verifyProjectSql = "SELECT count(*) FROM projects WHERE id = ? AND workspace_id = ?";
         Integer prjCount = jdbcTemplate.queryForObject(verifyProjectSql, Integer.class, projectId, workspaceId);
@@ -49,13 +62,20 @@ public class ProjectRoleService {
         }
 
         String sql = """
-                SELECT pm.user_id, u.email, u.display_name, pm.status, pm.joined_at, pr.role
+                SELECT pm.user_id, u.email, u.display_name, pm.status, pm.joined_at, pr.role, pr.position_name
                 FROM project_members pm
                 JOIN users u ON u.id = pm.user_id
                 LEFT JOIN project_member_roles pr ON pr.project_member_id = pm.id
                                                  AND pr.project_id = pm.project_id
                                                  AND pr.revoked_at IS NULL
                 WHERE pm.project_id = ?
+                  AND (? OR pm.user_id = ? OR EXISTS (
+                       SELECT 1 FROM project_members caller
+                       JOIN project_member_roles grant_row ON grant_row.project_member_id = caller.id
+                           AND grant_row.project_id = caller.project_id AND grant_row.revoked_at IS NULL
+                       WHERE caller.project_id = pm.project_id AND caller.user_id = ?
+                         AND caller.status = 'ACTIVE' AND grant_row.role <> 'CLIENT'
+                  ))
                 ORDER BY pm.joined_at ASC
                 """;
 
@@ -80,11 +100,14 @@ public class ProjectRoleService {
             String roleStr = rs.getString("role");
             if (roleStr != null && !roleStr.isBlank()) {
                 try {
-                    acc.roles.add(ProjectRole.valueOf(roleStr.trim()));
+                    ProjectRole role = ProjectRole.valueOf(roleStr.trim());
+                    acc.roles.add(role);
+                    String position = rs.getString("position_name");
+                    if (position != null) acc.positions.put(role, position);
                 } catch (IllegalArgumentException ignored) {
                 }
             }
-        }, projectId);
+        }, projectId, workspace.owner(), principal.userId(), principal.userId());
 
         List<ProjectMemberDetails> result = new ArrayList<>();
         for (MemberAccumulator acc : membersMap.values()) {
@@ -94,7 +117,8 @@ public class ProjectRoleService {
                     acc.displayName,
                     acc.status,
                     acc.joinedAt,
-                    Collections.unmodifiableSet(acc.roles)
+                    Collections.unmodifiableSet(acc.roles),
+                    Map.copyOf(acc.positions)
             ));
         }
 
@@ -139,6 +163,10 @@ public class ProjectRoleService {
     }
 
     void applyNonPmRole(UUID workspaceId, UUID projectId, UUID userId, ProjectRole role, UUID grantedBy) {
+        applyNonPmRole(workspaceId, projectId, userId, role, grantedBy, null);
+    }
+
+    void applyNonPmRole(UUID workspaceId, UUID projectId, UUID userId, ProjectRole role, UUID grantedBy, String position) {
         if (role == ProjectRole.PM) throw WorkspaceProjectException.pmRoleRestricted("PM role requires an accepted transfer");
 
         // Upsert project_members record
@@ -182,9 +210,9 @@ public class ProjectRoleService {
             // Note: trigger ds_role_receipt enforces accepted_by == project_members.user_id
             String insertRoleSql = """
                     INSERT INTO project_member_roles (
-                        id, project_id, project_member_id, role, granted_by, granted_at, accepted_by, accepted_at, created_at
+                        id, project_id, project_member_id, role, granted_by, granted_at, accepted_by, accepted_at, created_at, position_name
                     ) VALUES (
-                        gen_random_uuid(), ?, ?, ?, ?, now(), ?, now(), now()
+                        gen_random_uuid(), ?, ?, ?, ?, now(), ?, now(), now(), ?
                     )
                     """;
             jdbcTemplate.update(
@@ -193,7 +221,8 @@ public class ProjectRoleService {
                     projectMemberId,
                     role.name(),
                     grantedBy,
-                    userId
+                    userId,
+                    position
             );
         }
     }
@@ -229,7 +258,7 @@ public class ProjectRoleService {
 
         UUID projectMemberId = memberIds.get(0);
 
-        jdbcTemplate.update(
+        int revoked = jdbcTemplate.update(
                 "UPDATE project_member_roles SET revoked_at = now() WHERE project_id = ? AND project_member_id = ? AND role = ? AND revoked_at IS NULL",
                 projectId,
                 projectMemberId,
@@ -251,6 +280,9 @@ public class ProjectRoleService {
                         targetUserId
                 );
             }
+        }
+        if (revoked > 0) {
+            scheduleRealtimeDisconnect(workspaceId, targetUserId);
         }
     }
 
@@ -302,6 +334,24 @@ public class ProjectRoleService {
                 projectId,
                 targetUserId
         );
+        scheduleRealtimeDisconnect(workspaceId, targetUserId);
+    }
+
+    void scheduleRealtimeDisconnect(UUID workspaceId, UUID targetUserId) {
+        RealtimeSessionRegistry registry = realtimeSessionRegistry == null ? null : realtimeSessionRegistry.getIfAvailable();
+        if (registry == null) {
+            return;
+        }
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    registry.disconnectUserFromWorkspace(workspaceId, targetUserId);
+                }
+            });
+        } else {
+            registry.disconnectUserFromWorkspace(workspaceId, targetUserId);
+        }
     }
 
     private static Instant toInstant(Timestamp timestamp) {
@@ -324,6 +374,7 @@ public class ProjectRoleService {
         final String status;
         final Instant joinedAt;
         final Set<ProjectRole> roles = new LinkedHashSet<>();
+        final Map<ProjectRole, String> positions = new LinkedHashMap<>();
 
         MemberAccumulator(UUID userId, String email, String displayName, String status, Instant joinedAt) {
             this.userId = userId;

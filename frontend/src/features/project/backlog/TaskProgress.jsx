@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useLocale } from "../../appearance/LocaleProvider";
 import { progressFields } from "./task-progress";
 import reviewStyles from "./TaskReviewControls.module.css";
 import styles from "./ProjectBacklogTree.module.css";
 
-const historyDate = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short" });
 const saveDelay = 500;
 
 function formatValue(value, unit) {
@@ -114,18 +114,19 @@ export default function TaskProgress({ progress, onSave }) {
 }
 
 export function TaskProgressHistory({ entries = [] }) {
+    const { t, formatDateTime } = useLocale();
     return (
         <div className={styles.progressHistory}>
-            <h4>Progress updates</h4>
-            {entries.length === 0 ? <p>No progress updates yet.</p> : (
+            <h4>{t("Progress updates")}</h4>
+            {entries.length === 0 ? <p>{t("No progress updates yet.")}</p> : (
                 <ol className={reviewStyles.history}>
                     {entries.toReversed().map(({ actor, at, changes }, index) => (
                         <li key={`${at}-${index}`}>
-                            <strong>{actor} updated progress</strong>
-                            <time className={reviewStyles.hint} dateTime={at}>{historyDate.format(new Date(at))}</time>
+                            <strong>{t("{actor} updated progress", { actor })}</strong>
+                            <time className={reviewStyles.hint} dateTime={at}>{formatDateTime(at)}</time>
                             {changes.map(({ key, previous, value }) => {
                                 const field = progressFields.find((entry) => entry.key === key);
-                                return <span key={key}>{field.label} · {formatValue(previous, field.unit)} → {formatValue(value, field.unit)}</span>;
+                                return <span key={key}>{t(field.label)} · {formatValue(previous, field.unit)} → {formatValue(value, field.unit)}</span>;
                             })}
                         </li>
                     ))}

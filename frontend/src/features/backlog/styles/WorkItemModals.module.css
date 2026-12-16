@@ -1,7 +1,7 @@
 .modalOverlay {
   position: fixed;
   inset: 0;
-  background: light-dark(rgb(252 255 254 / 0.75), rgba(0, 0, 0, 0.75));
+  background: var(--scrim-backdrop, light-dark(rgb(15 23 42 / 0.48), rgba(0, 0, 0, 0.75)));
   display: flex;
   align-items: center;
   justify-content: center;
@@ -12,15 +12,15 @@
 }
 
 .modalCard {
-  background: var(--color-card, light-dark(#f7faf9, #171716));
-  border: 1px solid light-dark(#c4d3cf, #3f3f46);
+  background: var(--color-card, light-dark(#ffffff, #171716));
+  border: 1px solid light-dark(var(--line-subtle), #3f3f46);
   border-radius: 16px;
   padding: 24px 28px;
   width: 100%;
   max-width: 600px;
   max-height: 90vh;
   overflow-y: auto;
-  box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.5), 0 8px 10px -6px rgba(0, 0, 0, 0.5);
+  box-shadow: var(--shadow-dialog, 0 20px 25px -5px rgba(0, 0, 0, 0.5), 0 8px 10px -6px rgba(0, 0, 0, 0.5));
   animation: modalScale 0.15s ease-out;
 }
 
@@ -35,7 +35,7 @@
   justify-content: space-between;
   gap: 16px;
   padding-bottom: 16px;
-  border-bottom: 1px solid light-dark(#c4d3cf, #27272a);
+  border-bottom: 1px solid light-dark(var(--line-subtle), #27272a);
   margin-bottom: 20px;
 }
 
@@ -49,7 +49,7 @@
   font-size: 20px;
   font-weight: 700;
   margin: 0;
-  color: var(--color-text, light-dark(#2a2f2d, #e3e5e1));
+  color: var(--color-text, light-dark(var(--text-main), #e3e5e1));
   display: flex;
   align-items: center;
   gap: 8px;
@@ -57,7 +57,7 @@
 
 .modalSubtitle {
   font-size: 13px;
-  color: var(--color-text-secondary, light-dark(#484d4b, #a8aba6));
+  color: var(--color-text-secondary, light-dark(var(--text-muted), #a8aba6));
   margin: 0;
 }
 
@@ -75,7 +75,7 @@
 .closeBtn {
   background: transparent;
   border: none;
-  color: var(--color-text-secondary, light-dark(#484d4b, #a8aba6));
+  color: var(--color-text-secondary, light-dark(var(--text-muted), #a8aba6));
   cursor: pointer;
   padding: 6px;
   border-radius: 6px;
@@ -84,8 +84,8 @@
 }
 
 .closeBtn:hover {
-  color: light-dark(#1c211f, #fff);
-  background: light-dark(#f3f6f5, #27272a);
+  color: light-dark(var(--text-main), #fff);
+  background: light-dark(var(--surface-hover), #27272a);
 }
 
 .closeBtn:focus-visible {
@@ -113,31 +113,31 @@
 .label {
   font-size: 13px;
   font-weight: 600;
-  color: var(--color-text, light-dark(#2a2f2d, #e3e5e1));
+  color: var(--color-text, light-dark(var(--text-main), #e3e5e1));
   display: flex;
   align-items: center;
   justify-content: space-between;
 }
 
 .required {
-  color: light-dark(#960d0d, #ef4444);
+  color: light-dark(var(--status-danger), #ef4444);
   margin-left: 2px;
 }
 
 .hint {
   font-size: 11px;
-  color: var(--color-text-secondary, light-dark(#484d4b, #a8aba6));
+  color: var(--color-text-secondary, light-dark(var(--text-muted), #a8aba6));
   font-weight: 400;
 }
 
 .input,
 .select,
 .textarea {
-  background: light-dark(#fafdfc, #09090b);
-  border: 1px solid light-dark(#c4d3cf, #3f3f46);
+  background: light-dark(var(--surface-panel), #09090b);
+  border: 1px solid light-dark(var(--line-subtle), #3f3f46);
   border-radius: 8px;
   padding: 9px 12px;
-  color: var(--color-text, light-dark(#2a2f2d, #e3e5e1));
+  color: var(--color-text, light-dark(var(--text-main), #e3e5e1));
   font-size: 14px;
   transition: border-color 0.15s ease;
 }
@@ -172,14 +172,14 @@
   gap: 8px;
   font-size: 13px;
   font-weight: 600;
-  color: light-dark(#990a0a, #fca5a5);
+  color: light-dark(var(--status-danger), #fca5a5);
   cursor: pointer;
 }
 
 .checkbox {
   width: 16px;
   height: 16px;
-  accent-color: light-dark(#960d0d, #ef4444);
+  accent-color: light-dark(var(--status-danger), #ef4444);
   cursor: pointer;
 }
 
@@ -191,7 +191,7 @@
   gap: 12px;
   margin-top: 10px;
   padding-top: 18px;
-  border-top: 1px solid light-dark(#c4d3cf, #27272a);
+  border-top: 1px solid light-dark(var(--line-subtle), #27272a);
 }
 
 .primaryActions {
@@ -203,8 +203,8 @@
 
 .cancelBtn {
   background: transparent;
-  border: 1px solid light-dark(#c4d3cf, #3f3f46);
-  color: var(--color-text-secondary, light-dark(#484d4b, #a8aba6));
+  border: 1px solid light-dark(var(--line-subtle), #3f3f46);
+  color: var(--color-text-secondary, light-dark(var(--text-muted), #a8aba6));
   border-radius: 8px;
   padding: 8px 16px;
   font-size: 14px;
@@ -213,13 +213,13 @@
 }
 
 .cancelBtn:hover {
-  background: light-dark(#f3f6f5, #27272a);
-  color: light-dark(#1c211f, #fff);
+  background: light-dark(var(--surface-hover), #27272a);
+  color: light-dark(var(--text-main), #fff);
 }
 
 .submitBtn {
   background: var(--color-primary, #2dd4bf);
-  color: #000;
+  color: var(--action-text, #000);
   border: 1px solid var(--color-primary, #2dd4bf);
   border-radius: 8px;
   padding: 8px 20px;
@@ -241,7 +241,7 @@
 .deleteBtn {
   background: transparent;
   border: 1px solid rgba(239, 68, 68, 0.4);
-  color: light-dark(#990a0a, #f87171);
+  color: light-dark(var(--status-danger), #f87171);
   border-radius: 8px;
   padding: 8px 14px;
   font-size: 13px;
@@ -261,7 +261,7 @@
 .errorMessage {
   background: rgba(239, 68, 68, 0.15);
   border: 1px solid rgba(239, 68, 68, 0.4);
-  color: light-dark(#990a0a, #fca5a5);
+  color: light-dark(var(--status-danger), #fca5a5);
   padding: 10px 14px;
   border-radius: 8px;
   font-size: 13px;

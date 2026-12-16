@@ -49,7 +49,7 @@
     border-radius: 12px;
     background: var(--color-card);
     color: var(--color-text);
-    box-shadow: 0 12px 28px rgb(0 0 0 / 55%);
+    box-shadow: var(--shadow-popover, 0 12px 28px rgb(0 0 0 / 55%));
 }
 
 .sprintPopoverHeader,
@@ -132,11 +132,11 @@
     padding: 10px;
     border: 1px solid var(--requirement-border);
     border-radius: 9px;
-    background: var(--color-card);
+    background: light-dark(var(--surface-inset), var(--color-card));
 }
 
-.column[data-status="In progress"] { --column-accent: #95c8f2; }
-.column[data-status="In review"] { --column-accent: #f5ce7e; }
+.column[data-status="In progress"] { --column-accent: light-dark(#1d5fd6, #95c8f2); }
+.column[data-status="In review"] { --column-accent: light-dark(#b45309, #f5ce7e); }
 .column[data-status="Done"] { --column-accent: var(--color-primary); }
 
 .column[data-drop-target="true"] {
@@ -211,23 +211,24 @@
     width: 100%;
     min-width: 0;
     padding: 12px;
-    border: 1px solid color-mix(in srgb, var(--color-white) 17%, var(--color-card));
+    border: 1px solid light-dark(var(--line-subtle), color-mix(in srgb, var(--color-white) 17%, var(--color-card)));
     border-radius: 8px;
-    background: color-mix(in srgb, var(--color-white) 10%, var(--color-card));
+    background: light-dark(#ffffff, color-mix(in srgb, var(--color-white) 10%, var(--color-card)));
     color: var(--card-label-color);
     font: inherit;
     font-size: var(--card-label-size);
     line-height: var(--card-label-line-height);
     text-align: start;
     cursor: pointer;
+    box-shadow: light-dark(0 1px 2px rgb(20 60 50 / 6%), none);
 }
 
 .card[draggable="true"] { cursor: grab; }
 .card[data-dragging="true"] { opacity: .58; }
 
 .card:hover {
-    border-color: color-mix(in srgb, var(--color-white) 25%, var(--color-card));
-    background: color-mix(in srgb, var(--color-white) 14%, var(--color-card));
+    border-color: light-dark(var(--line-control), color-mix(in srgb, var(--color-white) 25%, var(--color-card)));
+    background: light-dark(var(--surface-hover), color-mix(in srgb, var(--color-white) 14%, var(--color-card)));
 }
 
 .card[data-blocked="true"] {

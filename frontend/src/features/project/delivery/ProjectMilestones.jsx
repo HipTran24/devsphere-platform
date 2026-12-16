@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useLocale } from "../../appearance/LocaleProvider";
 import { useAuth } from "../../auth/components/AuthProvider";
 import {
     ActionFeedback, DataView, Field, formValues, NoRecords, SectionHeader, Status, Submit,
@@ -25,10 +26,11 @@ export default function ProjectMilestones({ workspaceId, projectId, userId, role
 }
 
 function MilestoneWorkspace({ api }) {
+    const { locale, t } = useLocale();
     const action = useDeliveryAction();
-    const data = useDeliveryData(api.list, action.revision);
     const [selected, setSelected] = useState(null);
     const [mode, setMode] = useState(null);
+    const data = useDeliveryData(api.list, action.revision, mode === "edit");
 
     function open(id) {
         setSelected(id);
@@ -38,7 +40,7 @@ function MilestoneWorkspace({ api }) {
     return (
         <>
             <div className={styles.toolbar}>
-                <button type="button" className={styles.primary} disabled={action.pending} onClick={() => setMode("create")}>New milestone</button>
+                <button type="button" className={styles.primary} disabled={action.pending} onClick={() => setMode("create")}>{t("New milestone")}</button>
             </div>
             <ActionFeedback action={action} />
             <DataView result={data} noun="milestones">
@@ -48,13 +50,13 @@ function MilestoneWorkspace({ api }) {
                     return (
                         <div className={styles.columns}>
                             {items.length === 0 ? <NoRecords title="No milestones yet" />
-                                : <section className={styles.panel} aria-label="Project milestones">
+                                : <section className={styles.panel} aria-label={t("Project milestones")}>
                                     <ul className={styles.list}>{items.map((item) => (
                                         <li key={item.id}>
                                             <button type="button" className={styles.rowButton} disabled={action.pending}
                                                 aria-pressed={selected === item.id && mode !== "create"} onClick={() => open(item.id)}>
-                                                <span><span className={styles.identity}>{item.code} · {displayDate(item.dueDate)}</span>{item.name}</span>
-                                                <span className={styles.subtle}>{item.publishedToClient ? "Published" : "Private"}</span>
+                                                <span><span className={styles.identity}>{item.code} · {displayDate(item.dueDate, locale)}</span>{item.name}</span>
+                                                <span className={styles.subtle}>{t(item.publishedToClient ? "Published" : "Private")}</span>
                                             </button>
                                         </li>
                                     ))}</ul>
@@ -75,6 +77,7 @@ function MilestoneWorkspace({ api }) {
 }
 
 function MilestoneForm({ item, api, action, onSave, onCancel }) {
+    const { t } = useLocale();
     const [nameError, setNameError] = useState("");
     return (
         <form className={styles.panel} aria-busy={action.pending} onSubmit={async (event) => {
@@ -89,33 +92,34 @@ function MilestoneForm({ item, api, action, onSave, onCancel }) {
                 saved = await (item ? api.update(item, fields) : api.create(fields));
             }, item ? "Milestone draft updated." : "Private milestone created.")) onSave(saved.id);
         }}>
-            <h2>{item ? "Edit milestone draft" : "New milestone"}</h2>
+            <h2>{t(item ? "Edit milestone draft" : "New milestone")}</h2>
             {!item && <Field label="Milestone code" name="code" pattern="[A-Z0-9]+(-[A-Z0-9]+)*" maxLength={24}
                 placeholder="M-RELEASE" required onInput={(event) => { event.currentTarget.value = event.currentTarget.value.toUpperCase(); }} />}
             <Field label="Milestone name" name="name" defaultValue={item?.name} maxLength={160} required />
             <TextField label="Client-facing description" name="description" defaultValue={item?.description ?? ""} maxLength={2000} />
             <Field label="Due date" name="dueDate" type="date" defaultValue={item?.dueDate} required />
-            {nameError && <p role="alert">{nameError}</p>}
+            {nameError && <p role="alert">{t(nameError)}</p>}
             <div className={styles.actions}>
                 <Submit pending={action.pending}>{item ? "Save draft" : "Create private milestone"}</Submit>
-                <button type="button" className={styles.button} disabled={action.pending} onClick={onCancel}>Cancel</button>
+                <button type="button" className={styles.button} disabled={action.pending} onClick={onCancel}>{t("Cancel")}</button>
             </div>
         </form>
     );
 }
 
 function MilestoneDetails({ item, mode, setMode, api, action }) {
+    const { locale, t } = useLocale();
     const canPublish = !item.publishedToClient && hasMilestoneVersion(item);
     return (
-        <section className={styles.panel} aria-label="Milestone details">
+        <section className={styles.panel} aria-label={t("Milestone details")}>
             <span className={styles.identity}>{item.code}</span>
             <h2>{item.name}</h2>
             {item.description && <p className={styles.text}>{item.description}</p>}
             <dl className={styles.metrics}>
-                <div><dt>Due date</dt><dd>{displayDate(item.dueDate)}</dd></div>
-                <div><dt>Visibility</dt><dd>{item.publishedToClient ? "Visible in Client Portal" : "Private"}</dd></div>
-                <div><dt>Milestone status</dt><dd><Status value={item.status} /></dd></div>
-                <div><dt>Client review</dt><dd><Status value={item.acceptanceStatus} /></dd></div>
+                <div><dt>{t("Due date")}</dt><dd>{displayDate(item.dueDate, locale)}</dd></div>
+                <div><dt>{t("Visibility")}</dt><dd>{t(item.publishedToClient ? "Visible in Client Portal" : "Private")}</dd></div>
+                <div><dt>{t("Milestone status")}</dt><dd><Status value={item.status} /></dd></div>
+                <div><dt>{t("Client review")}</dt><dd><Status value={item.acceptanceStatus} /></dd></div>
             </dl>
             {mode === "publish" && canPublish ? (
                 <form className={styles.fields} aria-busy={action.pending} onSubmit={async (event) => {
@@ -123,18 +127,18 @@ function MilestoneDetails({ item, mode, setMode, api, action }) {
                     await action.run(() => api.publish(item), "Milestone published to Client Portal.");
                     setMode(null);
                 }}>
-                    <p>The milestone name, description, and due date will be visible in Client Portal.</p>
+                    <p>{t("The milestone name, description, and due date will be visible in Client Portal.")}</p>
                     <div className={styles.actions}>
                         <Submit pending={action.pending}>Confirm publish</Submit>
-                        <button type="button" className={styles.button} disabled={action.pending} onClick={() => setMode(null)}>Cancel</button>
+                        <button type="button" className={styles.button} disabled={action.pending} onClick={() => setMode(null)}>{t("Cancel")}</button>
                     </div>
                 </form>
             ) : (
                 <div className={styles.actions}>
                     {isEditableMilestone(item) && <button className={styles.button} type="button"
-                        disabled={action.pending} onClick={() => setMode("edit")}>Edit draft</button>}
+                        disabled={action.pending} onClick={() => setMode("edit")}>{t("Edit draft")}</button>}
                     {canPublish && <button className={styles.primary} type="button"
-                        disabled={action.pending} onClick={() => setMode("publish")}>Publish to Client Portal</button>}
+                        disabled={action.pending} onClick={() => setMode("publish")}>{t("Publish to Client Portal")}</button>}
                 </div>
             )}
         </section>

@@ -171,6 +171,10 @@
 }
 
 /* Delicate falling / shooting star streaking diagonally downward across the lower starry sky */
+.starfieldLayer[data-paused="true"] * {
+  animation-play-state: paused !important;
+}
+
 .shootingStar {
   position: absolute;
   height: 1.3px;
@@ -182,7 +186,6 @@
     rgba(45, 212, 191, 0.3) 62%,
     rgba(45, 212, 191, 0) 100%
   );
-  filter: drop-shadow(0 0 4px rgba(153, 246, 228, 0.75));
   opacity: 0;
   transform: rotate(-34deg) translate3d(0, 0, 0);
   transform-origin: left center;
@@ -331,7 +334,7 @@
 }
 
 .controlBtn:hover {
-  background-color: light-dark(#f5f8f7, #222322);
+  background-color: light-dark(var(--surface-canvas), #222322);
   border-color: color-mix(in srgb, var(--color-primary) 45%, transparent);
   color: var(--color-primary);
 }
@@ -436,14 +439,14 @@
 .portOuterBlue,
 .portOuterAmber,
 .portOuterTeal {
-  fill: #0D0E0E;
+  fill: var(--surface-panel, #0D0E0E);
   stroke: color-mix(in srgb, var(--color-text) 82%, transparent);
   stroke-width: 1.3;
   transition: stroke 260ms ease, fill 260ms ease;
 }
 
 .portOuterRed {
-  fill: #2E1115;
+  fill: light-dark(#fcebea, #2E1115);
   stroke: var(--color-error);
   stroke-width: 1.35;
   transition: stroke 260ms ease, fill 260ms ease;
@@ -457,14 +460,12 @@
   fill: var(--color-text);
   stroke: color-mix(in srgb, var(--color-text) 95%, transparent);
   stroke-width: 1.2;
-  filter: drop-shadow(0 0 7px color-mix(in srgb, var(--color-text) 90%, transparent));
 }
 
 .pulseRed {
   fill: light-dark(#990a13, #FFD1D4);
   stroke: var(--color-error);
   stroke-width: 1.2;
-  filter: drop-shadow(0 0 7px color-mix(in srgb, var(--color-error) 95%, transparent));
 }
 
 /*
@@ -586,7 +587,7 @@
     box-shadow 360ms ease,
     background 360ms ease;
   backface-visibility: hidden;
-  will-change: transform, box-shadow;
+  will-change: transform;
 }
 
 .cardLifted {
@@ -611,6 +612,34 @@
     inset 0 1px 0 color-mix(in srgb, var(--color-error) 20%, transparent),
     0 0 14px color-mix(in srgb, var(--color-error) 14%, transparent),
     0 14px 26px color-mix(in srgb, var(--color-background) 82%, transparent);
+}
+
+:global(html[data-theme="light"]) .panel {
+    min-height: clamp(424px, 60svh, 560px);
+    background-color: var(--surface-canvas);
+    background-image:
+        radial-gradient(ellipse 70% 66% at 50% 64%, rgb(129 200 176 / 22%), transparent 83%),
+        radial-gradient(circle, #b9cec7 1px, transparent 1.3px);
+    background-size: 100% 100%, 24px 24px;
+    border-bottom-color: var(--line-subtle);
+}
+
+:global(html[data-theme="light"]) .panel::before {
+    background: linear-gradient(var(--surface-canvas), transparent 32%);
+}
+
+:global(html[data-theme="light"]) .card {
+    background: var(--surface-panel);
+    border-color: var(--line-subtle);
+    box-shadow: var(--shadow-panel);
+}
+
+:global(html[data-theme="light"]) .cardLifted {
+    box-shadow: var(--shadow-popover);
+}
+
+:global(html[data-theme="light"]) .cardBlockedRed {
+    border-color: color-mix(in srgb, var(--status-danger) 52%, var(--line-subtle));
 }
 
 /* Row 1: Small 16px Icon + Code on Left, Status Pill on Right */
@@ -657,7 +686,7 @@
 .iconBoxAmber {
   background-color: rgba(251, 191, 36, 0.14);
   border-color: rgba(251, 191, 36, 0.36);
-  color: light-dark(#99710a, #FBBF24);
+  color: light-dark(var(--status-warning), #FBBF24);
 }
 
 .iconBoxTeal {
@@ -737,7 +766,7 @@
 }
 
 .badgeReview {
-  color: light-dark(#99710a, #FBBF24);
+  color: light-dark(var(--status-warning), #FBBF24);
   background-color: rgba(251, 191, 36, 0.13);
   border: 1px solid rgba(251, 191, 36, 0.34);
 }
@@ -953,7 +982,7 @@
 
 .avatarCircleTeal {
   background-color: var(--color-primary);
-  color: #041F1C;
+  color: var(--action-text, #041F1C);
 }
 
 .avatarCircleRed {
@@ -1218,7 +1247,11 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .shootingStar {
+  .starfieldLayer[data-paused="true"] * {
+  animation-play-state: paused !important;
+}
+
+.shootingStar {
     display: none;
   }
 

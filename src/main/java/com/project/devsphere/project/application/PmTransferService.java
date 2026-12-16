@@ -3,6 +3,7 @@ package com.project.devsphere.project.application;
 import com.project.devsphere.identity.application.AccessPolicy;
 import com.project.devsphere.identity.application.SessionService;
 import com.project.devsphere.workspace.application.WorkspaceProjectException;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -21,8 +22,15 @@ public class PmTransferService {
 
     private final JdbcTemplate jdbcTemplate;
     private final AccessPolicy accessPolicy;
+    private final ProjectRoleService projectRoleService;
 
     public PmTransferService(JdbcTemplate jdbcTemplate, AccessPolicy accessPolicy) {
+        this(jdbcTemplate, accessPolicy, null);
+    }
+
+    @Autowired
+    public PmTransferService(JdbcTemplate jdbcTemplate, AccessPolicy accessPolicy, ProjectRoleService projectRoleService) {
+        this.projectRoleService = projectRoleService;
         this.jdbcTemplate = Objects.requireNonNull(jdbcTemplate, "jdbcTemplate must not be null");
         this.accessPolicy = Objects.requireNonNull(accessPolicy, "accessPolicy must not be null");
     }
@@ -68,14 +76,14 @@ public class PmTransferService {
 
     /**
      * Retrieves current PM assignment proposal facts for a project.
-     * Guarded by workspace membership.
+     * Available to the Workspace Owner and the nominated user.
      */
     @Transactional(readOnly = true)
     public Optional<PmAssignmentDetails> getCurrentPmAssignment(
             SessionService.Principal principal,
             UUID workspaceId,
             UUID projectId) {
-        accessPolicy.requireWorkspaceMember(principal, workspaceId);
+        var scope = accessPolicy.requireWorkspaceMember(principal, workspaceId);
 
         String sql = """
                 SELECT settings#>>'{pmAssignment,id}' AS id,
@@ -101,6 +109,9 @@ public class PmTransferService {
 
         UUID id = UUID.fromString(idStr);
         UUID candidateUserId = UUID.fromString((String) row.get("candidate_user_id"));
+        if (!scope.owner() && !principal.userId().equals(candidateUserId)) {
+            return Optional.empty();
+        }
         UUID proposedBy = UUID.fromString((String) row.get("proposed_by"));
         Instant proposedAt = OffsetDateTime.parse((String) row.get("proposed_at")).toInstant();
         Instant expiresAt = OffsetDateTime.parse((String) row.get("expires_at")).toInstant();
@@ -170,6 +181,19 @@ public class PmTransferService {
                 "UPDATE workspaces SET status = 'ACTIVE', updated_at = now() WHERE id = ? AND status = 'SETUP_INCOMPLETE'",
                 workspaceId
         );
+
+        if (projectRoleService != null) {
+            // ds_accept_pm_assignment timestamps revoked PM grants with this transaction's now().
+            var outgoing = jdbcTemplate.queryForList("""
+                    SELECT m.user_id
+                    FROM project_member_roles r
+                    JOIN project_members m ON m.id = r.project_member_id AND m.project_id = r.project_id
+                    WHERE r.project_id = ? AND r.role = 'PM' AND r.revoked_at = now() AND m.user_id <> ?
+                    """, UUID.class, projectId, principal.userId());
+            for (UUID formerPmId : outgoing) {
+                projectRoleService.scheduleRealtimeDisconnect(workspaceId, formerPmId);
+            }
+        }
     }
 
     /**

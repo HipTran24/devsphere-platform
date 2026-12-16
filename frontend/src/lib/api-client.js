@@ -9,6 +9,8 @@
  * - Explicit development mock mode for consumers that provide demo data
  */
 
+import { hasSignedOut } from './sign-out-marker.js';
+
 export class ApiClientError extends Error {
   constructor(message, { status = 500, code = 'API_ERROR', detail = '', errors = null, retryAfterSeconds = 0, verification = null } = {}) {
     super(message || detail || 'An unexpected API error occurred');
@@ -25,11 +27,23 @@ export class ApiClientError extends Error {
 // In-memory token state
 let inMemoryAccessToken = null;
 let tokenExpiresAt = null;
+let sessionVersion = 0;
 let csrfData = null; // { headerName, parameterName, token }
-let refreshPromise = null;
+let refreshing = null;
 const authFailureListeners = new Set();
 
+function sessionChangedError() {
+  return new ApiClientError('The sign-in session changed while this request was pending.', {
+    status: 401, code: 'SESSION_CHANGED',
+  });
+}
+
 export function setAccessToken(token, expiresAt) {
+  if (token !== inMemoryAccessToken) sessionVersion += 1;
+  replaceAccessToken(token, expiresAt);
+}
+
+function replaceAccessToken(token, expiresAt) {
   inMemoryAccessToken = token;
   tokenExpiresAt = expiresAt ? new Date(expiresAt).getTime() : null;
 }
@@ -43,8 +57,8 @@ export function getTokenExpiresAt() {
 }
 
 export function clearAccessToken() {
-  inMemoryAccessToken = null;
-  tokenExpiresAt = null;
+  sessionVersion += 1;
+  replaceAccessToken(null);
 }
 
 export function clearCsrfCache() {
@@ -82,7 +96,7 @@ function getBaseUrl() {
 /**
  * Fetch and cache CSRF token from Spring Security endpoint
  */
-export async function fetchCsrfToken(force = false) {
+export async function fetchCsrfToken(force = false, signal) {
   if (!force && csrfData?.token) {
     return csrfData;
   }
@@ -92,6 +106,7 @@ export async function fetchCsrfToken(force = false) {
       method: 'GET',
       headers: { Accept: 'application/json' },
       credentials: 'include',
+      signal,
     });
     if (res.ok) {
       const data = await res.json();
@@ -113,11 +128,16 @@ export async function fetchCsrfToken(force = false) {
  */
 export async function apiFetch(path, options = {}) {
   const { responseType, ...requestOptions } = options;
+  const version = sessionVersion;
+  function requireCurrentSession() {
+    requestOptions.signal?.throwIfAborted();
+    if (version !== sessionVersion) throw sessionChangedError();
+  }
   const url = path.startsWith('http') ? path : `${getBaseUrl()}${path.startsWith('/') ? path : `/${path}`}`;
   const method = (options.method || 'GET').toUpperCase();
   const isStateChanging = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method);
   const isAuthEndpoint = path.includes('/api/v1/auth/');
-  const isLoginOrRefresh = path.includes('/login') || path.includes('/refresh');
+  const isSessionEndpoint = /\/(login|refresh|logout)$/.test(path);
 
   // Prepare headers
   const headers = new Headers(options.headers || {});
@@ -127,7 +147,7 @@ export async function apiFetch(path, options = {}) {
 
   // Include CSRF for state-changing or auth operations
   if (isStateChanging || isAuthEndpoint) {
-    const csrf = await fetchCsrfToken();
+    const csrf = await fetchCsrfToken(isSessionEndpoint, requestOptions.signal);
     if (csrf?.token && csrf.headerName) {
       headers.set(csrf.headerName, csrf.token);
     }
@@ -156,6 +176,7 @@ export async function apiFetch(path, options = {}) {
   };
 
   const send = async () => {
+    requireCurrentSession();
     try {
       return await fetch(url, fetchOptions);
     } catch (err) {
@@ -167,17 +188,22 @@ export async function apiFetch(path, options = {}) {
     }
   };
   let res = await send();
+  requireCurrentSession();
 
   // A late 401 may belong to the access token that a concurrent refresh already replaced.
-  if (res.status === 401 && !isLoginOrRefresh) {
+  if (res.status === 401 && !isSessionEndpoint) {
     const currentAuthorization = inMemoryAccessToken && `Bearer ${inMemoryAccessToken}`;
-    if ((currentAuthorization && headers.get('Authorization') !== currentAuthorization) || await sharedRefresh()) {
+    const refreshed = (currentAuthorization && headers.get('Authorization') !== currentAuthorization) || await sharedRefresh();
+    requireCurrentSession();
+    if (refreshed) {
       headers.set('Authorization', `Bearer ${inMemoryAccessToken}`);
       res = await send();
+      requireCurrentSession();
     }
     if (res.status === 401) {
-      notifyAuthFailure();
       const problem = await parseProblemDetail(res);
+      requireCurrentSession();
+      notifyAuthFailure();
       throw new ApiClientError(problem.detail || 'Session expired. Please sign in again.', {
         status: 401,
         code: problem.code || 'SESSION_EXPIRED',
@@ -188,6 +214,7 @@ export async function apiFetch(path, options = {}) {
 
   if (!res.ok) {
     const problem = await parseProblemDetail(res);
+    requireCurrentSession();
     throw new ApiClientError(problem.detail || problem.title || `API request failed with status ${res.status}`, {
       status: res.status,
       code: problem.code || `HTTP_${res.status}`,
@@ -206,10 +233,10 @@ export async function apiFetch(path, options = {}) {
   }
 
   const contentType = res.headers.get('content-type') || '';
-  if (contentType.includes('application/json') || contentType.includes('application/problem+json')) {
-    return res.json();
-  }
-  return res.text();
+  const data = contentType.includes('application/json') || contentType.includes('application/problem+json')
+    ? await res.json() : await res.text();
+  requireCurrentSession();
+  return data;
 }
 
 async function parseProblemDetail(res) {
@@ -233,9 +260,11 @@ async function parseProblemDetail(res) {
   }
 }
 
-async function performSilentRefresh() {
+async function performSilentRefresh(version) {
   try {
-    const csrf = await fetchCsrfToken();
+    if (version !== sessionVersion || hasSignedOut()) return false;
+    const csrf = await fetchCsrfToken(true);
+    if (version !== sessionVersion || hasSignedOut()) return false;
     const headers = {
       Accept: 'application/json',
       [csrf.headerName || 'X-CSRF-TOKEN']: csrf.token || '',
@@ -248,8 +277,8 @@ async function performSilentRefresh() {
     });
     if (res.ok) {
       const data = await res.json();
-      if (data.accessToken) {
-        setAccessToken(data.accessToken, data.expiresAt);
+      if (data.accessToken && version === sessionVersion && !hasSignedOut()) {
+        replaceAccessToken(data.accessToken, data.expiresAt);
         return true;
       }
     }
@@ -262,10 +291,14 @@ async function performSilentRefresh() {
 function sharedRefresh() {
   // The refresh cookie rotates on use. Restoration and API retries must share the same request.
   const locks = globalThis.navigator?.locks;
-  refreshPromise ??= (locks ? locks.request('devsphere-auth-refresh', performSilentRefresh) : performSilentRefresh()).catch(() => false).finally(() => {
-    refreshPromise = null;
+  const version = sessionVersion;
+  if (refreshing?.version === version) return refreshing.promise;
+  const refresh = () => performSilentRefresh(version);
+  const promise = (locks ? locks.request('devsphere-auth-refresh', refresh) : refresh()).catch(() => false).finally(() => {
+    if (refreshing?.promise === promise) refreshing = null;
   });
-  return refreshPromise;
+  refreshing = { version, promise };
+  return promise;
 }
 
 // -----------------------------------------------------------------------------
@@ -297,7 +330,7 @@ export async function postAnonymousAuth(endpoint, body) {
 }
 
 export async function login({ email, password }) {
-  const csrf = await fetchCsrfToken();
+  const csrf = await fetchCsrfToken(true);
   const url = `${getBaseUrl()}/api/v1/auth/login`;
   const res = await fetch(url, {
     method: 'POST',
@@ -326,7 +359,9 @@ export async function login({ email, password }) {
 }
 
 export async function refreshSession() {
+  const version = sessionVersion;
   const success = await sharedRefresh();
+  if (version !== sessionVersion || hasSignedOut()) throw sessionChangedError();
   if (!success) {
     throw new ApiClientError('Failed to refresh session', {
       status: 401,
@@ -340,10 +375,15 @@ export async function refreshSession() {
 }
 
 export async function logout() {
+  clearAccessToken();
+  const signal = AbortSignal.timeout(10_000);
+  // Bearer-authenticated requests may clear the CSRF cookie before sign-out.
+  const revoke = () => apiFetch('/api/v1/auth/logout', { method: 'POST', signal });
+  const locks = globalThis.navigator?.locks;
   try {
-    await apiFetch('/api/v1/auth/logout', { method: 'POST' });
+    // Let any already-sent rotation finish before revoking the current cookie.
+    await (locks ? locks.request('devsphere-auth-refresh', { signal }, revoke) : revoke());
   } finally {
-    clearAccessToken();
     clearCsrfCache();
   }
 }
@@ -356,8 +396,8 @@ export async function fetchCurrentUser() {
 // Workspace Endpoints
 // -----------------------------------------------------------------------------
 
-export async function fetchWorkspaces({ page = 0, size = 50 } = {}) {
-  return apiFetch(`/api/v1/workspaces?page=${page}&size=${size}`);
+export async function fetchWorkspaces({ page = 0, size = 50, signal } = {}) {
+  return apiFetch(`/api/v1/workspaces?page=${page}&size=${size}`, { signal, cache: 'no-store' });
 }
 
 export async function getWorkspace(workspaceId) {
@@ -386,8 +426,8 @@ export async function getWorkspaceSetup(workspaceId) {
 // Project Endpoints
 // -----------------------------------------------------------------------------
 
-export async function fetchProjects(workspaceId) {
-  return apiFetch(`/api/v1/workspaces/${workspaceId}/projects`);
+export async function fetchProjects(workspaceId, { signal } = {}) {
+  return apiFetch(`/api/v1/workspaces/${workspaceId}/projects`, { signal, cache: 'no-store' });
 }
 
 export async function getProject(workspaceId, projectId) {
@@ -418,13 +458,13 @@ export async function activateProject(workspaceId, projectId) {
 // Requirement Endpoints
 // -----------------------------------------------------------------------------
 
-export async function fetchRequirements(workspaceId, projectId, { status } = {}) {
+export async function fetchRequirements(workspaceId, projectId, { status, signal } = {}) {
   const query = status ? `?status=${encodeURIComponent(status)}` : '';
-  return apiFetch(`/api/v1/workspaces/${workspaceId}/projects/${projectId}/requirements${query}`);
+  return apiFetch(`/api/v1/workspaces/${workspaceId}/projects/${projectId}/requirements${query}`, { signal, cache: 'no-store' });
 }
 
-export async function getRequirement(workspaceId, projectId, requirementId) {
-  return apiFetch(`/api/v1/workspaces/${workspaceId}/projects/${projectId}/requirements/${requirementId}`);
+export async function getRequirement(workspaceId, projectId, requirementId, { signal } = {}) {
+  return apiFetch(`/api/v1/workspaces/${workspaceId}/projects/${projectId}/requirements/${requirementId}`, { signal, cache: 'no-store' });
 }
 
 export async function createRequirement(workspaceId, projectId, requirementData) {
@@ -447,7 +487,7 @@ export async function fetchWorkItems(workspaceId, projectId, filters = {}) {
   if (filters.requirementId) params.set('requirementId', filters.requirementId);
   if (filters.sprintId) params.set('sprintId', filters.sprintId);
   const qs = params.toString() ? `?${params.toString()}` : '';
-  return apiFetch(`/api/v1/workspaces/${workspaceId}/projects/${projectId}/work-items${qs}`);
+  return apiFetch(`/api/v1/workspaces/${workspaceId}/projects/${projectId}/work-items${qs}`, { signal: filters.signal, cache: 'no-store' });
 }
 
 export async function fetchBacklog(workspaceId, projectId) {
@@ -537,9 +577,9 @@ export async function deleteDependency(workspaceId, projectId, dependencyId) {
 // Sprint Endpoints
 // -----------------------------------------------------------------------------
 
-export async function fetchSprints(workspaceId, projectId, { status } = {}) {
+export async function fetchSprints(workspaceId, projectId, { status, signal } = {}) {
   const query = status ? `?status=${encodeURIComponent(status)}` : '';
-  return apiFetch(`/api/v1/workspaces/${workspaceId}/projects/${projectId}/sprints${query}`);
+  return apiFetch(`/api/v1/workspaces/${workspaceId}/projects/${projectId}/sprints${query}`, { signal, cache: 'no-store' });
 }
 
 export async function getSprint(workspaceId, projectId, sprintId) {
@@ -567,8 +607,8 @@ export async function closeSprint(workspaceId, projectId, sprintId, data = {}) {
   });
 }
 
-export async function getSprintProgress(workspaceId, projectId, sprintId) {
-  return apiFetch(`/api/v1/workspaces/${workspaceId}/projects/${projectId}/sprints/${sprintId}/progress`);
+export async function getSprintProgress(workspaceId, projectId, sprintId, { signal } = {}) {
+  return apiFetch(`/api/v1/workspaces/${workspaceId}/projects/${projectId}/sprints/${sprintId}/progress`, { signal, cache: 'no-store' });
 }
 
 export async function addSprintItems(workspaceId, projectId, sprintId, itemIds) {
@@ -589,8 +629,8 @@ export async function removeSprintItems(workspaceId, projectId, sprintId, itemId
 // Quality Gate Endpoints
 // -----------------------------------------------------------------------------
 
-export async function fetchQualityGate(workspaceId, projectId, workItemId) {
-  return apiFetch(`/api/v1/workspaces/${workspaceId}/projects/${projectId}/work-items/${workItemId}/quality-gate`);
+export async function fetchQualityGate(workspaceId, projectId, workItemId, { signal } = {}) {
+  return apiFetch(`/api/v1/workspaces/${workspaceId}/projects/${projectId}/work-items/${workItemId}/quality-gate`, { signal, cache: 'no-store' });
 }
 
 // -----------------------------------------------------------------------------

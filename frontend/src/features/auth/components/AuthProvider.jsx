@@ -1,9 +1,11 @@
 "use client";
 
-import { createContext, useContext, useEffect, useState, useCallback } from 'react';
+import { createContext, useContext, useEffect, useState, useCallback, useMemo, useRef } from 'react';
+import { flushSync } from 'react-dom';
 import { isAuthMock, loginAccount, loginWithGoogle, logoutAccount } from '../api';
 import { createDemoSession, restoreDemoSession, clearDemoSession } from '../demo-session';
 import { clearAuthFlow } from '../demo-store';
+import { forgetSignOut, hasSignedOut, rememberSignOut, signOutKey } from '../../../lib/sign-out-marker';
 import {
     setAccessToken,
     clearAccessToken,
@@ -18,38 +20,52 @@ export default function AuthProvider({ children }) {
     const [session, setSession] = useState(null);
     const [ready, setReady] = useState(false);
     const [notice, setNotice] = useState('');
+    const generation = useRef(0);
+    const pendingLogout = useRef(null);
 
     const handleSignOut = useCallback(async () => {
-        try {
-            await logoutAccount();
-        } catch {
-            clearAccessToken();
-        }
+        if (pendingLogout.current) return pendingLogout.current;
+        generation.current += 1;
+        rememberSignOut();
         clearDemoSession();
         clearAuthFlow();
         setSession(null);
+        setReady(true);
         setNotice('Signed out.');
+        const request = logoutAccount();
+        pendingLogout.current = request;
+        try {
+            await request;
+        } catch {
+            setNotice('Signed out on this browser. The server could not confirm sign-out.');
+        } finally {
+            pendingLogout.current = null;
+        }
     }, []);
 
     useEffect(() => {
         let isMounted = true;
 
         async function restore() {
+            const version = generation.current;
+            const isCurrent = () => isMounted && version === generation.current;
+            if (hasSignedOut()) {
+                setSession(null);
+                setReady(true);
+                return;
+            }
             if (isAuthMock) {
-                const previous = restoreDemoSession();
-                if (isMounted) {
-                    setSession(previous);
-                    setReady(true);
-                }
+                setSession(restoreDemoSession());
+                setReady(true);
                 return;
             }
 
             // Real backend session hydration via silent refresh
             try {
                 const refreshed = await refreshSession();
-                if (isMounted && refreshed?.accessToken) {
+                if (isCurrent() && refreshed?.accessToken) {
                     const me = await fetchCurrentUser();
-                    if (isMounted && me?.userId) {
+                    if (isCurrent() && me?.userId) {
                         setSession({
                             user: {
                                 id: me.userId,
@@ -65,23 +81,67 @@ export default function AuthProvider({ children }) {
                     }
                 }
             } catch {
-                if (isMounted) setSession(null);
+                if (isCurrent()) {
+                    clearAccessToken();
+                    setSession(null);
+                }
             } finally {
-                if (isMounted) setReady(true);
+                if (isCurrent()) setReady(true);
             }
         }
 
         restore();
 
-        const handleStorageOrFocus = () => {
+        function synchronizeSession() {
             if (isAuthMock) {
-                const prev = restoreDemoSession();
-                setSession(prev);
+                const next = hasSignedOut() ? null : restoreDemoSession();
+                setSession((prev) => {
+                    if (prev === next) return prev;
+                    if (!prev || !next) return next;
+                    if (prev.user?.id === next.user?.id
+                        && prev.user?.email === next.user?.email
+                        && prev.token === next.token
+                        && prev.expiresAt === next.expiresAt
+                        && prev.isReal === next.isReal) {
+                        return prev;
+                    }
+                    return next;
+                });
             }
-        };
+        }
 
-        window.addEventListener('storage', handleStorageOrFocus);
-        window.addEventListener('focus', handleStorageOrFocus);
+        function handleStorage(event) {
+            if (event.key === signOutKey && event.newValue) {
+                generation.current += 1;
+                clearAccessToken();
+                setSession(null);
+                setReady(true);
+            } else {
+                synchronizeSession();
+            }
+        }
+
+        function handlePageHide(event) {
+            if (event.persisted) document.documentElement.dataset.authCached = '';
+        }
+
+        function handlePageShow(event) {
+            if (!event.persisted) return;
+            // A cached document retains its React state and in-memory access token.
+            generation.current += 1;
+            clearAccessToken();
+            flushSync(() => {
+                setReady(false);
+                setSession(null);
+            });
+            delete document.documentElement.dataset.authCached;
+            void restore();
+        }
+
+        window.addEventListener('storage', handleStorage);
+        window.addEventListener('focus', synchronizeSession);
+        window.addEventListener('pagehide', handlePageHide);
+        window.addEventListener('pageshow', handlePageShow);
 
         const unsubscribeAuthFailure = onAuthFailure(() => {
             if (isMounted) {
@@ -94,25 +154,30 @@ export default function AuthProvider({ children }) {
 
         return () => {
             isMounted = false;
-            window.removeEventListener('storage', handleStorageOrFocus);
-            window.removeEventListener('focus', handleStorageOrFocus);
+            window.removeEventListener('storage', handleStorage);
+            window.removeEventListener('focus', synchronizeSession);
+            window.removeEventListener('pagehide', handlePageHide);
+            window.removeEventListener('pageshow', handlePageShow);
             unsubscribeAuthFailure();
         };
     }, []);
 
     useEffect(() => {
-        if (!session?.expiresAt) return;
+        if (!ready || !session?.expiresAt) return;
+        const version = generation.current;
         const remaining = Math.max(0, new Date(session.expiresAt).getTime() - Date.now());
         const timer = setTimeout(() => {
             if (session.isReal) {
                 // In real mode, attempt refresh before dropping session
                 refreshSession()
                     .then((refreshed) => {
+                        if (version !== generation.current) return;
                         setSession((prev) =>
                             prev ? { ...prev, token: refreshed.accessToken, accessToken: refreshed.accessToken, expiresAt: refreshed.expiresAt } : null
                         );
                     })
-                    .catch(() => {
+                    .catch((error) => {
+                        if (version !== generation.current || error.code === 'SESSION_CHANGED') return;
                         clearAccessToken();
                         setSession(null);
                         setNotice('Session expired. Sign in again.');
@@ -124,16 +189,27 @@ export default function AuthProvider({ children }) {
             }
         }, remaining);
         return () => clearTimeout(timer);
-    }, [session]);
+    }, [ready, session]);
 
     const signIn = useCallback(async (values, remember) => {
+        await pendingLogout.current?.catch(() => {});
+        const version = generation.current;
         const result = await loginAccount(values);
+        if (version !== generation.current) {
+            clearAccessToken();
+            throw new Error('The session changed. Sign in again.');
+        }
         if (result.mock && result.user && isAuthMock) {
+            generation.current += 1;
+            forgetSignOut();
             const demoSession = createDemoSession(result.user, remember);
             setSession(demoSession);
+            setReady(true);
             return result;
         }
         if (result.accessToken && result.user) {
+            generation.current += 1;
+            forgetSignOut();
             setAccessToken(result.accessToken, result.expiresAt);
             const realSession = {
                 user: result.user,
@@ -143,6 +219,7 @@ export default function AuthProvider({ children }) {
                 isReal: true,
             };
             setSession(realSession);
+            setReady(true);
             return result;
         }
         return result;
@@ -151,13 +228,16 @@ export default function AuthProvider({ children }) {
     const signInGoogle = useCallback(async (remember) => {
         const result = await loginWithGoogle();
         if (result.mock && result.user && isAuthMock) {
+            generation.current += 1;
+            forgetSignOut();
             const demoSession = createDemoSession(result.user, remember);
             setSession(demoSession);
+            setReady(true);
         }
         return result;
     }, []);
 
-    const value = {
+    const value = useMemo(() => ({
         session,
         ready,
         notice,
@@ -165,7 +245,7 @@ export default function AuthProvider({ children }) {
         signIn,
         signInGoogle,
         logout: handleSignOut,
-    };
+    }), [session, ready, notice, signIn, signInGoogle, handleSignOut]);
 
     return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

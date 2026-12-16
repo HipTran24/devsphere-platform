@@ -8,6 +8,7 @@ import com.project.devsphere.operations.application.OutboxService;
 import com.project.devsphere.operations.domain.BackgroundJob.JobKind;
 import com.project.devsphere.workspace.application.WorkspaceProjectException;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -59,7 +60,7 @@ public class ProjectInvitationService {
     }
 
     public record Invitation(UUID id, UUID workspaceId, String workspaceSlug, UUID projectId, String projectName,
-                             String email, ProjectRole role, String status, String deliveryStatus,
+                             String email, ProjectRole role, String position, String status, String deliveryStatus,
                              Instant expiresAt, Instant resendAt) {}
 
     private record Row(Invitation invitation, UUID invitedBy, int generation) {}
@@ -75,16 +76,23 @@ public class ProjectInvitationService {
 
     @Transactional(readOnly = true)
     public List<Invitation> list(Principal principal, UUID workspaceId, UUID projectId) {
-        access.requireProjectRole(principal, workspaceId, projectId, ProjectRole.PM);
+        boolean all = access.requireProjectManagerOrWorkspaceOwner(principal, workspaceId, projectId);
         return jdbc.query(INVITATIONS + """
-                where i.workspace_id=? and i.project_id=? order by i.created_at desc,i.id
-                """, this::row, workspaceId, projectId).stream().map(Row::invitation).toList();
+                where i.workspace_id=? and i.project_id=? and (? or (i.invited_by=? and i.position_name is not null))
+                order by i.created_at desc,i.id
+                """, this::row, workspaceId, projectId, all, principal.userId()).stream().map(Row::invitation).toList();
     }
 
-    public Invitation create(Principal principal, UUID workspaceId, UUID projectId, String email, ProjectRole role) {
-        lockManagerProject(principal, workspaceId, projectId);
+    public Invitation create(Principal principal, UUID workspaceId, UUID projectId, String email, ProjectRole role, String position) {
+        String label = position == null ? null : position.strip();
+        if (label != null && (label.isEmpty() || label.length() > 80 || label.codePoints().anyMatch(Character::isISOControl))) {
+            throw WorkspaceProjectException.validationFailed("Enter a position name of 1 to 80 characters.");
+        }
+        if (!access.requireProjectManagerOrWorkspaceOwner(principal, workspaceId, projectId) && label == null) throw new AccessDeniedException("Access denied");
+        lockProject(workspaceId, projectId, true);
+        if (!access.requireProjectManagerOrWorkspaceOwner(principal, workspaceId, projectId) && label == null) throw new AccessDeniedException("Access denied");
         if (role == null || role == ProjectRole.PM) {
-            throw WorkspaceProjectException.validationFailed("Invitation role must be DEVELOPER, CLIENT or VIEWER.");
+            throw WorkspaceProjectException.validationFailed("Choose an invitable project role.");
         }
         String canonicalEmail = email.strip().toLowerCase(Locale.ROOT);
         if (Boolean.TRUE.equals(jdbc.queryForObject("""
@@ -98,10 +106,10 @@ public class ProjectInvitationService {
                 where project_id=? and email=?::citext and status='PENDING' and expires_at<=clock_timestamp()
                 """, projectId, canonicalEmail);
         UUID id = jdbc.query("""
-                insert into project_invitations(workspace_id,project_id,email,role,invited_by,expires_at,resend_at)
-                values (?,?,?::citext,?,?,clock_timestamp()+interval '7 days',clock_timestamp()+interval '60 seconds')
+                insert into project_invitations(workspace_id,project_id,email,role,invited_by,position_name,expires_at,resend_at)
+                values (?,?,?::citext,?,?,?,clock_timestamp()+interval '7 days',clock_timestamp()+interval '60 seconds')
                 on conflict (project_id,email) where status='PENDING' do nothing returning id
-                """, (rs, n) -> rs.getObject(1, UUID.class), workspaceId, projectId, canonicalEmail, role.name(), principal.userId())
+                """, (rs, n) -> rs.getObject(1, UUID.class), workspaceId, projectId, canonicalEmail, role.name(), principal.userId(), label)
                 .stream().findFirst().orElseThrow(() -> WorkspaceProjectException.duplicate("A pending invitation already exists."));
         queue(id, workspaceId, projectId, principal.userId(), 1);
         record("PROJECT_INVITATION_CREATED", principal, workspaceId, projectId, id);
@@ -109,8 +117,7 @@ public class ProjectInvitationService {
     }
 
     public Invitation resend(Principal principal, UUID workspaceId, UUID projectId, UUID id) {
-        lockManagerProject(principal, workspaceId, projectId);
-        Row row = scoped(workspaceId, projectId, id);
+        Row row = lockManagedInvitation(principal, workspaceId, projectId, id, true);
         requirePending(row.invitation());
         long remaining = jdbc.queryForObject("""
                 select greatest(0,ceil(extract(epoch from resend_at-clock_timestamp())))::bigint
@@ -126,10 +133,7 @@ public class ProjectInvitationService {
     }
 
     public Invitation revoke(Principal principal, UUID workspaceId, UUID projectId, UUID id) {
-        access.requireProjectRole(principal, workspaceId, projectId, ProjectRole.PM);
-        lockProject(workspaceId, projectId, false);
-        access.requireProjectRole(principal, workspaceId, projectId, ProjectRole.PM);
-        requirePending(scoped(workspaceId, projectId, id).invitation());
+        requirePending(lockManagedInvitation(principal, workspaceId, projectId, id, false).invitation());
         transition(id, "REVOKED", null);
         record("PROJECT_INVITATION_REVOKED", principal, workspaceId, projectId, id);
         return scoped(workspaceId, projectId, id).invitation();
@@ -155,7 +159,7 @@ public class ProjectInvitationService {
                     on conflict (workspace_id,user_id) do update set status='ACTIVE',updated_at=clock_timestamp()
                     where workspace_members.status<>'ACTIVE'
                     """, invite.workspaceId(), principal.userId());
-            roles.applyNonPmRole(invite.workspaceId(), invite.projectId(), principal.userId(), invite.role(), row.invitedBy());
+            roles.applyNonPmRole(invite.workspaceId(), invite.projectId(), principal.userId(), invite.role(), row.invitedBy(), invite.position());
         }
         transition(id, accept ? "ACCEPTED" : "DECLINED", accept ? principal.userId() : null);
         record(accept ? "PROJECT_INVITATION_ACCEPTED" : "PROJECT_INVITATION_DECLINED",
@@ -163,10 +167,15 @@ public class ProjectInvitationService {
         return recipient(principal, id, false).invitation();
     }
 
-    private void lockManagerProject(Principal principal, UUID workspaceId, UUID projectId) {
-        access.requireProjectRole(principal, workspaceId, projectId, ProjectRole.PM);
-        lockProject(workspaceId, projectId, true);
-        access.requireProjectRole(principal, workspaceId, projectId, ProjectRole.PM);
+    private Row lockManagedInvitation(Principal principal, UUID workspaceId, UUID projectId, UUID id, boolean requireEligible) {
+        access.requireProjectManagerOrWorkspaceOwner(principal, workspaceId, projectId);
+        lockProject(workspaceId, projectId, requireEligible);
+        boolean all = access.requireProjectManagerOrWorkspaceOwner(principal, workspaceId, projectId);
+        Row row = scoped(workspaceId, projectId, id);
+        if (!all && (!principal.userId().equals(row.invitedBy()) || row.invitation().position() == null)) {
+            throw new AccessDeniedException("Access denied");
+        }
+        return row;
     }
 
     private void lockProject(UUID workspaceId, UUID projectId, boolean requireEligible) {
@@ -222,7 +231,7 @@ public class ProjectInvitationService {
     private Row row(ResultSet rs, int n) throws SQLException {
         return new Row(new Invitation(rs.getObject("id", UUID.class), rs.getObject("workspace_id", UUID.class),
                 rs.getString("workspace_slug"), rs.getObject("project_id", UUID.class), rs.getString("project_name"),
-                rs.getString("email"), ProjectRole.valueOf(rs.getString("role")), rs.getString("effective_status"),
+                rs.getString("email"), ProjectRole.valueOf(rs.getString("role")), rs.getString("position_name"), rs.getString("effective_status"),
                 rs.getString("delivery_status"), rs.getObject("expires_at", OffsetDateTime.class).toInstant(),
                 rs.getObject("resend_at", OffsetDateTime.class).toInstant()), rs.getObject("invited_by", UUID.class),
                 rs.getInt("mail_generation"));
