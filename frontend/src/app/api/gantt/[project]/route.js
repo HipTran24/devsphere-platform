@@ -30,7 +30,7 @@ export async function GET(request, { params }) {
         const paths = { overview: "/github", repositories: "/github/repositories", readiness: "/github/readiness",
             health: "/github/health", details: "/github/details", run: "/github/run", account: "/github/account", reviews: "/github/reviews",
             gate: "/github/gate", handoff: "/github/handoff", operations: "/github/operations", "ai-review": "/github/ai-review",
-            criteria: "/github/criteria", reviewers: "/github/reviewers" };
+            criteria: "/github/criteria", reviewers: "/github/reviewers", "review-context": "/github/review-context" };
         if (!Object.hasOwn(paths, resource)) return new Response(null, { status: 404 });
         const query = new URLSearchParams();
         for (const name of ["taskId", "repository", "number", "activityId", "artifactId", "attempt", "tab", "search", "status", "page"]) {
@@ -79,7 +79,7 @@ export async function POST(request, { params }) {
         const resource = request.nextUrl.searchParams.get("resource");
         const project = (await params).project;
         if (resource === "sync") return forward(request, upstreamRequest(request, project, "/github/sync"));
-        if (["gate", "handoff", "ai-review", "ai-resolution", "criteria", "delivery-retry", "reviewers"].includes(resource)) {
+        if (["gate", "handoff", "ai-review", "ai-resolution", "criteria", "delivery-retry", "reviewers", "review-context"].includes(resource)) {
             const body = await request.json().catch(() => null);
             if (!body) return new Response(null, { status: 400 });
             const target = await upstreamRequest(request, project, `/github/${resource}`);

@@ -39,6 +39,7 @@ class GitHubAiReview {
         }
     }
     record Resolution(int index, String actor, String reason, String at) {}
+    record BusinessContext(long revision, String requirement, String standards) {}
     record View(boolean available, boolean enabled, boolean canManage, Result result, List<Resolution> resolutions, boolean stale) {}
     record FilePatch(String file, String patch) {}
     private record Location(String file, int line) {}
@@ -73,6 +74,43 @@ class GitHubAiReview {
     }
 
     boolean available(String project) { return !key.isBlank() && !model.isBlank() && projects.contains(project); }
+
+    BusinessContext businessContext(String project, long number) {
+        return db.query("""
+                select revision, requirement, standards from github_pr_review_context where project_id = ? and pull_number = ?
+                """, (row, index) -> new BusinessContext(row.getLong(1), row.getString(2), row.getString(3)), project, number)
+                .stream().findFirst().orElse(new BusinessContext(0, "", ""));
+    }
+
+    @Transactional
+    BusinessContext saveBusinessContext(String project, long number, BusinessContext input, String actor) {
+        db.queryForObject("select id from gantt_projects where id = ? for update", String.class, project);
+        store.details(project, "pr:" + number);
+        var old = businessContext(project, number);
+        if (input.revision() != old.revision()) throw failure(HttpStatus.CONFLICT, "Review context changed. Reload and try again.");
+        String requirement = permittedContext(input.requirement());
+        String standards = permittedContext(input.standards());
+        if (old.requirement().equals(requirement) && old.standards().equals(standards)) return old;
+        var updated = new BusinessContext(old.revision() + 1, requirement, standards);
+        if (old.revision() == 0) {
+            db.update("""
+                    insert into github_pr_review_context (project_id, pull_number, revision, requirement, standards, changed_by)
+                    values (?, ?, ?, ?, ?, ?)
+                    """, project, number, updated.revision(), requirement, standards, actor);
+        } else {
+            db.update("""
+                    update github_pr_review_context set revision = ?, requirement = ?, standards = ?, changed_by = ?, changed_at = current_timestamp
+                    where project_id = ? and pull_number = ?
+                    """, updated.revision(), requirement, standards, actor, project, number);
+        }
+        return updated;
+    }
+
+    private static String permittedContext(String value) {
+        if (value == null || value.isBlank()) return "";
+        if (value.length() > 2000) throw failure(HttpStatus.BAD_REQUEST, "Keep each review context field under 2,000 characters.");
+        return value.strip();
+    }
 
     boolean enabled(String project) {
         return available(project) && db.queryForList("select enabled from github_ai_policies where project_id = ?", Boolean.class, project)
@@ -150,7 +188,10 @@ class GitHubAiReview {
     }
 
     private static Result current(Result stored, String context) {
-        return stored == null || stored.contextHash() == null || stored.contextHash().equals(digest(context)) ? stored : null;
+        if (stored == null) return null;
+        boolean matches = stored.contextHash() == null ? !context.contains("\nBusiness context revision ")
+                : stored.contextHash().equals(digest(context));
+        return matches ? stored : null;
     }
 
     private static String resolutionContext(Result result) {
@@ -161,6 +202,14 @@ class GitHubAiReview {
         var item = detail.item();
         var parts = new ArrayList<String>();
         parts.add("code-review-v2");
+        if ("pr".equals(item.activity().kind())) {
+            var supplied = businessContext(project, item.activity().number());
+            if (supplied.revision() > 0) {
+                parts.add("Business context revision " + supplied.revision());
+                if (!supplied.requirement().isBlank()) parts.add("Requirement: " + shareContext(supplied.requirement()));
+                if (!supplied.standards().isBlank()) parts.add("Coding standards: " + shareContext(supplied.standards()));
+            }
+        }
         if (item.task() != null) {
             var task = item.task();
             parts.add("Task " + task.key() + " " + sanitized(task.title()));
@@ -182,6 +231,11 @@ class GitHubAiReview {
 
     private static String sanitized(String text) {
         return PRIVATE.matcher(text).find() ? "[withheld]" : text.substring(0, Math.min(260, text.length()));
+    }
+
+    private static String shareContext(String text) {
+        return text.lines().map(line -> PRIVATE.matcher(line).find() ? "[withheld]" : line)
+                .collect(java.util.stream.Collectors.joining("\n"));
     }
 
     private static String digest(String value) {

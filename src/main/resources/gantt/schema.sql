@@ -166,6 +166,17 @@ create table if not exists github_ai_review_history (
     primary key (project_id, activity_id, sha, context_hash)
 );
 
+create table if not exists github_pr_review_context (
+    project_id varchar(120) not null references github_project_repositories(project_id) on delete cascade,
+    pull_number bigint not null,
+    revision bigint not null,
+    requirement text not null,
+    standards text not null,
+    changed_by varchar(254) not null,
+    changed_at timestamp with time zone not null default current_timestamp,
+    primary key (project_id, pull_number)
+);
+
 create table if not exists github_pr_heads (
     project_id varchar(120) not null references github_project_repositories(project_id),
     pull_number bigint not null,

@@ -88,6 +88,9 @@ test("PM connects a repository, links an unmatched PR, and a developer reads Act
             history: [{ id: "push", kind: "push", status: "processed", at: "2026-12-16T08:00:00Z" }],
         } });
         if (resource === "reviewers") return route.fulfill({ json: { candidates: ["release-reviewer"], requested: ["release-reviewer"] } });
+        if (resource === "review-context") return route.fulfill({ json: { canManage: manager, context: {
+            revision: 1, requirement: "The release page must handle an empty response.", standards: "Cover the empty response with an integration test.",
+        } } });
         if (resource === "reviews") return route.fulfill({ json: {
             headSha: sha, status: "approved", approvals: 1, changesRequested: 0,
             reviews: [{ id: 51, login: "release-reviewer", sha, decision: "APPROVED", note: "Reviewed release checks.",
@@ -198,6 +201,10 @@ test("PM connects a repository, links an unmatched PR, and a developer reads Act
     await expect(ai.getByText("Add a test for an empty response.")).toBeVisible();
     await ai.scrollIntoViewIfNeeded();
     await capture(page, info, "08-ai-review");
+    await ai.getByText("Requirement and coding standards", { exact: true }).click();
+    await expect(ai.getByRole("textbox", { name: "Requirement", exact: true })).toHaveValue("The release page must handle an empty response.");
+    await capture(page, info, "14-review-context");
+    await ai.getByText("Requirement and coding standards", { exact: true }).click();
     const gate = details.getByRole("region", { name: "Quality Gate" });
     await gate.getByText("Configure project policy").click();
     await gate.getByLabel("Minimum line coverage %, 0 to skip").fill("81");

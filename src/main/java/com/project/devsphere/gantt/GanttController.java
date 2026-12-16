@@ -166,6 +166,27 @@ class GanttController {
     record GitHubAiRequest(String activityId, String sha) {}
     record GitHubAiPolicy(boolean enabled) {}
     record GitHubAiResolution(String activityId, String sha, int index, String reason) {}
+    record ReviewBusinessContext(boolean canManage, GitHubAiReview.BusinessContext context) {}
+    record ReviewBusinessContextUpdate(long number, GitHubAiReview.BusinessContext context) {}
+
+    @GetMapping("/github/review-context")
+    ResponseEntity<?> reviewContext(@PathVariable String project, @RequestParam long number, HttpServletRequest request) {
+        String actor = subject(project, request);
+        if (actor == null) return unauthorized();
+        boolean pm = "PM".equals(role(project, actor));
+        github.details(project, "pr:" + number);
+        return ResponseEntity.ok(new ReviewBusinessContext(pm, githubAi.businessContext(project, number)));
+    }
+
+    @PostMapping("/github/review-context")
+    ResponseEntity<?> changeReviewContext(@PathVariable String project, @RequestBody ReviewBusinessContextUpdate body,
+                                         HttpServletRequest request) {
+        String actor = subject(project, request);
+        if (actor == null) return unauthorized();
+        requireManager(project, actor);
+        if (body.context() == null) throw failure(HttpStatus.BAD_REQUEST, "Provide the review context.");
+        return ResponseEntity.ok(new ReviewBusinessContext(true, githubAi.saveBusinessContext(project, body.number(), body.context(), actor)));
+    }
 
     @PostMapping("/github/ai-resolution")
     ResponseEntity<?> resolveAiFinding(@PathVariable String project, @RequestBody GitHubAiResolution body, HttpServletRequest request) {

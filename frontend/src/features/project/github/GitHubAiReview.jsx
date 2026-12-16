@@ -2,17 +2,57 @@ import { useEffect, useState } from "react";
 import { requestGitHub } from "./github-api";
 import styles from "./ProjectGitHub.module.css";
 
+function ReviewContext({ slug, number, onSave }) {
+    const [view, setView] = useState(null);
+    const [error, setError] = useState("");
+    const [pending, setPending] = useState(false);
+    async function load() {
+        setPending(true);
+        setError("");
+        try { setView(await requestGitHub(slug, { resource: "review-context", number })); }
+        catch (failure) { setError(failure.message); }
+        finally { setPending(false); }
+    }
+    async function save(event) {
+        event.preventDefault();
+        const form = new FormData(event.currentTarget);
+        setPending(true);
+        setError("");
+        try {
+            const result = await requestGitHub(slug, { resource: "review-context", method: "POST", body: {
+                number, context: { revision: view.context.revision, requirement: form.get("requirement"), standards: form.get("standards") },
+            } });
+            setView(result);
+            onSave();
+        } catch (failure) { setError(failure.message); }
+        finally { setPending(false); }
+    }
+    return <details className={styles.reviewHistory} onToggle={(event) => {
+        if (event.currentTarget.open && !view && !pending) void load();
+    }}>
+        <summary>Requirement and coding standards</summary>
+        {error && <p className={styles.error} role="alert">{error}</p>}
+        {pending && <p className={styles.meta} role="status">Updating review context…</p>}
+        {view?.context && <form className={styles.gateForm} key={view.context.revision} onSubmit={save}>
+            <label>Requirement<textarea name="requirement" rows={3} defaultValue={view.context.requirement} maxLength={2000} readOnly={!view.canManage} /></label>
+            <label>Coding standards<textarea name="standards" rows={3} defaultValue={view.context.standards} maxLength={2000} readOnly={!view.canManage} /></label>
+            {view.canManage && <button type="submit" className="devsphere-button" disabled={pending}>Save review context</button>}
+        </form>}
+    </details>;
+}
+
 export function GitHubAiReview({ slug, activity, onReview }) {
     const [view, setView] = useState(null);
     const [error, setError] = useState("");
     const [busy, setBusy] = useState(false);
+    const [revision, setRevision] = useState(0);
     useEffect(() => {
         const controller = new AbortController();
         requestGitHub(slug, { resource: "ai-review", activityId: activity.id, signal: controller.signal })
             .then((data) => { if (!controller.signal.aborted) setView(data); })
             .catch((failure) => { if (!controller.signal.aborted) setError(failure.message); });
         return () => controller.abort();
-    }, [slug, activity.id]);
+    }, [slug, activity.id, revision]);
 
     async function run(method, body, resource = "ai-review") {
         setBusy(true);
@@ -30,6 +70,10 @@ export function GitHubAiReview({ slug, activity, onReview }) {
 
     return <section className={styles.detailGroup} aria-label="AI Review">
         <h3>AI Review</h3>
+        {activity.kind === "pr" && <ReviewContext slug={slug} number={activity.number} onSave={() => {
+            setRevision((value) => value + 1);
+            onReview();
+        }} />}
         {error && <p className={styles.error} role="alert">{error}</p>}
         {!view && !error && <p className={styles.meta}>Loading AI Review policy…</p>}
         {view && <>

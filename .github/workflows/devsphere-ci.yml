@@ -81,7 +81,7 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - run: python -m pip install semgrep==1.120.0
+      - run: python -m pip install semgrep==1.120.0 setuptools==80.10.2
       - run: semgrep scan --config p/java --config p/javascript --metrics off --error --json --output semgrep.json src/main/java frontend/src
       - uses: actions/upload-artifact@v6
         if: ${{ !cancelled() }}
