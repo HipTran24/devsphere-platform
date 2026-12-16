@@ -1,8 +1,6 @@
-import ClientMilestones from "../../../../features/project/gantt/ClientMilestones";
-
-export const metadata = { title: "Milestone review | DevSphere" };
+import { redirect } from "next/navigation";
 
 export default async function MilestonesPage({ params }) {
     const { slug } = await params;
-    return <ClientMilestones key={slug} slug={slug} />;
+    redirect(`/w/${encodeURIComponent(slug)}/client`);
 }

@@ -14,10 +14,12 @@ import ProjectMembers from "./members/ProjectMembers";
 import ProjectBacklog from "./backlog/ProjectBacklog";
 import ProjectGantt from "./gantt/ProjectGantt";
 import ProjectControlTower from "./control-tower/ProjectControlTower";
+import ProjectReports from "./reports/ProjectReports";
+import ProjectGitHub from "./github/ProjectGitHub";
 import { readDemoBacklog } from "./backlog/sample-backlog";
 import styles from "./ProjectPage.module.css";
 
-export default function ProjectPage({ slug, section: requestedSection, linkedTaskId, focusLinkedComments, localGanttSubject, openScheduleProposals }) {
+export default function ProjectPage({ slug, section: requestedSection, linkedTaskId, focusLinkedComments, localGanttSubject, openScheduleProposals, reportsPreview }) {
     const { session } = useAuth();
     const email = session.user.email;
     useWorkspaceUpdates();
@@ -33,10 +35,25 @@ export default function ProjectPage({ slug, section: requestedSection, linkedTas
     const canEdit = isProjectManager(project, workspace, session.user);
     const localGantt = canEdit && localGanttSubject === email;
     const member = workspace?.members?.find((entry) => entry.status === "ACTIVE" && entry.email?.toLowerCase() === email.toLowerCase());
-    const canViewBoard = canEdit || Boolean(member && project && projectMemberRole(project, member) === "Developer");
-    const sectionAllowed = requestedSection === "Control Tower" ? canEdit
-        : !["Board", "Gantt"].includes(requestedSection) || canViewBoard;
+    const memberRole = member && projectMemberRole(project, member);
+    const canViewBoard = canEdit || Boolean(project && memberRole === "Developer");
+    const sectionAllowed = ["Control Tower", "Reports"].includes(requestedSection) ? canEdit
+        : !["Board", "Gantt", "GitHub"].includes(requestedSection) || canViewBoard;
     const section = sectionAllowed ? requestedSection : "Overview";
+
+    if (project && memberRole === "Client" && !canEdit) {
+        return <main className={styles.page}>
+            <section className={styles.panel} aria-labelledby="client-access-title">
+                <header className={styles.detailsHeader}>
+                    <div className={styles.projectHeading}>
+                        <h1 id="client-access-title">Client access</h1>
+                        <p>Open the Client Portal to view published milestones and submit your review.</p>
+                    </div>
+                </header>
+                <Link className="devsphere-button" href={`/w/${encodeURIComponent(slug)}/client`}>Open Client Portal</Link>
+            </section>
+        </main>;
+    }
 
     const content = (
         <main className={styles.page}>
@@ -75,7 +92,7 @@ export default function ProjectPage({ slug, section: requestedSection, linkedTas
     if (workspace?.status === "ACTIVE" && project) {
         return (
             <ProjectNavigation key={slug} workspace={workspace} project={project} workspaces={workspaces}
-                section={section} canViewBoard={canViewBoard} canViewControlTower={canEdit}>
+                section={section} canViewBoard={canViewBoard} canManageProject={canEdit}>
                 {section === "Overview" ? (
                     <ProjectOverview project={project} projectHref={`/w/${encodeURIComponent(slug)}/projects`} backlogCount={readDemoBacklog(storageEmail, slug, isSampleProject, shared).length} />
                 ) : section === "Members" ? (
@@ -88,6 +105,12 @@ export default function ProjectPage({ slug, section: requestedSection, linkedTas
                         isSampleProject={isSampleProject}
                         canEdit={canEdit}
                     />
+                ) : section === "GitHub" ? (
+                    <ProjectGitHub slug={slug} canManage={canEdit} />
+                ) : section === "Reports" ? (
+                    <ProjectReports key={JSON.stringify([slug, email, storageEmail, shared, reportsPreview])} project={project}
+                        email={email} storageEmail={storageEmail} slug={slug} shared={shared}
+                        isSampleProject={isSampleProject} localBackend={localGantt} reportsPreview={reportsPreview} />
                 ) : section === "Control Tower" ? (
                     <ProjectControlTower key={JSON.stringify([slug, storageEmail, shared])} project={project} storageEmail={storageEmail}
                         currentUser={session.user} members={workspace.members ?? []} slug={slug} shared={shared} isSampleProject={isSampleProject}

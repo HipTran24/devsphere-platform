@@ -41,7 +41,7 @@ const navigationGroups = [
     },
 ];
 
-export default function ProjectNavigation({ workspace, project, workspaces, section, canViewBoard, canViewControlTower, children }) {
+export default function ProjectNavigation({ workspace, project, workspaces, section, canViewBoard, canManageProject, children }) {
     const [sidebarOpen, setSidebarOpen] = useState(false);
     const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
     const [hoverTrack, setHoverTrack] = useState({ top: 0, visible: false });
@@ -56,7 +56,8 @@ export default function ProjectNavigation({ workspace, project, workspaces, sect
         Backlog: `${overviewHref}?section=backlog`,
         ...(canViewBoard ? { Board: `${overviewHref}?section=board` } : {}),
         ...(canViewBoard ? { Gantt: `${overviewHref}?section=gantt` } : {}),
-        ...(canViewControlTower ? { "Control Tower": `${overviewHref}?section=control-tower` } : {}),
+        ...(canManageProject ? { "Control Tower": `${overviewHref}?section=control-tower`, Reports: `${overviewHref}?section=reports` } : {}),
+        ...(canViewBoard ? { GitHub: `${overviewHref}?section=github` } : {}),
     };
     const availableWorkspaces = workspaces.filter((item) => item.slug && item.status === "ACTIVE");
 
@@ -139,7 +140,7 @@ export default function ProjectNavigation({ workspace, project, workspaces, sect
                                                 <Check size={14} aria-hidden="true" />
                                             </span>
                                         ) : (
-                                            <Link href={`/w/${encodeURIComponent(item.slug)}/projects`} title={item.name}>
+                                            <Link href={`/w/${encodeURIComponent(item.slug)}/${item.projectRole === "Client" ? "client" : "projects"}`} title={item.name}>
                                                 <span>{item.name}</span>
                                             </Link>
                                         )}
@@ -200,7 +201,7 @@ export default function ProjectNavigation({ workspace, project, workspaces, sect
                     {navigationGroups.map(({ label, items }) => {
                         const links = (
                             <ul className={styles.navList}>
-                                {items.filter(([name]) => name !== "Gantt" || canViewBoard).map(([name, Icon]) => (
+                                {items.filter(([name]) => (!["Gantt", "GitHub"].includes(name) || canViewBoard) && (name !== "Reports" || canManageProject)).map(([name, Icon]) => (
                                     <li key={name} onPointerEnter={moveHover}>
                                         {sectionLinks[name] ? (
                                             <Link className={styles.navItem} href={sectionLinks[name]} aria-current={name === section ? "page" : undefined} onClick={() => setSidebarOpen(false)}>

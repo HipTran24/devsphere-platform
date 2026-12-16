@@ -50,6 +50,12 @@ export function scheduleLabel(range, full = false) {
     return `${dayLabel(range.start, full)} – ${dayLabel(range.end, full)}`;
 }
 
+export function compactScheduleLabel(range) {
+    return range
+        ? fullDateFormat.formatRange(range.start * dayMilliseconds, range.end * dayMilliseconds)
+        : scheduleLabel(range);
+}
+
 function isScheduleEditable(item, sprints) {
     return item.status !== "Done" && !sprints.some((sprint) => sprint.name === item.sprint && sprintStatus(sprint) === "COMPLETED");
 }

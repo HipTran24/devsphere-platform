@@ -15,7 +15,7 @@ export default function MilestoneClientSignIn({ failure, pending, onSubmit }) {
             <div className={styles.identity}>
                 <div>
                     <p className={styles.brand}><Diamond size={16} fill="currentColor" aria-hidden="true" /> DevSphere</p>
-                    <h1>Milestone<br /> review</h1>
+                    <h1>Client<br /> Portal</h1>
                 </div>
                 <div className={styles.timeline} aria-hidden="true">
                     <span className={styles.firstBar} />
@@ -48,7 +48,7 @@ export default function MilestoneClientSignIn({ failure, pending, onSubmit }) {
                         </button>
                     </div>
                 </div>
-                {failure && <p id={errorId} className={styles.error} role="alert">{failure.message}</p>}
+                {failure?.message && <p id={errorId} className={styles.error} role="alert">{failure.message}</p>}
                 <button type="submit" className={styles.submit} disabled={pending}>
                     {pending && <Loader2 size={17} className={styles.spinner} aria-hidden="true" />}
                     <span aria-live="polite">{pending ? "Signing in…" : "Sign in"}</span>

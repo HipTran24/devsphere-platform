@@ -20,6 +20,7 @@ import GanttMoveDialog from "./GanttMoveDialog";
 import GanttScheduleHeader from "./GanttScheduleHeader";
 import GanttScheduleReview from "./GanttScheduleReview";
 import GanttHistoryPanel from "./GanttHistoryPanel";
+import GanttScheduleProposals from "./GanttScheduleProposals";
 import { GanttMilestoneDialog, GanttMilestoneHeading, GanttMilestoneTrack } from "./GanttMilestones";
 import { appendScheduleVersion, initialScheduleHistory, scheduleEntries } from "./gantt-history";
 import { applyGanttSchedule, requestGanttCriticalPath, requestGanttSchedule, usesGanttBackend } from "./gantt-backend";
@@ -712,6 +713,8 @@ export default function ProjectGantt({ currentUser, storageEmail, shared, slug, 
     });
     const [notice, setNotice] = useState(null);
     const [historyOpen, setHistoryOpen] = useState(false);
+    const [proposalDialogOpen, setProposalDialogOpen] = useState(null);
+    const proposalsOpen = canEdit && backend && (proposalDialogOpen ?? Boolean(openScheduleProposals));
     const [historyPending, setHistoryPending] = useState(false);
     const [historyError, setHistoryError] = useState("");
     const [comparisonNumber, setComparisonNumber] = useState(null);
@@ -740,11 +743,11 @@ export default function ProjectGantt({ currentUser, storageEmail, shared, slug, 
     const scheduleFeedback = useRef(null);
 
     useEffect(() => {
-        if (canEdit && openScheduleProposals && !historyPopover.current?.matches(":popover-open")) {
+        if (canEdit && openScheduleProposals && !backend && !historyPopover.current?.matches(":popover-open")) {
             // Open through the trigger so the browser uses it as the popover anchor.
             historyTrigger.current?.click();
         }
-    }, [canEdit, openScheduleProposals]);
+    }, [backend, canEdit, openScheduleProposals]);
 
     useEffect(() => {
         if (!showCriticalPath || !criticalPathReady) return;
@@ -1249,20 +1252,13 @@ export default function ProjectGantt({ currentUser, storageEmail, shared, slug, 
                                         if (opened && (backend || !openScheduleProposals)) void updateHistory();
                                     }}>
                                     {historyOpen && <GanttHistoryPanel history={history} currentEntries={scheduleEntries(items, keyFor)}
-                                        openProposals={openScheduleProposals} proposalLoading={backend && !remoteSchedule && !remoteError && !historyError}
+                                        proposalsUnavailable={openScheduleProposals && !backend}
                                         committedDeadline={project.committedDeadline}
                                         projectFinish={!backend || remoteSchedule ? projectPlannedFinish(items) : null}
                                         forecast={remoteSchedule?.forecast}
-                                        proposal={canEdit && remoteSchedule?.scheduleProposals ? {
-                                            slug, revision: criticalRevision, ready: criticalPathReady,
-                                            allowApply: remoteSchedule.applyScheduleProposal,
-                                            itemIds: criticalPathScope.map(({ id }) => id), onSnapshot: receiveRemoteSchedule,
-                                            onNotice: (title) => setNotice({ title, compact: true }),
-                                            tasks: items.filter(usesTaskReview).map((item) => ({
-                                                id: item.id, key: keyFor(item), title: item.title,
-                                                start: item.plannedStart ?? null, end: item.plannedEnd ?? null,
-                                                locked: !canEditSchedule(item),
-                                            })),
+                                        onOpenProposals={remoteSchedule?.scheduleProposals ? () => {
+                                            historyPopover.current?.hidePopover();
+                                            setProposalDialogOpen(true);
                                         } : null}
                                         criticalPath={{ shown: showCriticalPath, result: activeCriticalPath?.result,
                                             error: activeCriticalPath?.error ?? (!criticalPathReady ? remoteError : "") }}
@@ -1383,6 +1379,19 @@ export default function ProjectGantt({ currentUser, storageEmail, shared, slug, 
             </section>
             {notice && !selectedId && <ProjectToast title={notice.title} compact={notice.compact}
                 tone={notice.tone ?? "success"} onDismiss={() => setNotice(null)} />}
+            {proposalsOpen && <GanttScheduleProposals slug={slug} revision={criticalRevision} ready={criticalPathReady}
+                available={Boolean(remoteSchedule?.scheduleProposals)} loading={!remoteSchedule && !remoteError}
+                scheduleError={remoteError} allowApply={remoteSchedule?.applyScheduleProposal} committedDeadline={project.committedDeadline}
+                itemIds={criticalPathScope.map(({ id }) => id)} onSnapshot={receiveRemoteSchedule}
+                onNotice={(title) => setNotice({ title, compact: true })}
+                tasks={items.filter(usesTaskReview).map((item) => ({
+                    id: item.id, key: keyFor(item), title: item.title, start: item.plannedStart ?? null,
+                    end: item.plannedEnd ?? null, locked: !canEditSchedule(item),
+                }))}
+                onClose={() => {
+                    setProposalDialogOpen(false);
+                    requestAnimationFrame(() => historyTrigger.current?.focus());
+                }} />}
             {canEdit && milestoneEditor && <GanttMilestoneDialog milestone={milestoneEditor.milestone}
                 milestones={milestones} items={milestonePickerItems} keyFor={(item) => item.key ?? keyFor(item)} onSave={saveMilestone}
                 onClose={() => setMilestoneEditor(null)} />}

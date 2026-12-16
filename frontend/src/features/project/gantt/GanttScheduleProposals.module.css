@@ -1,48 +1,57 @@
 .proposals {
-    display: grid;
-    gap: 10px;
-    min-width: 0;
-    padding: 10px;
+    width: min(1080px, calc(100vw - 48px));
+    height: min(620px, calc(100dvh - 48px));
+    max-width: none;
+    max-height: none;
+    padding: 0;
+    overflow: hidden;
     border: 1px solid var(--gantt-border);
-    border-radius: 9px;
-    background: color-mix(in srgb, var(--color-white) 3%, var(--color-card));
+    border-radius: 14px;
+    background: var(--color-card);
+    color: var(--color-text);
+    font: 14px/1.45 var(--font-family-base);
 }
 
+.proposals[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+
+.proposals::backdrop { background: rgb(0 0 0 / 62%); }
+
+.proposals h2,
 .proposals h3,
+.proposals h4,
+.proposals h5,
 .proposals p { margin: 0; }
-.proposals p { color: var(--color-text-secondary); overflow-wrap: anywhere; }
-.proposals h3 { font-size: 14px; line-height: 1.3; }
 
-.picker {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 6px;
-}
+.proposals p { color: var(--color-text-secondary); overflow-wrap: anywhere; }
+.proposals p[role="alert"] { color: var(--color-text); }
+.proposals p strong { color: var(--color-text); font-weight: 600; }
 
 .proposalHeader,
+.headerActions,
+.sectionHeader,
+.footer,
 .actions,
-.confirmationActions {
+.confirmationActions,
+.taskHeader {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
 }
 
-.proposalHeader { justify-content: space-between; }
-
-.actions {
-    justify-content: space-between;
+.proposalHeader {
     align-items: flex-start;
-    padding-top: 8px;
-    border-top: 1px solid var(--gantt-border);
+    justify-content: space-between;
+    padding: 20px 24px;
+    border-bottom: 1px solid var(--gantt-border);
 }
 
-.draftMenuTrigger {
-    flex: none;
-    width: 27px;
-    min-height: 26px;
-    padding: 0;
-    border-radius: 6px;
-}
+.proposalHeader h2 { margin-block: 3px 5px; font-size: 24px; line-height: 1.25; }
+.breadcrumb, .draftContext { font-size: 13px; }
+.breadcrumb span, .draftContext span { margin-inline: 3px; }
+.headerActions { flex: none; }
+
+.proposals button { border: 1px solid var(--gantt-border); border-radius: 8px; }
+.draftMenuTrigger { justify-content: center; width: 36px; min-height: 36px; padding: 0; }
 
 .draftMenu[popover] {
     position-area: block-end span-inline-start;
@@ -50,38 +59,39 @@
     margin: 4px 0;
     padding: 4px;
     border: 1px solid var(--gantt-border);
-    border-radius: 7px;
+    border-radius: 8px;
     background: var(--color-card);
     color: var(--color-text);
     box-shadow: 0 8px 20px rgb(0 0 0 / 35%);
 }
 
-.draftMenu:popover-open { display: grid; gap: 2px; }
-.draftMenu button {
-    justify-content: flex-start;
-    padding: 4px 8px;
-    border-radius: 5px;
-    font-size: 12px;
-    white-space: nowrap;
-}
+.draftMenu:popover-open { display: grid; }
+.draftMenu button { justify-content: flex-start; padding: 7px 10px; white-space: nowrap; }
+.proposals button:hover:not(:disabled) { background: color-mix(in srgb, var(--color-white) 10%, var(--color-card)); }
 
-.draftMenu button:hover,
-.draftMenuTrigger:hover:not(:disabled),
-.draftMenuTrigger:has(+ :popover-open) {
-    background: color-mix(in srgb, var(--color-white) 12%, var(--color-card));
-}
-
-.confirmation {
+.content {
     display: grid;
-    gap: 6px;
-    padding: 8px;
-    border: 1px solid var(--gantt-border);
-    border-radius: 7px;
-    background: var(--color-card);
+    grid-template-columns: minmax(0, 1fr) minmax(246px, 28%);
+    overflow: hidden;
 }
 
-.confirmation h4 { margin: 0; font-size: 13px; }
-.confirmationActions { justify-content: space-between; flex-wrap: wrap; }
+.changes,
+.impact {
+    min-width: 0;
+    min-height: 0;
+    display: grid;
+    align-content: start;
+    gap: 12px;
+    padding: 20px 24px;
+    overflow: auto;
+    scrollbar-width: thin;
+}
+
+.sectionHeader { justify-content: space-between; }
+.sectionHeader span, .taskHeader small { color: var(--color-text-secondary); font-size: 12px; }
+.proposals h3 { font-size: 15px; line-height: 1.3; }
+
+.picker { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
 
 .pickerControl {
     --work-detail-border: var(--gantt-border);
@@ -90,62 +100,47 @@
     min-width: 0;
 }
 
-.pickerControl > button:first-child,
-.addTask,
-.actions button,
-.confirmationActions button {
-    border: 1px solid var(--gantt-border);
-    border-radius: 7px;
-    white-space: nowrap;
-}
-
-.pickerControl > button:first-child {
-    min-height: 30px;
-    padding: 3px 8px;
-    background: var(--color-card);
-}
-.addTask,
-.proposals .actions button,
-.proposals .confirmationActions button {
-    min-height: 28px;
-    padding: 3px 8px;
-    font-size: 12px;
-    line-height: 18px;
-}
-.addTask { gap: 4px; }
-.addTask:not(:disabled) { background: color-mix(in srgb, var(--color-white) 6%, var(--color-card)); }
-.pickerControl > button:first-child::before { inset: 0; }
-.pickerControl > button:first-child:focus-visible { outline: 1px solid var(--color-text-secondary); }
+.pickerControl > button:first-child, .addTask { min-height: 36px; padding: 5px 10px; }
 .pickerControl > button:first-child:disabled,
 .pickerControl > [popover] button:disabled { opacity: 0.5; cursor: not-allowed; }
+.pickerControl > [popover] { width: min(300px, calc(100vw - 32px)); border-radius: 8px; font: inherit; }
 
-.pickerControl > [popover] {
-    width: min(280px, calc(100vw - 32px));
-    border-radius: 8px;
-    font: inherit;
+.taskTable {
+    width: 100%;
+    table-layout: fixed;
+    text-align: left;
+    border: 1px solid var(--gantt-border);
+    border-spacing: 0;
+    border-radius: 9px;
+    font-variant-numeric: tabular-nums;
 }
 
-.addTask:hover:not(:disabled),
-.actions button:hover:not(:disabled),
-.confirmationActions button:hover:not(:disabled),
-.removeTask:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--color-white) 12%, var(--color-card));
+.taskTable th, .taskTable td { padding: 12px 11px; vertical-align: middle; overflow-wrap: anywhere; }
+.taskTable thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: color-mix(in srgb, var(--color-white) 6%, var(--color-card));
+    font-size: 13px;
 }
+.taskTable thead th:first-child { width: 33%; border-start-start-radius: 8px; }
+.taskTable thead th:last-child { width: 40%; border-start-end-radius: 8px; }
+.taskTable tbody :is(th, td) { border-top: 1px solid var(--gantt-border); }
+.taskTable tbody td:last-child { background: color-mix(in srgb, var(--color-white) 5%, var(--color-card)); }
+.taskTable tbody tr:last-child td:last-child { border-end-end-radius: 8px; }
+.taskHeader { justify-content: space-between; }
+.taskHeader span { min-width: 0; }
+.taskHeader :is(small, strong) { display: block; }
+.taskHeader small { font-weight: 500; }
+.removeTask { flex: none; min-width: 28px; min-height: 28px; padding: 3px; }
+.mobileLabel { display: none; }
 
-:is(.actions > .saveDraft, .confirmationActions > .confirmButton):not(:disabled) {
-    border-color: var(--color-white);
-    background: var(--color-white);
-    color: var(--color-black);
-}
-
-:is(.actions > .saveDraft, .confirmationActions > .confirmButton):hover:not(:disabled) {
-    background: #fff;
-}
-
+.taskDates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.taskDates label { display: grid; min-width: 0; gap: 3px; font-size: 12px; color: var(--color-text-secondary); }
 .taskDates input {
     width: 100%;
     min-width: 0;
-    min-height: 30px;
+    min-height: 33px;
     padding: 4px;
     border: 1px solid var(--gantt-border);
     border-radius: 6px;
@@ -154,100 +149,67 @@
     font-size: 12px;
 }
 
-.taskList {
-    display: grid;
-    gap: 8px;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-}
+.impact { border-inline-start: 1px solid var(--gantt-border); gap: 9px; }
+.impact :is(h4, h5) { font-size: 14px; font-weight: 600; }
+.impact p { font-size: 12px; }
 
-.taskCard {
-    display: grid;
-    gap: 6px;
-    min-width: 0;
-    padding: 7px 8px 8px;
-    border: 1px solid var(--gantt-border);
-    border-radius: 8px;
-    font-size: 12px;
-}
-
-.taskHeader,
-.taskCurrent {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-}
-
-.taskHeader { justify-content: space-between; }
-.taskCurrent { flex-wrap: wrap; gap: 2px 8px; }
-.taskCurrent > :last-child,
-.taskDates strong { color: var(--color-text); }
-
-.taskDates {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 6px;
-}
-
-.taskDates > * {
-    display: grid;
-    align-content: start;
-    gap: 3px;
-    min-width: 0;
-    color: var(--color-text-secondary);
-}
-
-.removeTask {
-    flex: none;
-    min-width: 24px;
-    min-height: 24px;
-    padding: 2px;
-    border-radius: 4px;
-    color: var(--color-text-secondary);
-}
-.impact {
-    display: grid;
-    gap: 8px;
-    padding: 8px;
-    border: 1px solid var(--gantt-border);
-    border-radius: 8px;
-    background: var(--color-card);
-}
-
-.impact h4,
-.impact h5 { margin: 0; font-size: 12px; font-weight: 600; }
-
-.forecastDates {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 6px;
-    margin: 0;
-}
-
+.forecastDates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; margin: 0; }
 .forecastDates > div {
     min-width: 0;
-    padding: 5px 7px;
-    border-radius: 6px;
-    background: color-mix(in srgb, var(--color-white) 5%, var(--color-card));
+    padding: 7px 8px;
+    border-radius: 7px;
+    background: color-mix(in srgb, var(--color-white) 3%, var(--color-card));
 }
-
-.forecastDates dt,
-.impact small { color: var(--color-text-secondary); font-size: 11px; }
-.forecastDates dd { margin: 0; font-size: 12px; font-variant-numeric: tabular-nums; }
-.forecastDates > :last-child dd { font-weight: 600; }
+.forecastDates > :last-child { background: color-mix(in srgb, var(--color-white) 8%, var(--color-card)); }
+.forecastDates dt, .impact small { color: var(--color-text-secondary); font-size: 12px; }
+.forecastDates dd { margin: 0; font-size: 13px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.forecastDates > :last-child dd { font-weight: 650; }
 .forecastDates dd small { display: block; }
 
-.impactMilestones {
-    display: grid;
-    gap: 8px;
-    margin: 0;
-    padding: 0;
-    list-style: none;
+.impactMilestones { display: grid; gap: 14px; margin: 5px 0 0; padding: 0; list-style: none; }
+.impactMilestones li { display: grid; gap: 7px; padding-top: 12px; border-top: 1px solid var(--gantt-border); }
+.impactMilestones h5 small { margin-inline-start: 6px; font-weight: 400; }
+.partialNote { display: flex; align-items: flex-start; gap: 6px; }
+.partialNote svg { flex: none; margin-top: 2px; }
+
+.footer {
+    justify-content: space-between;
+    flex-wrap: wrap;
+    padding: 12px 24px;
+    border-top: 1px solid var(--gantt-border);
+}
+.footer button, .confirmationActions button { min-height: 36px; padding: 5px 11px; }
+.actions { justify-content: flex-end; flex-wrap: wrap; margin-inline-start: auto; }
+.proposals .primary:not(:disabled) { background: var(--color-white); color: var(--color-black); border-color: var(--color-white); }
+.proposals .primary:hover:not(:disabled) { background: color-mix(in srgb, var(--color-white) 88%, var(--color-black)); }
+.proposals button:disabled { opacity: 0.5; }
+
+.confirmation { display: grid; gap: 7px; padding: 10px; border: 1px solid var(--gantt-border); border-radius: 8px; }
+.confirmationActions { justify-content: space-between; flex-wrap: wrap; }
+.applyConfirmation h4 { font-size: 14px; }
+
+@media (max-width: 760px) {
+    .proposals { width: calc(100vw - 24px); height: calc(100dvh - 24px); }
+    .proposalHeader, .changes, .impact, .footer { padding-inline: 16px; }
+    .proposalHeader h2 { font-size: 20px; }
+    .content { display: block; overflow: auto; }
+    .changes, .impact { overflow: visible; }
+    .impact { border-inline-start: 0; border-top: 1px solid var(--gantt-border); }
+    .taskTable thead th { top: 0; }
 }
 
-.impactMilestones li { display: grid; gap: 6px; padding-top: 7px; border-top: 1px solid var(--gantt-border); }
-.impactMilestones h5 small { margin-inline-start: 6px; font-weight: 400; }
-.partialNote { display: flex; align-items: flex-start; gap: 6px; font-size: 11px; }
-.partialNote svg { flex: none; margin-top: 2px; }
-.partialNote strong { color: var(--color-text); font-weight: 600; }
+@media (max-width: 540px) {
+    .taskTable, .taskTable tbody { display: block; }
+    .taskTable thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .taskTable tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .taskTable tbody tr + tr { border-top: 1px solid var(--gantt-border); }
+    .taskTable tbody th { grid-column: 1 / -1; }
+    .taskTable tbody :is(th, td) { padding: 9px; border: 0; }
+    .mobileLabel { display: block; color: var(--color-text-secondary); font-size: 12px; }
+    .taskDates { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (pointer: coarse) {
+    .footer button, .draftMenuTrigger { min-height: 44px; }
+    .draftMenuTrigger { width: 44px; }
+}

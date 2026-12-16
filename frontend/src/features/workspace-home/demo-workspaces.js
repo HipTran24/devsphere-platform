@@ -132,7 +132,8 @@ export function workspaceList(userEmail) {
     const visible = records.flatMap((record) => {
         if (isRetiredBoardDemo(record)) return [];
         const person = workspaceMember(record, email);
-        return person ? [{ ...record.workspace, role: person.role, members: record.members }] : [];
+        return person ? [{ ...record.workspace, role: person.role, members: record.members,
+            projectRole: projectMemberRole(record.project, person) }] : [];
     });
     return [...visible.reverse(), ...legacyWorkspaces(userEmail).filter(({ slug }) =>
         !records.some(({ workspace }) => workspace.slug === slug))];

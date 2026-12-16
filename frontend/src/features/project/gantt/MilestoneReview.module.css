@@ -188,6 +188,80 @@
     font-size: 12px;
 }
 .clientHeader small svg { color: var(--color-white); }
+.clientSections { display: flex; gap: 8px; }
+.clientSections button[aria-pressed="true"] { border-color: var(--client-muted); }
+.clientReportList { display: grid; align-content: start; gap: 12px; overflow: auto; }
+.clientReportList h2, .clientReport h3, .clientReport p { margin: 0; }
+.clientReportList h2 { font-size: 19px; }
+.clientReport {
+    display: grid;
+    gap: 9px;
+    padding: 15px;
+    border: 1px solid var(--client-border);
+    border-radius: 12px;
+    background: var(--client-surface);
+}
+.clientReport h3 { font-size: 15px; }
+.clientReport div p, .clientReport time { color: var(--client-muted); font-size: 12px; }
+.clientReport div p { margin-top: 4px; }
+.clientSummary {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    margin: 0;
+}
+.clientSummary > div {
+    display: grid;
+    align-content: space-between;
+    gap: 5px;
+    min-width: 0;
+    padding: 10px clamp(8px, 2vw, 17px);
+    border: 1px solid var(--client-border);
+    border-radius: 12px;
+    background: var(--client-surface);
+}
+.clientSummary dt {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--client-muted);
+    font-size: 12px;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+}
+.clientSummary dt svg { flex: none; }
+.clientSummary dd { margin: 0; color: var(--color-white); font: 600 22px var(--client-mono); }
+.clientFilter {
+    display: grid;
+    gap: 5px;
+    margin: 0 0 12px;
+    color: var(--client-muted);
+    font-size: 12px;
+}
+.clientFilter select {
+    width: 100%;
+    min-height: 34px;
+    padding-inline: 9px;
+    border: 1px solid var(--client-border);
+    border-radius: 8px;
+    background: var(--client-inset);
+    color: var(--color-text);
+    color-scheme: dark;
+    font: inherit;
+}
+.clientListEmpty, .clientLoading, .clientLoadError p { margin: 0; color: var(--client-muted); font-size: 13px; }
+.clientLoadError {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+    padding: 10px 14px;
+    border: 1px solid var(--client-border);
+    border-radius: 11px;
+    background: var(--client-inset);
+}
+.clientLoadError .button { width: fit-content; }
+
 .clientPage .button {
     min-height: 34px;
     gap: 7px;
@@ -326,6 +400,16 @@
     transition: border-color 160ms, background-color 160ms, box-shadow 160ms;
 }
 .clientResponse textarea::placeholder { color: #92929e; }
+.clientUnsent { display: grid; gap: 5px; color: var(--client-muted); }
+.clientUnsent textarea {
+    width: 100%;
+    padding: 7px 10px;
+    border: 1px solid var(--client-border);
+    border-radius: 8px;
+    background: var(--client-inset);
+    color: var(--color-text);
+    font: inherit;
+}
 .clientResponse textarea:focus { border-color: #fafafa; outline: none; background: #17171c; box-shadow: 0 0 0 3px #ffffff19; }
 .clientActions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 5px; }
 .clientActions .primary:not(:disabled) { min-width: 78px; border-color: #fff; background: #f4f4f5; color: #111115; }
@@ -420,6 +504,7 @@
 @media (min-width: 681px) and (min-height: 460px) {
     .clientPage { height: 100dvh; }
     .clientPage > :not(.clientWorkspace) { flex: none; }
+    .clientPage > .clientReportList { flex: 1; min-height: 0; }
     .clientWorkspace { flex: 1; grid-template-rows: minmax(0, 1fr); }
     .clientList { min-height: 0; overflow: auto; }
     .clientDetail {
@@ -466,6 +551,7 @@
 }
 
 @media (max-width: 400px) {
+    .clientSummary dt svg { display: none; }
     .dates { grid-template-columns: minmax(0, 1fr); }
     .dates > div + div { border-inline-start: 0; border-block-start: 1px solid var(--client-border); }
 }

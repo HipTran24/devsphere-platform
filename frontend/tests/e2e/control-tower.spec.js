@@ -45,7 +45,13 @@ test("PM filters and handles alerts, highlights downstream impact and opens sche
                     assignmentHistory: [{ action: "changeAssignee", actor: "QA PM", at: "2026-12-12T09:00:00Z",
                         toAssignee: { id: developer, displayName: "QA Developer" } }],
                     reviewHistory: [{ action: "reject", actor: "QA PM", at: "2026-12-13T09:00:00Z", reason: "Attach the CI report." }] },
-                { id: "b", sequence: 2, type: "Task", title: "Verify release", dependencyIds: ["a"], status: "To do", sprint: "Workflow Sprint" },
+                { id: "b", sequence: 2, type: "Task", title: "Verify release", dependencyIds: ["a"], status: "To do", sprint: "Workflow Sprint",
+                    dueDate: "2026-12-18", acceptanceCriteria: [
+                        { id: "pr", description: "Review release changes", kind: "PR", weight: 3, decision: "Verified",
+                            evidence: [{ kind: "PR", value: "https://github.com/example/release/pull/12" }] },
+                        { id: "ci", description: "Validate release checks", kind: "CI_TEST", weight: 1, decision: "Not met",
+                            evidence: [{ kind: "CI_TEST", value: "https://ci.example.com/runs/24" }] },
+                    ] },
                 { id: "c", sequence: 3, type: "Task", title: "Publish release", dependencyIds: ["b"], status: "To do", sprint: "Workflow Sprint" },
                 { id: "both", sequence: 4, type: "Bug", title: "QA permissions", dependencyIds: ["a"], status: "To do", dueDate: "2026-12-11" },
                 { id: "unrelated", sequence: 5, type: "Task", title: "Update notes", status: "To do" },
@@ -74,13 +80,45 @@ test("PM filters and handles alerts, highlights downstream impact and opens sche
     await graphFilters.getByRole("button", { name: "Clear all" }).click();
     await page.keyboard.press("Escape");
     await expect(graph.getByRole("button", { name: /Verify release/ })).toHaveCount(1);
-    await graph.getByRole("button", { name: /Prepare release/ }).click();
+    await page.getByRole("button", { name: /^Filters/ }).click();
+    await graphFilters.getByRole("button", { name: "Alert", exact: true }).click();
+    await graphFilters.getByRole("radio", { name: "Overdue", exact: true }).check();
+    await graphFilters.getByRole("button", { name: "Alert severity" }).click();
+    await graphFilters.getByRole("radio", { name: "High", exact: true }).check();
+    await expect(graph.locator("[data-work-item]")).toHaveCount(0);
+    await graphFilters.getByRole("button", { name: "Clear all" }).click();
+    await graphFilters.getByRole("button", { name: "Due date range" }).click();
+    await graphFilters.getByLabel("Due from", { exact: true }).fill("2026-12-12");
+    await graphFilters.getByLabel("Due to", { exact: true }).fill("2026-12-12");
+    await graphFilters.getByRole("button", { name: "Alert severity" }).click();
+    await graphFilters.getByRole("radio", { name: "Medium" }).check();
+    await page.keyboard.press("Escape");
+    await expect(graph.getByRole("button", { name: /Prepare release/ })).toBeVisible();
+    await expect(graph.getByRole("button", { name: /Verify release/ })).toHaveCount(0);
+
+    const search = page.getByRole("searchbox", { name: "Find task by key or title" });
+    await search.fill("verify release");
+    await expect(page.getByRole("list", { name: "Matching tasks" })).toContainText("AQ-2");
+    await search.fill("AQ-2");
+    await search.press("Enter");
     const taskDetails = page.getByRole("dialog", { name: "Task details" });
+    await taskDetails.getByText("Progress & Evidence", { exact: true }).click();
+    await expect(taskDetails.getByText("75% weighted")).toBeVisible();
+    await expect(taskDetails.getByRole("link", { name: "Pull request · github.com" })).toHaveAttribute("href", "https://github.com/example/release/pull/12");
+    await expect(taskDetails.getByRole("link", { name: "Test report · ci.example.com" })).toBeVisible();
+    await expect(graph.locator('[data-work-item="b"]')).toHaveAttribute("aria-pressed", "true");
+    await taskDetails.getByRole("button", { name: "Close task details" }).click();
+    await expect(graph.getByRole("button", { name: /Verify release/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^Filters/ })).toContainText("2");
+
+    await graph.getByRole("button", { name: /Prepare release/ }).click();
     await taskDetails.getByText("Progress & Evidence", { exact: true }).click();
     await expect(taskDetails.getByText("60%", { exact: true })).toBeVisible();
     await expect(taskDetails.getByText("0 h", { exact: true })).toBeVisible();
     await expect(taskDetails.getByText("1 of 2 criteria passed")).toBeVisible();
     await expect(taskDetails.getByText("Insufficient evidence")).toBeVisible();
+    await expect(taskDetails.getByText("Missing weights on 2 criteria.")).toBeVisible();
+    await expect(taskDetails.getByText("Missing evidence on 1 criterion.")).toBeVisible();
     await expect(taskDetails.getByText("Needs evidence · Test report")).toBeVisible();
     await taskDetails.getByText(/^Task history/).click();
     await expect(taskDetails.getByText("Attach the CI report.")).toBeVisible();
@@ -127,8 +165,9 @@ test("PM filters and handles alerts, highlights downstream impact and opens sche
     await expect(impact.getByRole("button", { name: /AQ-3 · Publish release/ })).toBeVisible();
     await expect(page.locator('[data-work-item="c"]')).toHaveAttribute("data-related", "true");
     await expect(page.locator('[data-work-item="unrelated"]')).toHaveAttribute("data-dimmed", "true");
-    await expect(impact).toContainText("Insufficient data");
-    await impact.getByRole("link", { name: "Review schedule proposal" }).click();
+    await expect(impact).toContainText("Schedule analysis unavailable");
+    await expect(impact.getByRole("term", { name: "Slack", exact: true })).toHaveCount(0);
+    await impact.getByRole("link", { name: "Schedule proposals", exact: true }).click();
     await expect(page).toHaveURL(/section=gantt&focus=proposals/);
     const history = page.getByRole("dialog", { name: "Schedule history" });
     const historyButton = page.getByRole("button", { name: "Schedule history" });

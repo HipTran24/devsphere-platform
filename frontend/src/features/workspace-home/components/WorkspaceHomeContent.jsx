@@ -252,15 +252,16 @@ export default function WorkspaceHomeContent({ workspaces = sampleWorkspaces, cu
                                 </tr>
                             </thead>
                             <tbody>
-                                {visibleWorkspaces.map(({ slug, name, role, createdBy, status }, index) => {
+                                {visibleWorkspaces.map(({ slug, name, role, createdBy, status, projectRole }, index) => {
                                     const gradientId = `${workspaceGradientPrefix}-${index}`;
                                     const creator = (createdBy === "You" ? currentUser : demoPeopleByName.get(createdBy))
                                         ?? { displayName: createdBy };
                                     const inSetup = status === "SETUP_INCOMPLETE";
                                     const StatusIcon = inSetup ? Clock : CircleCheck;
+                                    const client = !inSetup && projectRole === "Client";
                                     const action = inSetup
                                         ? role === "Owner" && "Continue setup"
-                                        : "Open";
+                                        : client ? "Open Client Portal" : "Open";
 
                                     return (
                                         <tr key={slug ?? name}>
@@ -301,9 +302,10 @@ export default function WorkspaceHomeContent({ workspaces = sampleWorkspaces, cu
                                             <td className={styles.workspaceActionCell}>
                                                 {action && slug ? (
                                                     <Link
-                                                        href={`/w/${encodeURIComponent(slug)}/${inSetup ? "setup" : "projects"}`}
+                                                        href={`/w/${encodeURIComponent(slug)}/${inSetup ? "setup" : client ? "client" : "projects"}`}
                                                         className={styles.workspaceAction}
-                                                        aria-label={inSetup ? `Continue setup for ${name}` : `Open project for ${name}`}
+                                                        aria-label={inSetup ? `Continue setup for ${name}` :
+                                                            client ? `Open Client Portal for ${name}` : `Open project for ${name}`}
                                                         title={action}
                                                     >
                                                         <ArrowUpRight size={18} aria-hidden="true" />
@@ -465,7 +467,9 @@ export default function WorkspaceHomeContent({ workspaces = sampleWorkspaces, cu
                                             {status !== "PENDING" && (!shared || status === "ACCEPTED") && (
                                                 <div className={styles.inviteResponse}>
                                                     {shared && status === "ACCEPTED" && (
-                                                        <Link className="devsphere-button" href={`/w/${encodeURIComponent(slug)}/projects`}>Open Project</Link>
+                                                        <Link className="devsphere-button" href={`/w/${encodeURIComponent(slug)}/${invite.role === "Client" ? "client" : "projects"}`}>
+                                                            {invite.role === "Client" ? "Open Client Portal" : "Open Project"}
+                                                        </Link>
                                                     )}
                                                     {!shared && <button
                                                         type="button"

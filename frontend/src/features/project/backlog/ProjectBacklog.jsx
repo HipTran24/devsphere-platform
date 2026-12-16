@@ -22,7 +22,9 @@ import { assigneeCapacityForecast, capacityEstimateModes, capacityHours, current
 import { AvailableHoursForm, CapacityEstimateChoices } from "./SprintCapacityControls";
 import { applyCriterionAction, applyDefinitionOfDone, applyTaskReviewAction, boardDropAction, boardDropError,
     criterionStatus, requiredSubmissionKind, taskStatuses, usesTaskReview } from "./task-review";
-import { applyTaskGitHubChange, canEditTaskGitHub, usesGitHubDemo } from "./task-github";
+import { applyTaskGitHubChange, canEditTaskGitHub, normalizePullRequestUrl, usesGitHubDemo } from "./task-github";
+import { requestGitHub } from "../github/github-api";
+import TaskLiveGitHub from "../github/TaskLiveGitHub";
 import TaskGitHubPanel from "./TaskGitHubPanel";
 import ProjectBoard from "./ProjectBoard";
 import QuickCreate from "./QuickCreate";
@@ -46,7 +48,7 @@ import { WorkItemActionMenu, WorkItemAssigneeOptions, WorkItemPriorityOptions } 
 import { TaskDefinitionOfDone, TaskReviewControls, TaskReviewEvidence, TaskReviewHistory } from "./TaskReviewControls";
 import { actualLateDays } from "../gantt/gantt-schedule";
 import { usesGanttBackend } from "../gantt/gantt-backend";
-import { ganttWorkItems, refreshGanttWorkItems } from "../gantt/gantt-work-items";
+import { ganttWorkItems, markGanttAlertInputChanges, refreshGanttWorkItems } from "../gantt/gantt-work-items";
 import shared from "../requirements/ProjectRequirements.module.css";
 import styles from "./ProjectBacklogTree.module.css";
 import boardStyles from "./ProjectBoard.module.css";
@@ -961,14 +963,14 @@ function WorkItemParentField({ item, parent, deletedParent, items, sprints, keyF
 function WorkItemDetails({ item, items, deletedItems, keyFor, today, canEdit, canManageItem, assignees, personForItem, mentionPeople, sprints, onUpdate, onChangeParent, onOpenChild, onUpdateChild,
     onCreateChild, onDeleteChild, reviewPermissions, initialReviewAction, onReviewAction, onCriterionAction, onProgressUpdate, isManager,
     notifiesPm, commentAuthorEmail, mentionMembers, openComments, onSaveComment, onDefinitionOfDoneSave, onGitHubChange,
-    onOpenDependency, onDependencyChange, forecastFor, assigneeLoad, blockedReasons, isBacklog }) {
+    onOpenDependency, onDependencyChange, forecastFor, assigneeLoad, blockedReasons, isBacklog, liveGitHubSlug }) {
     const hasReview = usesTaskReview(item);
     const lateDays = hasReview ? actualLateDays(item, today / 86_400_000) : 0;
     const activityEntries = item.assignmentHistory?.length
         ? [...(item.reviewHistory ?? []), ...item.assignmentHistory]
         : item.reviewHistory;
     const showProgressHistory = isManager && hasReview && (!isBacklog || Boolean(item.progressHistory?.length));
-    const githubDemo = isAuthMock && usesGitHubDemo(item);
+    const githubDemo = !liveGitHubSlug && isAuthMock && usesGitHubDemo(item);
     const showGitHubDemo = githubDemo && (requiredSubmissionKind(item) === "code" || canEditTaskGitHub(item, reviewPermissions));
     const dependencies = hasReview ? readWorkItemDependencies(item, items, deletedItems) : [];
     const dependents = hasReview ? items.filter((entry) => entry.dependencyIds?.includes(item.id)) : [];
@@ -1047,6 +1049,7 @@ function WorkItemDetails({ item, items, deletedItems, keyFor, today, canEdit, ca
             </section>
             <div className={styles.workDetailScroll}>
                 {hasReview && <TaskReviewControls item={item} items={items} keyFor={keyFor} permissions={reviewPermissions} githubDemo={githubDemo}
+                    liveGitHub={Boolean(liveGitHubSlug)}
                     blockerLabel={isBacklog ? "Reported blocker" : undefined} dependencyWaitLabel={waitingLabel}
                     initialAction={initialReviewAction} onAction={onReviewAction} onOpenCriterion={openCriterion}
                     onOpenWorkItem={onOpenChild} notifiesPm={notifiesPm} onOpenDependencies={() => {
@@ -1183,9 +1186,10 @@ function WorkItemDetails({ item, items, deletedItems, keyFor, today, canEdit, ca
                 </details>}
                 <details className={styles.workDetailSection}>
                     <WorkDetailSectionHeading icon={GitPullRequest}>
-                        {githubDemo ? "GitHub & CI" : "GitHub"}
+                        {githubDemo || liveGitHubSlug ? "GitHub & CI" : "GitHub"}
                     </WorkDetailSectionHeading>
-                    {showGitHubDemo ? <TaskGitHubPanel item={item} permissions={reviewPermissions} onChange={onGitHubChange} />
+                    {liveGitHubSlug ? <TaskLiveGitHub slug={liveGitHubSlug} taskId={item.id} />
+                        : showGitHubDemo ? <TaskGitHubPanel item={item} permissions={reviewPermissions} onChange={onGitHubChange} />
                         : <p>No GitHub activity linked.</p>}
                 </details>
                 {hasReview && commentAuthorEmail && <details ref={commentsSection} open={openComments || undefined} className={styles.workDetailSection}>
@@ -1317,7 +1321,8 @@ export default function ProjectBacklog({ currentUser, storageEmail: userEmail, s
     const deleteFromParent = useRef(false);
     const searchInput = useRef(null);
     const [workItemSyncAvailable, setWorkItemSyncAvailable] = useState(false);
-    const syncGantt = canEdit && (localGantt || usesGanttBackend(slug));
+    const liveGitHub = Boolean(localGantt || usesGanttBackend(slug));
+    const syncGantt = canEdit && liveGitHub;
     const ganttWorkItemSignature = useMemo(() => syncGantt
         ? JSON.stringify(ganttWorkItems(backlog, project, members, isSampleProject)) : null,
     [syncGantt, backlog, project, members, isSampleProject]);
@@ -1592,6 +1597,7 @@ export default function ProjectBacklog({ currentUser, storageEmail: userEmail, s
     }
 
     function saveBacklog(state) {
+        state = { ...state, items: markGanttAlertInputChanges(readLatest().items, state.items) };
         if (!writeBacklogState(itemsStorageKey, state, persistent)) return false;
         setBacklog(state);
         onBacklogChange?.(state);
@@ -1671,12 +1677,27 @@ export default function ProjectBacklog({ currentUser, storageEmail: userEmail, s
         }, { allowClosed: true });
     }
 
-    function updateTaskReview(itemId, action, values) {
+    async function updateTaskReview(itemId, action, values = {}) {
+        let githubVerified;
+        if (liveGitHub && action === "submit" && values.kind === "code") {
+            const pullRequest = normalizePullRequestUrl(values.pullRequest);
+            if (!pullRequest) return "Enter the linked GitHub pull request URL.";
+            const [, owner, repository, , number] = new URL(pullRequest).pathname.split("/");
+            try {
+                const result = await requestGitHub(slug, { resource: "readiness", taskId: itemId, number });
+                if (result.issue) return result.issue;
+                if (result.repository?.toLowerCase() !== `${owner}/${repository}`.toLowerCase()) return "Use a pull request from the connected repository.";
+                if (!result.pullRequest || !result.workflow) return "GitHub could not verify this submission.";
+                githubVerified = { sha: result.pullRequest.activity.sha, workflow: result.workflow.activity.title,
+                    run: result.workflow.activity.number, repository: result.repository };
+            } catch (error) { return error.message; }
+        }
         return updateTaskActivity(itemId, (item, permissions, actor, currentItems) => {
             const candidate = action === "block" && values.relatedWorkItemId
                 ? currentItems.find(({ id }) => id === values.relatedWorkItemId) : null;
             const related = candidate ? { id: candidate.id, key: keyFor(candidate), title: candidate.title } : null;
-            const result = applyTaskReviewAction(item, permissions, action, values, actor, related, { githubDemo: isAuthMock });
+            const result = applyTaskReviewAction(item, permissions, action, values, actor, related,
+                { githubDemo: !liveGitHub && isAuthMock, liveGitHub, githubVerified });
             if (!result.item || action !== "block" || !persistent) return result;
             const manager = readProject(currentUser.email, slug)?.pmAssignment;
             if (manager?.status !== "ACCEPTED" || !manager.email) return result;
@@ -2548,6 +2569,7 @@ export default function ProjectBacklog({ currentUser, storageEmail: userEmail, s
                         onDelete={() => deleteWorkItem(deletionImpact.signature)} />
                 ) : selected && (
                     <WorkItemDetails key={selected.id} item={selected} items={items} deletedItems={deletedItems} keyFor={keyFor} today={today} isBacklog={!isBoard}
+                        liveGitHubSlug={liveGitHub ? slug : undefined}
                         canEdit={canManageItem(selected)} canManageItem={canManageItem} assignees={assignees} personForItem={personForItem} mentionPeople={members}
                         forecastFor={forecastFor} assigneeLoad={selectedAssigneeLoad} blockedReasons={blockedReasons}
                         sprints={completedSprints.has(selected.sprint) ? sprintNames : openSprintNames}

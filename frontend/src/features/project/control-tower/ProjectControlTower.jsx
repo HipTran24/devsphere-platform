@@ -1,16 +1,20 @@
 "use client";
 
 import {
-    Bell, BookOpen, Calendar, CheckCircle2, Circle, Clock, GitBranch, Layers, ListChecks, LoaderCircle, Lock, Maximize2, Minus, Plus,
+    ArrowLeft, Bell, BookOpen, Calendar, CheckCircle2, Circle, Clock, GitBranch, Layers, ListChecks,
+    LoaderCircle, Lock, Maximize2, Minus, Plus, Search, TriangleAlert,
 } from "lucide-react";
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { isProjectManager, readProject, sampleProject, workspaceList } from "../../workspace-home/demo-workspaces";
 import { backlogStorageKey, legacySprintStorageKey, readBacklogState, writeBacklogState } from "../backlog/sample-backlog";
 import { workItemAssignees } from "../backlog/work-item-assignees";
+import { usesTaskReview } from "../backlog/task-review";
+import { ganttWorkItems, markGanttAlertInputChanges, refreshGanttWorkItems } from "../gantt/gantt-work-items";
 import GanttFilters from "../gantt/GanttFilters";
 import { usesGanttBackend } from "../gantt/gantt-backend";
-import { alertLogKey, alertRows, alertStatuses, downstreamPath, readAlertLog, reconcileAlertLog } from "./alert-lifecycle";
+import { alertLogKey, alertRows, alertSeverities, alertStatuses, downstreamPath, readAlertLog, reconcileAlertLog } from "./alert-lifecycle";
 import ControlTowerAlerts from "./ControlTowerAlerts";
+import { presentControlTowerAlerts, refreshControlTowerAlerts, transitionControlTowerAlert } from "./control-tower-alerts-backend";
 import { connectedWorkItems, dependencyGraph, nodeHeight, nodeWidth } from "./dependency-graph";
 import { graphFilterOptions, matchingGraphItems } from "./graph-filters";
 import { editInspectorItem } from "./inspector-work-item";
@@ -19,18 +23,79 @@ import { alertDay, workItemAlerts } from "./work-item-alerts";
 import styles from "./ProjectControlTower.module.css";
 
 const alertOptions = [{ value: "overdue", label: "Overdue" }, { value: "blocked", label: "Blocked" }];
+const severityOptions = Object.values(alertSeverities).map((value) => ({ value, label: value }));
+const initialAlertSync = { attempt: -1, lastSuccess: null, problem: null };
 
-function GraphCanvas({ graph, alerts, selectedId, onSelect, keyFor, viewport, sprint, impact }) {
+function alertProblem(status, error) {
+    if (status === 401) return { status, message: "Your session expired. Sign in again to view or update alerts." };
+    if (status === 403) return { status, message: "You do not have permission to view or update project alerts." };
+    return { status, message: error };
+}
+
+function GraphTaskSearch({ items, keyFor, onSelect }) {
+    const [query, setQuery] = useState("");
+    const [open, setOpen] = useState(false);
+    const input = useRef(null);
+    const search = query.trim().toLowerCase();
+    const matches = search ? items.filter((item) => `${keyFor(item)} ${item.title}`.toLowerCase().includes(search)) : [];
+    const exactKey = matches.findIndex((item) => keyFor(item).toLowerCase() === search);
+    if (exactKey > 0) matches.unshift(...matches.splice(exactKey, 1));
+
+    function choose(id) {
+        setQuery("");
+        setOpen(false);
+        onSelect(id);
+    }
+
+    return <form role="search" aria-label="Find a task on the graph" className={styles.graphSearch}
+        onBlur={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+        }}
+        onKeyDown={(event) => {
+            if (event.key === "Escape") {
+                setOpen(false);
+                input.current?.focus();
+            }
+        }}
+        onSubmit={(event) => {
+            event.preventDefault();
+            if (open && matches.length) choose(matches[0].id);
+        }}>
+        <label>
+            <Search size={14} aria-hidden="true" />
+            <input ref={input} type="search" aria-label="Find task by key or title" placeholder="Find task…"
+                value={query} onFocus={() => setOpen(true)} onChange={(event) => {
+                    setQuery(event.target.value);
+                    setOpen(true);
+                }} />
+        </label>
+        {open && search && <div className={styles.searchResults}>
+            <p role="status">{matches.length ? `${matches.length} ${matches.length === 1 ? "task" : "tasks"} found` : "No tasks found."}</p>
+            {matches.length > 0 && <ul aria-label="Matching tasks">
+                {matches.slice(0, 8).map((item) => <li key={item.id}>
+                    <button type="button" onClick={() => choose(item.id)}>
+                        <span>{keyFor(item)}</span><strong>{item.title}</strong>
+                    </button>
+                </li>)}
+            </ul>}
+            {matches.length > 8 && <p>Refine the search to see more results.</p>}
+        </div>}
+    </form>;
+}
+
+function GraphCanvas({ graph, alerts, selectedId, onSelect, keyFor, viewport, sprint, impact, navigation, alertsOpen }) {
     const [zoom, setZoom] = useState(null);
-    const [fittedZoom, setFittedZoom] = useState(1);
+    const [narrowWidth, setNarrowWidth] = useState(null);
     const [hoveredId, setHoveredId] = useState(null);
     const graphId = useId();
-    const byId = new Map(graph.nodes.map((node) => [node.item.id, node]));
+    const byId = useMemo(() => new Map(graph.nodes.map((node) => [node.item.id, node])), [graph.nodes]);
+    const fittedZoom = narrowWidth === null ? 1 : Math.max(0.45, Math.min(1, narrowWidth / graph.width));
     const scale = zoom ?? fittedZoom;
     const minimumZoom = Math.min(0.65, fittedZoom);
     const maximumZoom = 1.35;
     const cardFocusId = selectedId ?? hoveredId;
     const focused = useMemo(() => impact?.ids ?? connectedWorkItems(graph.edges, cardFocusId), [graph.edges, cardFocusId, impact]);
+    const animateEdges = graph.edges.length < 100;
 
     function changeZoom(step) {
         const next = Number((scale + step).toFixed(2));
@@ -39,14 +104,32 @@ function GraphCanvas({ graph, alerts, selectedId, onSelect, keyFor, viewport, sp
 
     useEffect(() => {
         const element = viewport.current;
+        const mobile = window.matchMedia("(max-width: 760px)");
         const observer = new ResizeObserver(([{ contentRect }]) => {
-            const narrowView = window.matchMedia("(max-width: 760px)").matches;
-            const fit = Math.min(1, contentRect.width / graph.width);
-            setFittedZoom(narrowView ? Math.max(0.45, fit) : 1);
+            setNarrowWidth(mobile.matches ? contentRect.width : null);
         });
         observer.observe(element);
         return () => observer.disconnect();
-    }, [graph.width, viewport]);
+    }, [viewport]);
+
+    useLayoutEffect(() => {
+        if (!navigation) return;
+        const element = viewport.current;
+        if (navigation.position) {
+            element.scrollTo({ ...navigation.position, behavior: "instant" });
+            return;
+        }
+        const node = byId.get(navigation.id);
+        if (!node) return;
+        const panel = alertsOpen && element.closest(`.${styles.frame}`).querySelector("aside");
+        const availableWidth = panel && element.clientWidth > 760
+            ? Math.max(220, panel.getBoundingClientRect().left - element.getBoundingClientRect().left) : element.clientWidth;
+        element.scrollTo({
+            left: (node.x + nodeWidth / 2) * scale - availableWidth / 2,
+            top: (node.y + nodeHeight / 2) * scale - element.clientHeight / 2,
+            behavior: "instant",
+        });
+    }, [navigation, byId, alertsOpen, scale, viewport]);
 
     return (
         <section className={styles.canvas} aria-label="Dependency Graph">
@@ -74,21 +157,21 @@ function GraphCanvas({ graph, alerts, selectedId, onSelect, keyFor, viewport, sp
                                     const maskId = `${graphId}-edge-${index}`;
                                     const active = impact ? impact.ids.has(from) : focused.has(from) && focused.has(to);
                                     return (
-                                        <g key={JSON.stringify([from, to])} className={styles.edgeGroup}
+                                        <g key={JSON.stringify([from, to])} className={styles.edgeGroup} data-animate={animateEdges}
                                             data-dimmed={Boolean(cardFocusId || impact) && !active}
-                                            style={{
+                                            style={animateEdges ? {
                                                 "--draw-delay": `${100 + index * 60}ms`,
                                                 "--photon-delay": `${index * 250}ms`,
                                                 "--arrow-delay": `${350 + index * 50}ms`,
-                                            }}>
-                                            <mask id={maskId} maskUnits="userSpaceOnUse" x="0" y="0" width={graph.width} height={graph.height}>
+                                            } : undefined}>
+                                            {animateEdges && <mask id={maskId} maskUnits="userSpaceOnUse" x="0" y="0" width={graph.width} height={graph.height}>
                                                 <path className={styles.edgeReveal} d={path} pathLength="1" />
-                                            </mask>
+                                            </mask>}
                                             <path className={styles.edge} data-highlight={from === selectedId || to === selectedId}
                                                 data-active={active}
                                                 data-hovered={from === hoveredId || to === hoveredId} d={path}
-                                                mask={`url(#${maskId})`} />
-                                            <path className={styles.photon} d={path} />
+                                                mask={animateEdges ? `url(#${maskId})` : undefined} />
+                                            {animateEdges && <path className={styles.photon} d={path} />}
                                             <path className={styles.edgeArrow} d={arrow} />
                                         </g>
                                     );
@@ -168,36 +251,51 @@ export default function ProjectControlTower({ currentUser, project, members, sto
     const logKey = alertLogKey(slug, storageEmail);
     const [savedLog, setSavedLog] = useState(() => readAlertLog(logKey));
     const [alertsOpen, setAlertsOpen] = useState(false);
+    const connected = Boolean(localBackend || usesGanttBackend(slug));
+    const [serverRecords, setServerRecords] = useState(null);
+    const [alertSync, setAlertSync] = useState(initialAlertSync);
+    const [alertRefresh, setAlertRefresh] = useState(0);
+    const alertsLoading = connected && alertSync.attempt !== alertRefresh;
+    const seededAlertInputs = useRef(false);
     const [alertId, setAlertId] = useState(null);
     const [showImpact, setShowImpact] = useState(false);
-    const [focusedTask, setFocusedTask] = useState(null);
+    const [navigation, setNavigation] = useState(null);
+    const [previewTask, setPreviewTask] = useState(null);
+    const savedViewport = useRef(null);
     const viewport = useRef(null);
     const alertsButton = useRef(null);
     const activeSprint = backlog.sprints.some(({ name }) => name === sprint) ? sprint : "";
     const today = alertDay(now, project.timezone);
     const prefix = isSampleProject ? "SCRUM" : project.projectKey;
-    const keyFor = useCallback(({ sequence }) => `${prefix}-${sequence}`, [prefix]);
-    const alerts = useMemo(() => workItemAlerts(backlog, today, keyFor), [backlog, today, keyFor]);
-    const activeRows = useMemo(() => alertRows(backlog.items, alerts), [backlog.items, alerts]);
+    const keyFor = useCallback(({ sequence, serverKey }) => serverKey ?? `${prefix}-${sequence}`, [prefix]);
+    const demoAlerts = useMemo(() => connected ? new Map() : workItemAlerts(backlog, today, keyFor),
+        [connected, backlog, today, keyFor]);
+    const activeRows = useMemo(() => alertRows(backlog.items, demoAlerts), [backlog.items, demoAlerts]);
     const activeIds = useMemo(() => new Set(activeRows.map(({ id }) => id)), [activeRows]);
-    const log = reconcileAlertLog(savedLog, activeIds);
-    const rows = activeRows.map((row) => ({ ...row, active: true }));
+    const demoLog = connected ? savedLog : reconcileAlertLog(savedLog, activeIds);
+    const demoRows = activeRows.map((row) => ({ ...row, active: true }));
     const itemsById = new Map(backlog.items.map((item) => [item.id, item]));
-    for (const [id, record] of Object.entries(log)) {
+    for (const [id, record] of Object.entries(connected ? {} : demoLog)) {
         if (activeIds.has(id)) continue;
         const item = itemsById.get(record.itemId);
-        if (item) rows.push({ id, item, active: false, type: record.type, label: record.label,
+        if (item) demoRows.push({ id, item, active: false, type: record.type, label: record.label,
             severity: record.severity, evidence: record.evidence, overdueDays: record.overdueDays });
     }
+    const server = useMemo(() => presentControlTowerAlerts(serverRecords ?? [], backlog.items, members),
+        [serverRecords, backlog.items, members]);
+    const { rows, log, graphAlerts: alerts } = connected ? server : { rows: demoRows, log: demoLog, graphAlerts: demoAlerts };
     const currentAlert = rows.find(({ id }) => id === alertId);
     const impactItem = showImpact ? currentAlert?.item.id : null;
     const assignees = useMemo(() => workItemAssignees(project, members), [project, members]);
+    const searchableTasks = useMemo(() => backlog.items.filter(usesTaskReview), [backlog.items]);
     const filterOptions = useMemo(() => graphFilterOptions(backlog.items, assignees, keyFor), [backlog.items, assignees, keyFor]);
-    const graph = useMemo(() => {
-        if (impactItem) return dependencyGraph(backlog.items, "", null);
+    const filteredGraph = useMemo(() => {
         const matches = matchingGraphItems(backlog.items, alerts, alertFilter, workFilters, assignees);
         return dependencyGraph(backlog.items, activeSprint, matches);
-    }, [backlog.items, activeSprint, alertFilter, alerts, impactItem, workFilters, assignees]);
+    }, [backlog.items, activeSprint, alertFilter, alerts, workFilters, assignees]);
+    const expanded = Boolean(impactItem || previewTask);
+    const graph = useMemo(() => expanded ? dependencyGraph(backlog.items, "", null) : filteredGraph,
+        [expanded, backlog.items, filteredGraph]);
     const impact = useMemo(() => impactItem ? downstreamPath(graph.dependents, impactItem) : null, [graph.dependents, impactItem]);
     const selected = graph.byId.get(selectedId);
 
@@ -224,7 +322,7 @@ export default function ProjectControlTower({ currentUser, project, members, sto
     }, [storageEmail, slug, isSampleProject, shared, logKey]);
 
     useEffect(() => {
-        if (savedLog === log) return;
+        if (connected || savedLog === demoLog) return;
         function persist() {
             const stored = readAlertLog(logKey);
             const next = reconcileAlertLog(stored, activeIds);
@@ -235,20 +333,68 @@ export default function ProjectControlTower({ currentUser, project, members, sto
         }
         if (navigator.locks) void navigator.locks.request(logKey, persist).catch(() => {});
         else queueMicrotask(persist);
-    }, [activeIds, logKey, savedLog, log]);
+    }, [activeIds, connected, logKey, savedLog, demoLog]);
 
     useEffect(() => {
-        if (!focusedTask) return;
-        const node = [...viewport.current.querySelectorAll("[data-work-item]")].find((element) => element.dataset.workItem === focusedTask.id);
-        node?.scrollIntoView({ block: "nearest", inline: "center" });
-    }, [focusedTask, graph]);
+        if (!connected) return;
+        const controller = new AbortController();
+        async function load() {
+            if (!seededAlertInputs.current) {
+                const seeded = await refreshGanttWorkItems(slug, () => ganttWorkItems(
+                    readBacklogState(storageEmail, slug, isSampleProject, shared), project, members, isSampleProject),
+                controller.signal, { seedAlertsOnly: true });
+                if (!seeded.error && !controller.signal.aborted) seededAlertInputs.current = true;
+            }
+            if (controller.signal.aborted) return;
+            const result = await refreshControlTowerAlerts(slug, controller.signal);
+            if (controller.signal.aborted) return;
+            if (Array.isArray(result.alerts)) {
+                setServerRecords((previous) => {
+                    const current = new Map((previous ?? []).map((record) => [record.id, record]));
+                    return result.alerts.map((incoming) => {
+                        const record = current.get(incoming.id);
+                        return record?.revision > incoming.revision ? record : incoming;
+                    });
+                });
+                setAlertSync({ attempt: alertRefresh, lastSuccess: new Date(), problem: null });
+                return;
+            }
+            if (result.status === 401 || result.status === 403) setServerRecords(null);
+            setAlertSync((previous) => ({ ...previous, attempt: alertRefresh,
+                problem: alertProblem(result.status, result.error || "Alerts could not be loaded. Try again.") }));
+        }
+        void load().catch(() => {
+            if (controller.signal.aborted) return;
+            const message = navigator.onLine ? "Alerts could not be loaded. Check your connection and try again."
+                : "You are offline. Reconnect to refresh alerts.";
+            setAlertSync((previous) => ({ ...previous, attempt: alertRefresh, problem: alertProblem(0, message) }));
+        });
+        return () => controller.abort();
+    }, [alertRefresh, connected, isSampleProject, members, project, shared, slug, storageEmail]);
+
+    function reloadAlerts() {
+        setAlertRefresh((previous) => previous + 1);
+    }
+
+    function restoreGraph() {
+        const position = savedViewport.current;
+        savedViewport.current = null;
+        setPreviewTask(null);
+        setShowImpact(false);
+        setNavigation(position ? { position } : null);
+    }
+
+    function rememberGraph() {
+        if (savedViewport.current) return;
+        const { scrollLeft: left, scrollTop: top } = viewport.current;
+        savedViewport.current = { left, top };
+    }
 
     function closeAlerts() {
         setAlertsOpen(false);
         setAlertId(null);
-        setShowImpact(false);
         setSelectedId(null);
-        setFocusedTask(null);
+        restoreGraph();
         alertsButton.current?.focus();
     }
 
@@ -256,10 +402,27 @@ export default function ProjectControlTower({ currentUser, project, members, sto
         setAlertId(row.id);
         setShowImpact(false);
         selectRelated(row.item.id);
-        setFocusedTask({ id: row.item.id });
     }
 
     async function transitionAlert(row, expectedStatus, owner, note) {
+        if (connected) {
+            const subject = owner && assignees.byId.get(owner)?.email;
+            if (owner && !subject) return "Choose an active assignee.";
+            try {
+                const result = await transitionControlTowerAlert(slug, row, expectedStatus, subject || null, note);
+                const updated = result.alert ?? (result.id ? result : null);
+                if (updated) {
+                    setServerRecords((previous) => previous?.map((record) =>
+                        record.id === row.id && record.revision <= updated.revision ? updated : record) ?? null);
+                }
+                if (!updated) reloadAlerts();
+                if (result.status === 409) return "Another session updated this alert. Review the latest status before submitting again.";
+                return result.error ? alertProblem(result.status, result.error).message : "";
+            } catch {
+                reloadAlerts();
+                return "Alert changes could not be confirmed. Review its current status and try again.";
+            }
+        }
         function commit() {
             const workspace = workspaceList(currentUser.email).find((item) => item.slug === slug && item.status === "ACTIVE");
             const currentProject = workspace && (readProject(currentUser.email, slug) ?? sampleProject(slug));
@@ -297,15 +460,17 @@ export default function ProjectControlTower({ currentUser, project, members, sto
     }
 
     function selectRelated(id) {
-        if (!graph.nodes.some(({ item }) => item.id === id)) {
-            setSprint("");
-            setAlertFilter("");
-            setWorkFilters({});
+        if (!filteredGraph.nodes.some(({ item }) => item.id === id)) {
+            rememberGraph();
+            setPreviewTask(id);
         }
         setSelectedId(id);
+        setNavigation({ id });
     }
 
     function resetViewportSelection() {
+        restoreGraph();
+        setNavigation(null);
         setSelectedId(null);
         viewport.current?.scrollTo({ top: 0, left: 0, behavior: "instant" });
     }
@@ -322,9 +487,27 @@ export default function ProjectControlTower({ currentUser, project, members, sto
 
     function closeDetails() {
         const node = [...viewport.current.querySelectorAll("[data-work-item]")].find((element) => element.dataset.workItem === selectedId);
-        node?.focus({ preventScroll: true });
+        if (previewTask) viewport.current.focus({ preventScroll: true });
+        else node?.focus({ preventScroll: true });
         setSelectedId(null);
+        restoreGraph();
     }
+
+    const range = {
+        label: "Due date range", icon: Calendar, value: workFilters.dueFrom || workFilters.dueTo,
+        onChange: () => {
+            setWorkFilters((previous) => ({ ...previous, dueFrom: "", dueTo: "" }));
+            resetViewportSelection();
+        },
+        control: <div className={styles.dateRange}>
+            <label>Due from<input type="date" value={workFilters.dueFrom ?? ""} max={workFilters.dueTo || undefined}
+                onChange={(event) => workFilter("dueFrom").onChange(event.target.value)} /></label>
+            <label>Due to<input type="date" value={workFilters.dueTo ?? ""} min={workFilters.dueFrom || undefined}
+                onChange={(event) => workFilter("dueTo").onChange(event.target.value)} /></label>
+            {workFilters.dueFrom && workFilters.dueTo && workFilters.dueFrom > workFilters.dueTo &&
+                <p role="status">The end date must be on or after the start date.</p>}
+        </div>,
+    };
 
     async function saveDetails(id, original, changes) {
         const key = backlogStorageKey(storageEmail, slug);
@@ -340,14 +523,21 @@ export default function ProjectControlTower({ currentUser, project, members, sto
                 actorId: actor?.id ?? currentUser.email,
             });
             if (result.error) return result;
-            if (!writeBacklogState(key, result.state, shared)) return { error: "Changes could not be saved. Try again." };
-            setBacklog(result.state);
+            const next = connected ? { ...result.state, items: markGanttAlertInputChanges(latest.items, result.state.items) } : result.state;
+            if (!writeBacklogState(key, next, shared)) return { error: "Changes could not be saved. Try again." };
+            setBacklog(next);
             if (changes.sprint !== undefined && changes.sprint !== activeSprint) setSprint("");
             return result;
         }
 
         try {
-            return shared && navigator.locks ? await navigator.locks.request(key, commit) : commit();
+            const result = shared && navigator.locks ? await navigator.locks.request(key, commit) : commit();
+            if (connected && !result.error) {
+                void refreshGanttWorkItems(slug, () => ganttWorkItems(
+                    readBacklogState(storageEmail, slug, isSampleProject, shared), project, members, isSampleProject))
+                    .then(reloadAlerts, reloadAlerts);
+            }
+            return result;
         } catch {
             return { error: "Changes could not be saved. Try again." };
         }
@@ -363,13 +553,26 @@ export default function ProjectControlTower({ currentUser, project, members, sto
                             {" · "}{graph.edges.length} {graph.edges.length === 1 ? "link" : "links"}</p>
                     </div>
                     <div className={styles.filters}>
+                        <GraphTaskSearch items={searchableTasks} keyFor={keyFor} onSelect={(id) => {
+                            if (alertsOpen) {
+                                setAlertsOpen(false);
+                                setAlertId(null);
+                                setShowImpact(false);
+                            }
+                            selectRelated(id);
+                        }} />
                         <button type="button" ref={alertsButton} className="devsphere-button" aria-expanded={alertsOpen}
                             onClick={() => {
                                 if (alertsOpen) closeAlerts();
-                                else { setSelectedId(null); setAlertsOpen(true); }
+                                else {
+                                    setSelectedId(null);
+                                    restoreGraph();
+                                    setAlertsOpen(true);
+                                    if (connected && !alertsLoading) reloadAlerts();
+                                }
                             }}>
                             <Bell size={14} aria-hidden="true" /> Alerts
-                            <span>{activeRows.filter(({ id }) => log[id]?.status !== "Resolved").length}</span>
+                            <span>{connected && !serverRecords ? "–" : rows.filter(({ id, active }) => active && log[id]?.status !== "Resolved").length}</span>
                         </button>
                         <GanttFilters menuLabel="Dependency Graph filters" sprint={{
                             label: "Sprint",
@@ -392,23 +595,58 @@ export default function ProjectControlTower({ currentUser, project, members, sto
                             epic: workFilter("epic", "Epic", Layers),
                             story: workFilter("story", "Story", BookOpen),
                             due: workFilter("due", "Due date", Calendar),
+                            range,
+                            severity: { ...workFilter("severity", "Alert severity", TriangleAlert), options: severityOptions },
                         }} />
                     </div>
+                    {expanded && <div className={styles.graphContext}>
+                        <span>{impact ? "Showing downstream impact" : "Showing a task outside the current filters"}</span>
+                        <button type="button" className="devsphere-button" onClick={() => {
+                            if (alertsOpen) alertsButton.current?.focus();
+                            else viewport.current?.focus({ preventScroll: true });
+                            setSelectedId(null);
+                            restoreGraph();
+                        }}><ArrowLeft size={13} aria-hidden="true" /> Return to filtered graph</button>
+                    </div>}
                 </header>
-                <div className={styles.frame}>
+                <div className={styles.frame} data-alerts-open={alertsOpen}>
                     <GraphCanvas graph={graph} alerts={alerts} selectedId={selected?.id} onSelect={(id) => {
-                        if (alertsOpen) closeAlerts();
-                        if (id === selectedId) closeDetails();
-                        else setSelectedId(id);
+                        if (alertsOpen) {
+                            setAlertsOpen(false);
+                            setAlertId(null);
+                            setShowImpact(false);
+                            selectRelated(id);
+                        } else if (id === selectedId) closeDetails();
+                        else {
+                            setSelectedId(id);
+                            setNavigation(null);
+                        }
                     }}
-                        keyFor={keyFor} viewport={viewport} sprint={activeSprint} impact={impact} />
+                        keyFor={keyFor} viewport={viewport} sprint={activeSprint} impact={impact} navigation={navigation}
+                        alertsOpen={alertsOpen} />
                     {alertsOpen && <ControlTowerAlerts rows={rows} row={currentAlert} log={log}
-                        keyFor={keyFor} slug={slug} connected={localBackend || usesGanttBackend(slug)}
-                        byId={graph.byId} path={impact} items={backlog.items} assignees={assignees} sprints={backlog.sprints}
+                        keyFor={keyFor} slug={slug} connected={connected}
+                        loading={alertsLoading} hasSnapshot={serverRecords !== null}
+                        sync={alertSync} onRefresh={reloadAlerts}
+                        byId={graph.byId} path={impact} items={backlog.items} assignees={assignees} sprints={backlog.sprints} today={today}
                         onSelect={openAlert} onClose={closeAlerts} onBack={() => {
-                            setAlertId(null); setShowImpact(false); setSelectedId(null); setFocusedTask(null);
+                            setAlertId(null);
+                            setSelectedId(null);
+                            restoreGraph();
                         }}
-                        onImpact={() => setShowImpact((shown) => !shown)} onSelectTask={(id) => setFocusedTask({ id })}
+                        onImpact={() => {
+                            if (showImpact && !previewTask) {
+                                restoreGraph();
+                            } else {
+                                rememberGraph();
+                                setShowImpact(!showImpact);
+                                setSelectedId(currentAlert.item.id);
+                                setNavigation({ id: currentAlert.item.id });
+                            }
+                        }} onSelectTask={(id) => {
+                            setSelectedId(id);
+                            setNavigation({ id });
+                        }}
                         onTransition={transitionAlert} />}
                     {!alertsOpen && selected && <TaskInspector item={selected} graph={graph} keyFor={keyFor} slug={slug}
                         alerts={alerts.get(selected.id)}
