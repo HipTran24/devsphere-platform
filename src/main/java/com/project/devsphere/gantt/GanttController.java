@@ -1,6 +1,7 @@
 package com.project.devsphere.gantt;
 
 import jakarta.servlet.http.HttpServletRequest;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.sql.ResultSet;
@@ -17,10 +18,15 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Isolation;
@@ -35,19 +41,45 @@ import tools.jackson.databind.ObjectMapper;
 class GanttController {
     private final JdbcTemplate db;
     private final ObjectMapper json;
+    private final ControlTowerAlertStore alerts;
+    private final ProjectReportStore reports;
+    private final GitHubInstallation githubInstallation;
+    private final ProjectGitHubStore github;
+    private final GitHubSync githubSync;
+    private final GitHubIdentity githubIdentity;
+    private final GitHubReviews githubReviews;
+    private final GitHubQualityGate githubGate;
+    private final TaskHandoffs handoffs;
+    private final TaskCriteria taskCriteria;
+    private final GitHubAiReview githubAi;
     private final String fixtureProject;
     private final String fixtureSubject;
     private final String fixtureAuthorization;
     private final String fixtureClientSubject;
     private final String fixtureClientAuthorization;
 
-    GanttController(JdbcTemplate db, ObjectMapper json, @Value("${devsphere.gantt.fixture-project:}") String fixtureProject,
+    GanttController(JdbcTemplate db, ObjectMapper json, ControlTowerAlertStore alerts, ProjectReportStore reports,
+                    GitHubInstallation githubInstallation, ProjectGitHubStore github, GitHubSync githubSync,
+                    GitHubIdentity githubIdentity, GitHubReviews githubReviews, GitHubQualityGate githubGate, TaskHandoffs handoffs, GitHubAiReview githubAi,
+                    TaskCriteria taskCriteria,
+                    @Value("${devsphere.gantt.fixture-project:}") String fixtureProject,
                     @Value("${devsphere.gantt.fixture-subject:}") String fixtureSubject,
                     @Value("${devsphere.gantt.fixture-password:}") String fixturePassword,
                     @Value("${devsphere.gantt.fixture-client-subject:}") String fixtureClientSubject,
                     @Value("${devsphere.gantt.fixture-client-password:}") String fixtureClientPassword) {
         this.db = db;
         this.json = json;
+        this.alerts = alerts;
+        this.reports = reports;
+        this.githubInstallation = githubInstallation;
+        this.github = github;
+        this.githubSync = githubSync;
+        this.githubIdentity = githubIdentity;
+        this.githubReviews = githubReviews;
+        this.githubGate = githubGate;
+        this.handoffs = handoffs;
+        this.taskCriteria = taskCriteria;
+        this.githubAi = githubAi;
         this.fixtureProject = fixtureProject;
         this.fixtureSubject = fixtureSubject;
         this.fixtureAuthorization = basicAuthorization(fixtureSubject, fixturePassword);
@@ -57,9 +89,14 @@ class GanttController {
 
     record Project(long revision, Long baselineVersion) {}
     record Task(String id, String key, String title, LocalDate plannedStart, LocalDate plannedEnd, boolean frozen, boolean closed,
-                String milestoneId, String assignee, String type, String sprint) {
+                String milestoneId, String assignee, String type, String sprint, String deliveryKind) {
+        Task(String id, String key, String title, LocalDate plannedStart, LocalDate plannedEnd, boolean frozen, boolean closed,
+             String milestoneId, String assignee, String type, String sprint) {
+            this(id, key, title, plannedStart, plannedEnd, frozen, closed, milestoneId, assignee, type, sprint, null);
+        }
+
         WorkItem workItem() {
-            return new WorkItem(id, key, title, assignee, type, sprint, closed, null);
+            return new WorkItem(id, key, title, assignee, type, sprint, closed, null, null, null);
         }
     }
     record Milestone(String id, String code, String name, String description, LocalDate dueDate,
@@ -73,27 +110,32 @@ class GanttController {
     record Snapshot(long revision, List<Task> tasks, History scheduleHistory, List<Milestone> milestones,
                     boolean workItemSync, Map<String, List<String>> dependencies, boolean criticalPathImpact,
                     boolean scheduleProposals, boolean applyScheduleProposal, boolean milestoneReviews,
-                    CriticalPathImpact.Forecast forecast, List<String> archivedWorkItemIds) {}
+                    CriticalPathImpact.Forecast forecast, List<String> archivedWorkItemIds,
+                    Map<String, ControlTowerAlertStore.Input> alertInputs, String alertTimezone) {}
     record Edit(Long expectedRevision, LocalDate plannedStart, LocalDate plannedEnd) {}
     record Freeze(Long expectedRevision, Boolean frozen) {}
     record Baseline(Long expectedRevision, Long version) {}
     record MilestoneEdit(Long expectedRevision, String milestoneId, String name, String description, LocalDate dueDate,
                          List<String> taskIds, Boolean confirmTransfers) {}
     record WorkItem(String id, String key, String title, String assignee, String type, String sprint, Boolean closed,
-                    List<String> dependencyIds) {
-        WorkItem metadata() { return new WorkItem(id, key, title, assignee, type, sprint, closed, null); }
+                    List<String> dependencyIds, ControlTowerAlertStore.Input alertInput, String deliveryKind) {
+        WorkItem metadata() { return new WorkItem(id, key, title, assignee, type, sprint, closed, null, null, null); }
+        WorkItem withClosed(boolean value) { return new WorkItem(id, key, title, assignee, type, sprint, value, dependencyIds, alertInput, deliveryKind); }
     }
-    record WorkItemSync(Long expectedRevision, List<WorkItem> items, List<String> deletedIds) {}
+    record WorkItemSync(Long expectedRevision, List<WorkItem> items, List<String> deletedIds, String alertTimezone) {}
     record ProposedSchedule(String taskId, LocalDate plannedStart, LocalDate plannedEnd) {}
     record CriticalPathRequest(Long expectedRevision, List<String> itemIds, ProposedSchedule proposed) {}
     record CriticalPathResponse(long revision, Long version, CriticalPath.Result analysis) {}
     record CriticalPathImpactResponse(long revision, Long version, CriticalPathImpact.Preview impact) {}
     record DraftRequest(Long expectedRevision, String draftToken, List<String> itemIds, List<ProposedSchedule> changes) {}
+    record OptimizeRequest(Long expectedRevision, String taskId, LocalDate asOf, List<AlertScheduleOptimizer.Work> work) {}
+    record OptimizationProblem(String outcome, String message) {}
     record DraftDiscard(String draftToken) {}
     record DraftApply(Long expectedRevision, String draftToken, Boolean confirmed) {}
     record DraftRow(String taskId, String key, String title, LocalDate currentStart, LocalDate currentEnd,
                     LocalDate plannedStart, LocalDate plannedEnd) {}
-    record Draft(String token, long baseRevision, Long baseVersion, List<DraftRow> rows, CriticalPathImpact.Comparison impact) {}
+    record Draft(String token, long baseRevision, Long baseVersion, List<DraftRow> rows,
+                 CriticalPathImpact.Comparison impact, String sourceTaskKey) {}
     record DraftState(long revision, Draft draft) {}
     record AppliedDraft(long revision, long version, Snapshot snapshot) {}
     record AppliedDraftReceipt(String draftToken, long baseRevision, AppliedDraft result) {}
@@ -116,6 +158,381 @@ class GanttController {
     record ClientMilestone(String id, String status, long event, MilestonePublication publication, String feedback,
                            String reviewedAt, List<ClientReviewDecision> previousReviews) {}
     record ReviewConflict(String message) {}
+
+    record GitHubConnection(String repository, long workflowId) {}
+    record GitHubLink(String activityId, String taskId) {}
+    record GitHubAccountAction(String action, String state, String code) {}
+    record GitHubGateRequest(long number, String sha) {}
+    record GitHubAiRequest(String activityId, String sha) {}
+    record GitHubAiPolicy(boolean enabled) {}
+    record GitHubAiResolution(String activityId, String sha, int index, String reason) {}
+    record ReviewBusinessContext(boolean canManage, GitHubAiReview.BusinessContext context) {}
+    record ReviewBusinessContextUpdate(long number, GitHubAiReview.BusinessContext context) {}
+
+    @GetMapping("/github/review-context")
+    ResponseEntity<?> reviewContext(@PathVariable String project, @RequestParam long number, HttpServletRequest request) {
+        String actor = subject(project, request);
+        if (actor == null) return unauthorized();
+        boolean pm = "PM".equals(role(project, actor));
+        github.details(project, "pr:" + number);
+        return ResponseEntity.ok(new ReviewBusinessContext(pm, githubAi.businessContext(project, number)));
+    }
+
+    @PostMapping("/github/review-context")
+    ResponseEntity<?> changeReviewContext(@PathVariable String project, @RequestBody ReviewBusinessContextUpdate body,
+                                         HttpServletRequest request) {
+        String actor = subject(project, request);
+        if (actor == null) return unauthorized();
+        requireManager(project, actor);
+        if (body.context() == null) throw failure(HttpStatus.BAD_REQUEST, "Provide the review context.");
+        return ResponseEntity.ok(new ReviewBusinessContext(true, githubAi.saveBusinessContext(project, body.number(), body.context(), actor)));
+    }
+
+    @PostMapping("/github/ai-resolution")
+    ResponseEntity<?> resolveAiFinding(@PathVariable String project, @RequestBody GitHubAiResolution body, HttpServletRequest request) {
+        String actor = subject(project, request);
+        if (actor == null) return unauthorized();
+        requireManager(project, actor);
+        if (body.activityId() == null) throw failure(HttpStatus.BAD_REQUEST, "Choose the reviewed activity.");
+        return ResponseEntity.ok(githubAi.resolve(project, body.activityId(), body.sha(), body.index(), body.reason(), actor));
+    }
+
+    @GetMapping("/github/ai-review")
+    ResponseEntity<?> aiReview(@PathVariable String project, @RequestParam String activityId, HttpServletRequest request) {
+        String actor = subject(project, request);
+        if (actor == null) return unauthorized();
+        return ResponseEntity.ok(githubAi.view(project, activityId, "PM".equals(role(project, actor))));
+    }
+
+    @PutMapping("/github/ai-review")
+    ResponseEntity<?> setAiReview(@PathVariable String project, @RequestBody GitHubAiPolicy policy, HttpServletRequest request) {
+        String actor = subject(project, request);
+        if (actor == null) return unauthorized();
+        requireManager(project, actor);
+        return ResponseEntity.ok(githubAi.setEnabled(project, policy.enabled()));
+    }
+
+    @PostMapping("/github/ai-review")
+    ResponseEntity<?> runAiReview(@PathVariable String project, @RequestBody GitHubAiRequest review, HttpServletRequest request) {
+        String actor = subject(project, request);
+        if (actor == null) return unauthorized();
+        role(project, actor);
+        if (review.activityId() == null) throw failure(HttpStatus.BAD_REQUEST, "Choose a commit or pull request.");
+        return ResponseEntity.ok(githubAi.reviewAndReport(project, review.activityId(), review.sha()));
+    }
+
+    @GetMapping("/github/gate")
+    ResponseEntity<?> githubGate(@PathVariable String project, @RequestParam long number, HttpServletRequest request) {
+        String actor = subject(project, request);
+        if (actor == null) return unauthorized();
+        boolean manager = "PM".equals(role(project, actor));
+        var policy = githubGate.policy(project);
+        return ResponseEntity.ok(new GitHubGateView(manager, policy, githubGate.evaluate(project, number)));
+    }
+
+    record GitHubGateView(boolean canManage, GitHubQualityGate.Policy policy, GitHubQualityGate.Result result) {}
+    record GitHubOperations(String installationUrl, List<ProjectGitHubStore.Operation> history, GitHubInstallation.InstallationInfo installation) {}
+    record GitHubDeliveryRetry(String deliveryId) {}
+    record ReviewerOptions(List<String> candidates, List<String> requested) {}
+    record ReviewerRequest(long number, String login) {}
+
+    @GetMapping("/github/reviewers")
+    ResponseEntity<?> githubReviewers(@PathVariable String project, @RequestParam long number, HttpServletRequest request) {
+        String actor = subject(project, request);
+        if (actor == null) return unauthorized();
+        boolean pm = "PM".equals(role(project, actor));
+        var details = github.details(project, "pr:" + number);
+        return ResponseEntity.ok(new ReviewerOptions(pm ? githubReviews.candidates(project, number).stream()
+                .map(GitHubReviews.Candidate::login).toList() : List.of(),
+                githubInstallation.requestedReviewers(project, details.repository(), number)));
+    }
+
+    @PostMapping("/github/reviewers")
+    ResponseEntity<?> requestGitHubReviewer(@PathVariable String project, @RequestBody ReviewerRequest body, HttpServletRequest request) {
+        String actor = subject(project, request);
+        if (actor == null) return unauthorized();
+        requireManager(project, actor);
+        var details = github.details(project, "pr:" + body.number());
+        var reviewer = githubReviews.candidates(project, body.number()).stream()
+                .filter(candidate -> candidate.login().equalsIgnoreCase(body.login())).findFirst()
+                .orElseThrow(() -> failure(HttpStatus.UNPROCESSABLE_CONTENT, "Choose a linked project Developer other than the author."));
+        githubInstallation.requestReviewer(project, details.repository(), body.number(), reviewer);
+        return ResponseEntity.ok(new ReviewerOptions(githubReviews.candidates(project, body.number()).stream().map(GitHubReviews.Candidate::login).toList(),
+                githubInstallation.requestedReviewers(project, details.repository(), body.number())));
+    }
+
+    @PostMapping("/github/delivery-retry")
+    ResponseEntity<?> retryGitHubDelivery(@PathVariable String project, @RequestBody GitHubDeliveryRetry body, HttpServletRequest request) {
+        String actor = subject(project, request);
+        if (actor == null) return unauthorized();
+        requireManager(project, actor);
+        github.retryDelivery(project, body.deliveryId());
+        return ResponseEntity.accepted().body(new GitHubOperations(githubInstallation.installationUrl(), github.operations(project), null));
+    }
+
+    @GetMapping("/github/criteria")
+    ResponseEntity<?> githubTaskCriteria(@PathVariable String project, @RequestParam String taskId, HttpServletRequest request) {
+        String actor = subject(project, request);
+        if (actor == null) return unauthorized();
+        role(project, actor);
+        return ResponseEntity.ok(taskCriteria.view(project, taskId));
+    }
+
+    @PostMapping("/github/criteria")
+    ResponseEntity<?> changeGitHubTaskCriteria(@PathVariable String project, @RequestBody TaskCriteria.Request body, HttpServletRequest request) {
+        String actor = subject(project, request);
+        if (actor == null) return unauthorized();
+        return ResponseEntity.ok(taskCriteria.change(project, actor, role(project, actor), body));
+    }
+
+    @GetMapping("/github/handoff")
+    ResponseEntity<?> taskHandoff(@PathVariable String project, @RequestParam(required = false) String taskId, HttpServletRequest request) {
+        String actor = subject(project, request);
+        if (actor == null) return unauthorized();
+        role(project, actor);
+        return ResponseEntity.ok(handoffs.view(project, taskId));
+    }
+
+    @PostMapping("/github/handoff")
+    ResponseEntity<?> changeTaskHandoff(@PathVariable String project, @RequestBody TaskHandoffs.Request body, HttpServletRequest request) {
+        String actor = subject(project, request);
+        if (actor == null) return unauthorized();
+        return ResponseEntity.ok(handoffs.change(project, actor, role(project, actor), body));
+    }
+
+    @GetMapping("/github/operations")
+    ResponseEntity<?> githubOperations(@PathVariable String project, HttpServletRequest request) {
+        String actor = subject(project, request);
+        if (actor == null) return unauthorized();
+        requireManager(project, actor);
+        return ResponseEntity.ok(new GitHubOperations(githubInstallation.installationUrl(), github.operations(project),
+                githubInstallation.installationInfo(project, github.repository(project))));
+    }
+
+    @PutMapping("/github/gate")
+    ResponseEntity<?> saveGitHubGate(@PathVariable String project, @RequestBody GitHubQualityGate.Policy policy,
+                                     HttpServletRequest request) {
+        String actor = subject(project, request);
+        if (actor == null) return unauthorized();
+        requireManager(project, actor);
+        return ResponseEntity.ok(githubGate.savePolicy(project, policy));
+    }
+
+    @PostMapping("/github/gate")
+    ResponseEntity<?> publishGitHubGate(@PathVariable String project, @RequestBody GitHubGateRequest body,
+                                        HttpServletRequest request) {
+        String actor = subject(project, request);
+        if (actor == null) return unauthorized();
+        requireManager(project, actor);
+        return ResponseEntity.ok(githubGate.publish(project, body.number(), body.sha()));
+    }
+
+    @GetMapping("/github/account")
+    ResponseEntity<?> githubAccount(@PathVariable String project, HttpServletRequest request) {
+        String actor = subject(project, request);
+        if (actor == null) return unauthorized();
+        role(project, actor);
+        return ResponseEntity.ok(githubIdentity.account(actor));
+    }
+
+    @PostMapping("/github/account")
+    ResponseEntity<?> githubAccountAction(@PathVariable String project, @RequestBody GitHubAccountAction body, HttpServletRequest request) {
+        String actor = subject(project, request);
+        if (actor == null) return unauthorized();
+        role(project, actor);
+        String action = body.action();
+        if ("start".equals(action)) return ResponseEntity.ok(githubIdentity.start(project, actor));
+        if ("complete".equals(action)) return ResponseEntity.ok(githubIdentity.complete(project, actor, body.state(), body.code()));
+        if ("unlink".equals(action)) return ResponseEntity.ok(githubIdentity.unlink(actor));
+        throw failure(HttpStatus.BAD_REQUEST, "Choose a GitHub account action.");
+    }
+
+    @GetMapping("/github/reviews")
+    ResponseEntity<?> githubReviews(@PathVariable String project, @RequestParam long number, HttpServletRequest request) {
+        String actor = subject(project, request);
+        if (actor == null) return unauthorized();
+        role(project, actor);
+        var details = github.details(project, "pr:" + number);
+        return ResponseEntity.ok(githubReviews.summary(project, details.repository(), details.item().activity()));
+    }
+
+    @GetMapping("/github")
+    ResponseEntity<?> githubOverview(@PathVariable String project, @RequestParam(required = false) String taskId,
+                                     @RequestParam(required = false) String tab, @RequestParam(required = false) String search,
+                                     @RequestParam(required = false) String status, @RequestParam(defaultValue = "1") int page,
+                                     HttpServletRequest request) {
+        String actor = subject(project, request);
+        if (actor == null) return unauthorized();
+        boolean manager = "PM".equals(role(project, actor));
+        var result = github.overview(project, githubInstallation.configured(project), manager, taskId, tab, search, status, page);
+        if (!manager && result.repository() != null && taskId == null && "unlinked".equals(tab)) {
+            return ResponseEntity.ok(new ProjectGitHubStore.Overview(result.configured(), result.repository(), result.items(),
+                    github.assignedTasks(project, actor), result.health(), result.page()));
+        }
+        return ResponseEntity.ok(result);
+    }
+
+    @GetMapping("/github/health")
+    ResponseEntity<?> githubHealth(@PathVariable String project, HttpServletRequest request) {
+        String actor = subject(project, request);
+        if (actor == null) return unauthorized();
+        role(project, actor);
+        return ResponseEntity.ok(github.health(project));
+    }
+
+    @PostMapping("/github/sync")
+    ResponseEntity<?> synchronizeGitHub(@PathVariable String project, HttpServletRequest request) {
+        String actor = subject(project, request);
+        if (actor == null) return unauthorized();
+        requireManager(project, actor);
+        return ResponseEntity.accepted().body(githubSync.start(project));
+    }
+
+    @GetMapping("/github/details")
+    ResponseEntity<?> githubDetails(@PathVariable String project, @RequestParam String activityId, HttpServletRequest request) {
+        String actor = subject(project, request);
+        if (actor == null) return unauthorized();
+        role(project, actor);
+        return ResponseEntity.ok(github.details(project, activityId));
+    }
+
+    @GetMapping("/github/run")
+    ResponseEntity<?> githubRun(@PathVariable String project, @RequestParam long number,
+                                 @RequestParam(required = false) Long artifactId, @RequestParam(required = false) Integer attempt,
+                                 HttpServletRequest request) {
+        String actor = subject(project, request);
+        if (actor == null) return unauthorized();
+        role(project, actor);
+        var latest = github.details(project, "workflow:" + number);
+        var details = attempt != null && attempt != latest.item().activity().attempt()
+                ? github.runAttempt(project, number, attempt) : latest;
+        var run = details.item().activity();
+        boolean archived = latest.item().activity().attempt() != run.attempt();
+        if (artifactId == null) {
+            var results = githubInstallation.runDetails(project, details.repository(), run.number(), run.attempt());
+            var artifacts = results.artifacts().stream().filter(artifact -> GitHubInstallation.attemptArtifactName(artifact.name(), run.attempt())
+                    || (!archived && !artifact.name().matches("devsphere-(tests|lint|security)-[0-9]+"))).toList();
+            return ResponseEntity.ok(new GitHubInstallation.RunDetails(results.jobs(), artifacts));
+        }
+        var saved = github.evidence(project, run, artifactId);
+        if (saved != null) return ResponseEntity.ok(saved);
+        boolean verified = githubInstallation.isAttemptArtifact(project, details.repository(), run, artifactId);
+        if (archived && !verified) throw failure(HttpStatus.NOT_FOUND, "This artifact is not verified for the selected attempt.");
+        var summary = githubInstallation.artifactSummary(project, details.repository(), run.number(), artifactId);
+        if (verified) {
+            github.saveEvidence(project, run, artifactId, summary);
+        }
+        return ResponseEntity.ok(summary);
+    }
+
+    @GetMapping("/github/repositories")
+    ResponseEntity<?> githubRepositories(@PathVariable String project, @RequestParam(required = false) String repository,
+                                         HttpServletRequest request) {
+        String actor = subject(project, request);
+        if (actor == null) return unauthorized();
+        requireManager(project, actor);
+        return ResponseEntity.ok(repository == null ? githubInstallation.repositories(project) : githubInstallation.workflows(project, repository));
+    }
+
+    @PutMapping("/github/repository")
+    ResponseEntity<?> connectGitHub(@PathVariable String project, @RequestBody GitHubConnection body, HttpServletRequest request) {
+        String actor = subject(project, request);
+        if (actor == null) return unauthorized();
+        requireManager(project, actor);
+        github.connect(project, githubInstallation.verify(project, body.repository(), body.workflowId()));
+        return ResponseEntity.ok(github.overview(project, true, true, null));
+    }
+
+    @PutMapping("/github/link")
+    ResponseEntity<?> linkGitHubActivity(@PathVariable String project, @RequestBody GitHubLink body, HttpServletRequest request) {
+        String actor = subject(project, request);
+        if (actor == null) return unauthorized();
+        boolean manager = "PM".equals(role(project, actor));
+        github.link(project, body.activityId(), body.taskId(), manager ? null : actor);
+        return ResponseEntity.ok(github.overview(project, githubInstallation.configured(project), manager, null));
+    }
+
+    @GetMapping("/github/readiness")
+    ResponseEntity<?> githubReadiness(@PathVariable String project, @RequestParam String taskId, @RequestParam long number,
+                                      HttpServletRequest request) {
+        String actor = subject(project, request);
+        if (actor == null) return unauthorized();
+        role(project, actor);
+        return ResponseEntity.ok(github.readiness(project, taskId, number));
+    }
+
+    @GetMapping("/reports")
+    @Transactional(readOnly = true)
+    public ResponseEntity<?> listReports(@PathVariable String project, HttpServletRequest request) {
+        String actor = subject(project, request);
+        if (actor == null) return unauthorized();
+        requireManager(project, actor);
+        return ResponseEntity.ok(reports.list(project));
+    }
+
+    @PutMapping("/reports")
+    @Transactional
+    public ResponseEntity<?> saveReport(@PathVariable String project, @RequestBody ProjectReportStore.Save input,
+                                         HttpServletRequest request) {
+        String actor = subject(project, request);
+        if (actor == null) return unauthorized();
+        requireManager(project, actor);
+        findProject(project, true);
+        return reportResponse(reports.save(project, actor, input));
+    }
+
+    @PostMapping("/reports/{id}/{action:approve|publish}")
+    @Transactional
+    public ResponseEntity<?> transitionReport(@PathVariable String project, @PathVariable UUID id, @PathVariable String action,
+                                               @RequestBody ProjectReportStore.Action input, HttpServletRequest request) {
+        String actor = subject(project, request);
+        if (actor == null) return unauthorized();
+        requireManager(project, actor);
+        findProject(project, true);
+        var next = action.equals("approve") ? ProjectReportStore.Status.APPROVED : ProjectReportStore.Status.PUBLISHED;
+        return reportResponse(reports.transition(project, actor, id, input, next));
+    }
+
+    @GetMapping("/client-reports")
+    @Transactional(readOnly = true)
+    public ResponseEntity<?> listClientReports(@PathVariable String project, HttpServletRequest request) {
+        String actor = subject(project, request);
+        if (actor == null) return unauthorized();
+        requireClient(project, actor);
+        return ResponseEntity.ok(reports.published(project));
+    }
+
+    @GetMapping("/{scope:reports|client-reports}/{id}/exports/{format:pdf|xlsx}")
+    @Transactional(readOnly = true)
+    public ResponseEntity<?> downloadReport(@PathVariable String project, @PathVariable String scope,
+                                            @PathVariable UUID id, @PathVariable String format,
+                                            HttpServletRequest request) throws IOException {
+        String actor = subject(project, request);
+        if (actor == null) return unauthorized();
+        ProjectReportExport.Document document;
+        if ("client-reports".equals(scope)) {
+            requireClient(project, actor);
+            document = ProjectReportExport.client(reports.clientExport(project, id));
+        } else {
+            requireManager(project, actor);
+            document = ProjectReportExport.manager(reports.managerExport(project, id));
+        }
+        boolean pdf = "pdf".equals(format);
+        byte[] bytes = pdf ? ProjectReportExport.pdf(document) : ProjectReportExport.xlsx(document);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
+                        .filename(document.filename(format)).build().toString())
+                .header("X-Content-Type-Options", "nosniff")
+                .contentType(pdf ? MediaType.APPLICATION_PDF
+                        : MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                .body(bytes);
+    }
+
+    private ResponseEntity<?> reportResponse(ProjectReportStore.Result result) {
+        return result.conflict() ? ResponseEntity.status(HttpStatus.CONFLICT).body(
+                Map.of("message", "This report changed in another session or is no longer editable.", "latest", result.report()))
+                : ResponseEntity.ok(result.report());
+    }
 
     @GetMapping
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -463,6 +880,7 @@ class GanttController {
                     || (item.assignee() != null && (item.assignee().isBlank() || item.assignee().length() > 254))
                     || !("Task".equals(item.type()) || "Bug".equals(item.type()) || "Subtask".equals(item.type()))
                     || item.closed() == null || !ids.add(item.id())
+                    || (item.deliveryKind() != null && !List.of("", "code", "manual").contains(item.deliveryKind()))
                     || (item.dependencyIds() != null && !validIds(item.dependencyIds()))) {
                 throw failure(HttpStatus.BAD_REQUEST, "Supply valid, distinct Task, Bug or Subtask metadata.");
             }
@@ -499,7 +917,8 @@ class GanttController {
                 }
             }
         }
-        boolean changed = false;
+        boolean changed = alerts.updateTimezone(project, change.alertTimezone());
+        var alertInputs = alerts.inputs(project);
         var workItemChanges = new ArrayList<WorkItemChange>();
         for (String id : deletedIds) {
             Task task = tasks.get(id);
@@ -509,7 +928,11 @@ class GanttController {
                 changed = true;
             }
         }
-        for (WorkItem item : change.items()) {
+        var sharedHandoffs = new HashMap<String, TaskHandoffs.Event>();
+        handoffs.view(project, null).events().forEach(event -> sharedHandoffs.put(event.taskId(), event));
+        for (WorkItem supplied : change.items()) {
+            var handoff = sharedHandoffs.get(supplied.id());
+            WorkItem item = handoff == null ? supplied : supplied.withClosed("Done".equals(handoff.status()));
             Task previous = tasks.get(item.id());
             if (archived.contains(item.id())) {
                 db.update("delete from gantt_archived_work_items where project_id = ? and task_id = ?", project, item.id());
@@ -525,6 +948,14 @@ class GanttController {
                 }
                 changed = true;
             }
+            if (item.deliveryKind() != null && (handoff == null || "In progress".equals(handoff.status()))) {
+                String kind = item.deliveryKind().isBlank() ? null : item.deliveryKind();
+                if (db.update("""
+                        update gantt_work_item_context set definition_kind = ? where project_id = ? and task_id = ?
+                        and definition_kind is distinct from ?
+                        """, kind, project, item.id(), kind) > 0) changed = true;
+            }
+            if (alerts.updateInput(project, item.id(), item.alertInput(), alertInputs.get(item.id()))) changed = true;
             if (item.dependencyIds() != null) {
                 var links = updatedDependencies.get(item.id());
                 if (!links.equals(dependencies.getOrDefault(item.id(), List.of()))) {
@@ -547,7 +978,48 @@ class GanttController {
             }
         }
         Project updated = changed ? advance(project, current, current.baselineVersion()) : current;
+        if (changed) scanAlerts(project, actor);
         return ResponseEntity.ok(snapshot(project, updated, actor, role));
+    }
+
+    @GetMapping("/control-tower/alerts")
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public ResponseEntity<?> listAlerts(@PathVariable String project, HttpServletRequest request) {
+        String actor = subject(project, request);
+        if (actor == null) return unauthorized();
+        requireManager(project, actor);
+        return ResponseEntity.ok(alerts.read(project));
+    }
+
+    @PostMapping("/control-tower/alerts/refresh")
+    @Transactional
+    public ResponseEntity<?> refreshAlerts(@PathVariable String project, HttpServletRequest request) {
+        String actor = subject(project, request);
+        if (actor == null) return unauthorized();
+        requireManager(project, actor);
+        findProject(project, true);
+        scanAlerts(project, actor);
+        return ResponseEntity.ok(alerts.read(project));
+    }
+
+    @PatchMapping("/control-tower/alerts/{alertId}/status")
+    @Transactional
+    public ResponseEntity<?> transitionAlert(@PathVariable String project, @PathVariable String alertId,
+                                             @RequestBody ControlTowerAlertStore.Change change, HttpServletRequest request) {
+        String actor = subject(project, request);
+        if (actor == null) return unauthorized();
+        requireManager(project, actor);
+        findProject(project, true);
+        scanAlerts(project, actor);
+        var result = alerts.transition(project, alertId, actor, change);
+        if (result.stale()) return ResponseEntity.status(HttpStatus.CONFLICT).body(new ControlTowerAlertStore.Conflict(
+                "This alert changed. Review its current status and try again.", result.alert()));
+        return ResponseEntity.ok(result.alert());
+    }
+
+    private void scanAlerts(String project, String actor) {
+        alerts.scan(project, listTasks(project, actor, true, true), new HashSet<>(archivedWorkItemIds(project)),
+                listDependencies(project, true));
     }
 
     private static boolean reachesPredecessor(String start, String target, Map<String, List<String>> dependencies) {
@@ -575,7 +1047,7 @@ class GanttController {
                     """, item.key(), item.title(), item.assignee(), item.closed(), project, item.id());
         }
         if (previous == null || previous.type() == null) {
-            db.update("insert into gantt_work_item_context values (?, ?, ?, ?)",
+            db.update("insert into gantt_work_item_context (project_id, task_id, work_item_type, sprint_name) values (?, ?, ?, ?)",
                     project, item.id(), item.type(), item.sprint());
         } else if (!Objects.equals(previous.sprint(), item.sprint()) || !Objects.equals(previous.type(), item.type())) {
             db.update("""
@@ -649,6 +1121,37 @@ class GanttController {
         return prepareScheduleProposal(project, input, request, true);
     }
 
+    @PostMapping("/schedule-proposal/optimize")
+    @Transactional
+    public ResponseEntity<?> optimizeScheduleProposal(@PathVariable String project, @RequestBody OptimizeRequest input,
+                                                      HttpServletRequest request) {
+        String actor = subject(project, request);
+        if (actor == null) return unauthorized();
+        String role = requireManager(project, actor);
+        if (input.expectedRevision() == null || input.taskId() == null || input.taskId().isBlank()
+                || input.taskId().length() > 120 || input.asOf() == null
+                || input.asOf().getYear() < 1 || input.asOf().getYear() > 9999 || input.work() == null) {
+            return ResponseEntity.badRequest().body(new ReviewConflict("Choose an alert task and supply the current planning inputs."));
+        }
+        Project current = findProject(project, true);
+        if (input.expectedRevision() != current.revision()) return stale(project, current, actor, role);
+        if (findDraft(project, actor) != null) {
+            return conflict("Review or discard your existing schedule draft before optimizing again.", project, current, actor, role);
+        }
+        var tasks = new HashMap<String, Task>();
+        listTasks(project, actor, true).forEach(task -> tasks.put(task.id(), task));
+        var dependencies = listDependencies(project);
+        try {
+            var changes = AlertScheduleOptimizer.plan(input.taskId(), input.asOf(), tasks, dependencies, input.work());
+            var draft = buildDraft(project, actor, current, changes, tasks.keySet(), tasks, dependencies,
+                    UUID.randomUUID().toString(), tasks.get(input.taskId()).key());
+            saveDraft(project, actor, draft, false);
+            return ResponseEntity.ok(new DraftState(current.revision(), draft));
+        } catch (AlertScheduleOptimizer.Rejected rejected) {
+            return ResponseEntity.unprocessableContent().body(new OptimizationProblem(rejected.outcome, rejected.getMessage()));
+        }
+    }
+
     private ResponseEntity<?> prepareScheduleProposal(String project, DraftRequest input, HttpServletRequest request, boolean save) {
         String actor = subject(project, request);
         if (actor == null) return unauthorized();
@@ -666,13 +1169,25 @@ class GanttController {
         if (existing != null && existing.baseRevision() != current.revision()) {
             throw failure(HttpStatus.CONFLICT, "Schedule changed. Discard the old draft before creating a new one.");
         }
+        if (existing != null && existing.sourceTaskKey() != null) {
+            throw failure(HttpStatus.CONFLICT, "Discard the optimized draft before editing dates manually.");
+        }
         var tasks = new HashMap<String, Task>();
         listTasks(project, actor, true).forEach(task -> tasks.put(task.id(), task));
+        var token = save ? UUID.randomUUID().toString() : input.draftToken();
+        var draft = buildDraft(project, actor, current, input.changes(), new HashSet<>(input.itemIds()), tasks,
+                listDependencies(project), token, null);
+        if (save) saveDraft(project, actor, draft, existing != null);
+        return ResponseEntity.ok(new DraftState(current.revision(), draft));
+    }
+
+    private Draft buildDraft(String project, String actor, Project current, List<ProposedSchedule> changes,
+                             Set<String> scope, Map<String, Task> tasks, Map<String, List<String>> dependencies,
+                             String token, String sourceTaskKey) {
         var updated = new HashMap<>(tasks);
         var seen = new HashSet<String>();
         var rows = new ArrayList<DraftRow>();
-        var scope = new HashSet<>(input.itemIds());
-        for (var change : input.changes()) {
+        for (var change : changes) {
             var task = change == null ? null : tasks.get(change.taskId());
             if (task == null || !scope.contains(task.id()) || !seen.add(task.id()) || task.frozen() || task.closed()
                     || change.plannedStart() == null || change.plannedEnd() == null
@@ -687,17 +1202,22 @@ class GanttController {
         }
         if (rows.isEmpty()) throw failure(HttpStatus.BAD_REQUEST, "Change at least one set of dates.");
         Long version = db.queryForObject("select max(version_no) from schedule_versions where project_id = ?", Long.class, project);
-        var impact = CriticalPathImpact.compare(input.itemIds(), tasks, updated, listDependencies(project),
+        var impact = CriticalPathImpact.compare(scope.stream().sorted().toList(), tasks, updated, dependencies,
                 listMilestones(project, actor, true));
-        var token = save ? UUID.randomUUID().toString() : input.draftToken();
-        var draft = new Draft(token, current.revision(), version, rows, impact);
-        if (save) {
-            String payload = json.writeValueAsString(draft);
-            if (existing == null) db.update("insert into gantt_schedule_drafts values (?, ?, ?, ?)", project, actor, token, payload);
-            else db.update("update gantt_schedule_drafts set token = ?, payload = ? where project_id = ? and actor = ?",
-                    token, payload, project, actor);
+        if (sourceTaskKey != null) {
+            var changed = new HashSet<String>();
+            rows.forEach(row -> changed.add(row.taskId()));
+            String problem = proposalDependencyProblem(updated, changed, dependencies);
+            if (problem != null) throw new AlertScheduleOptimizer.Rejected("INFEASIBLE", problem);
         }
-        return ResponseEntity.ok(new DraftState(current.revision(), draft));
+        return new Draft(token, current.revision(), version, rows, impact, sourceTaskKey);
+    }
+
+    private void saveDraft(String project, String actor, Draft draft, boolean replace) {
+        String payload = json.writeValueAsString(draft);
+        if (replace) db.update("update gantt_schedule_drafts set token = ?, payload = ? where project_id = ? and actor = ?",
+                draft.token(), payload, project, actor);
+        else db.update("insert into gantt_schedule_drafts values (?, ?, ?, ?)", project, actor, draft.token(), payload);
     }
 
     @PatchMapping("/schedule-proposal/discard")
@@ -843,7 +1363,7 @@ class GanttController {
     private Task findTask(String project, String taskId) {
         return db.query("""
                 select id, task_key, title, planned_start, planned_finish, frozen, closed, assignee,
-                       null as milestone_id, null as work_item_type, null as sprint_name from gantt_tasks task
+                       null as milestone_id, null as work_item_type, null as sprint_name, null as definition_kind from gantt_tasks task
                 where project_id = ? and id = ?
                   and not exists (select 1 from gantt_archived_work_items a
                       where a.project_id = task.project_id and a.task_id = task.id)
@@ -855,7 +1375,7 @@ class GanttController {
         return new Task(row.getString("id"), row.getString("task_key"), row.getString("title"), row.getObject("planned_start", LocalDate.class),
                 row.getObject("planned_finish", LocalDate.class), row.getBoolean("frozen"), row.getBoolean("closed"),
                 row.getString("milestone_id"), row.getString("assignee"), row.getString("work_item_type"),
-                row.getString("sprint_name"));
+                row.getString("sprint_name"), row.getString("definition_kind"));
     }
 
     private List<Task> listTasks(String project, String actor, boolean manager) {
@@ -865,7 +1385,7 @@ class GanttController {
     private List<Task> listTasks(String project, String actor, boolean manager, boolean includeArchived) {
         return db.query("""
                 select task.id, task.task_key, task.title, task.planned_start, task.planned_finish, task.frozen, task.closed,
-                       task.assignee, link.milestone_id, context.work_item_type, context.sprint_name
+                       task.assignee, link.milestone_id, context.work_item_type, context.sprint_name, context.definition_kind
                 from gantt_tasks task left join gantt_milestone_tasks link
                   on link.project_id = task.project_id and link.task_id = task.id
                 left join gantt_work_item_context context on context.project_id = task.project_id and context.task_id = task.id
@@ -941,7 +1461,8 @@ class GanttController {
         boolean manager = "PM".equals(role);
         List<Task> tasks = listTasks(id, actor, manager);
         List<Milestone> milestones = listMilestones(id, actor, manager);
-        if (!manager) return new Snapshot(project.revision(), tasks, null, milestones, false, null, false, false, false, false, null, null);
+        if (!manager) return new Snapshot(project.revision(), tasks, null, milestones, false, null, false, false, false,
+                false, null, null, null, null);
         record VersionHeader(long number, String actor, String savedAt, VersionForecast forecast) {}
         var headers = db.query("""
                 select v.version_no, v.approved_by, v.approved_at, f.planned_finish, f.forecast_finish, f.partial
@@ -973,7 +1494,8 @@ class GanttController {
                 changes.getOrDefault(header.number(), List.of()))).toList();
         var dependencies = listDependencies(id);
         return new Snapshot(project.revision(), tasks, new History(project.baselineVersion(), versions), milestones, true,
-                dependencies, true, true, true, true, forecastFor(tasks, dependencies), archivedWorkItemIds(id));
+                dependencies, true, true, true, true, forecastFor(tasks, dependencies), archivedWorkItemIds(id),
+                alerts.inputs(id), alerts.timezone(id));
     }
 
     private CriticalPathImpact.Forecast forecastFor(List<Task> tasks, Map<String, List<String>> dependencies) {

@@ -19,7 +19,7 @@ import ProjectGitHub from "./github/ProjectGitHub";
 import { readDemoBacklog } from "./backlog/sample-backlog";
 import styles from "./ProjectPage.module.css";
 
-export default function ProjectPage({ slug, section: requestedSection, linkedTaskId, focusLinkedComments, localGanttSubject, openScheduleProposals, reportsPreview }) {
+export default function ProjectPage({ slug, section: requestedSection, linkedTaskId, focusLinkedComments, localGanttSubject, openScheduleProposals, reportsPreview, githubAccountResult }) {
     const { session } = useAuth();
     const email = session.user.email;
     useWorkspaceUpdates();
@@ -106,7 +106,7 @@ export default function ProjectPage({ slug, section: requestedSection, linkedTas
                         canEdit={canEdit}
                     />
                 ) : section === "GitHub" ? (
-                    <ProjectGitHub slug={slug} canManage={canEdit} />
+                    <ProjectGitHub slug={slug} canManage={canEdit} accountResult={githubAccountResult} />
                 ) : section === "Reports" ? (
                     <ProjectReports key={JSON.stringify([slug, email, storageEmail, shared, reportsPreview])} project={project}
                         email={email} storageEmail={storageEmail} slug={slug} shared={shared}

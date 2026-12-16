@@ -34,13 +34,86 @@
 .activityTitle:hover, .task:hover, .repoFacts a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .badge { display: inline-flex; align-self: flex-start; padding: 3px 7px; border-radius: 18px; border: 1px solid #3d3d46; color: #b3b3bc; font-size: 11px; text-transform: capitalize; white-space: nowrap; }
 .badge[data-status="success"], .badge[data-status="merged"] { color: #a4dbba; border-color: #37614a; }
-.badge[data-status="failure"], .badge[data-status="cancelled"] { color: #ffa4ad; border-color: #783f49; }
-.badge[data-status="in_progress"], .badge[data-status="queued"] { color: #ffd675; border-color: #685123; }
+.badge[data-status="failure"], .badge[data-status="failed"], .badge[data-status="cancelled"] { color: #ffa4ad; border-color: #783f49; }
+.badge[data-status="in_progress"], .badge[data-status="pending"], .badge[data-status="queued"] { color: #ffd675; border-color: #685123; }
 .task { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 5px; width: fit-content; font-size: 12px; color: #d1d1d8; }
 .task small { color: #a3a5b0; }
 .taskPanel { display: grid; gap: 8px; }
 .error { color: #ffa4ad; font-size: 13px; }
+.health, .filters, .filters form, .pagination, .rowActions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.health { padding-block-start: 11px; border-top: 1px solid #2b2b34; gap: 10px 20px; }
+.health > div { display: grid; gap: 3px; min-width: 0; font-size: 12px; }
+.health > div span, .pagination span { color: #a3a5b0; font-size: 12px; }
+.health > button { margin-inline-start: auto; }
+.health > .error { flex-basis: 100%; }
+.filters { justify-content: space-between; }
+.filters input, .filters select {
+    min-width: 0; min-height: 36px; padding-inline: 10px; border: 1px solid #36363f; border-radius: 8px;
+    background: #0b0b0e; color: inherit; color-scheme: dark; font: inherit; font-size: 13px;
+}
+.filters label { font-size: 12px; }
+.filters input { inline-size: clamp(170px, 26vw, 280px); }
+.pagination { justify-content: flex-end; }
+.pagination span { margin-inline-end: auto; }
+.activity > .rowActions { display: flex; justify-content: flex-end; flex-shrink: 0; }
+.smallAction { min-height: 29px; justify-self: start; font-size: 12px; }
+.details {
+    inline-size: min(680px, calc(100vw - 24px)); max-block-size: min(820px, calc(100dvh - 24px));
+    padding: 0; border: 1px solid #36363f; border-radius: 16px; background: #101015; color: var(--color-text);
+}
+.details::backdrop { background: #000a; }
+.detailFrame { display: flex; flex-direction: column; max-block-size: inherit; }
+.detailHeader { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 14px 18px; border-bottom: 1px solid #36363f; }
+.detailHeader h2 { font-size: 17px; overflow-wrap: anywhere; }
+.detailBody { display: grid; gap: 14px; min-block-size: 0; overflow-y: auto; padding: 14px 18px; }
+.detailBody h3 { font-size: 14px; }
+.detailGroup { display: grid; gap: 8px; min-width: 0; }
+.detailGroup :is(code, strong) { overflow-wrap: anywhere; min-width: 0; }
+.detailGroup :global(.devsphere-button) { justify-self: start; }
+.detailFacts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; margin: 0; }
+.detailFacts > div { min-width: 0; display: grid; gap: 3px; padding: 9px; background: #15151a; border-radius: 8px; }
+.detailFacts dt { color: #a3a5b0; font-size: 11px; }
+.detailFacts dd { margin: 0; overflow-wrap: anywhere; font-size: 13px; }
+.detailLink { display: inline-flex; align-items: center; gap: 5px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; text-align: start; text-decoration: underline; text-underline-offset: 3px; }
+.reviewHeading { display: flex; flex-wrap: wrap; gap: 7px 12px; align-items: center; justify-content: space-between; }
+.reviewNote { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
+.reviewHistory { display: grid; gap: 7px; min-width: 0; }
+.reviewHistory summary { margin-bottom: 6px; font-size: 13px; color: #a3a5b0; cursor: pointer; }
 @media (max-width: 600px) {
     .repoFacts { grid-template-columns: minmax(0, 1fr); }
     .setup, .linkForm { align-items: stretch; flex-direction: column; }
+    .filters form { width: 100%; }
+    .filters input { flex: 1; }
+    .activity > .rowActions { flex-direction: column; align-items: flex-end; }
+    .detailFacts { grid-template-columns: minmax(0, 1fr); }
+}
+.gateForm {
+    display: grid;
+    gap: 12px;
+    margin: 12px 0;
+}
+
+.gateForm label {
+    display: grid;
+    gap: 6px;
+}
+
+.gateForm input,
+.gateForm textarea {
+    min-width: 0;
+    padding: 8px 10px;
+    color: inherit;
+    background: #111114;
+    border: 1px solid #414149;
+    border-radius: 8px;
+    font: inherit;
+}
+
+.gateForm button {
+    justify-self: start;
+}
+
+.gateForm .gateCheckbox {
+    display: flex;
+    align-items: center;
 }

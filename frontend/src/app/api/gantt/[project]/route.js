@@ -1,17 +1,4 @@
-import { localClientMilestoneEndpoint, localGanttConnection } from "../../../../lib/local-gantt-connection";
-
-async function upstreamRequest(request, project, suffix = "", client = false) {
-    const configured = project === process.env.NEXT_PUBLIC_GANTT_BACKEND_PROJECT;
-    const local = !configured && !client ? await localGanttConnection(project, request.headers, request.cookies) : null;
-    const endpoint = configured ? process.env.GANTT_BACKEND_URL
-        : client ? await localClientMilestoneEndpoint(project, request.headers) : local?.endpoint;
-    if (!endpoint) return null;
-    const path = `/api/projects/${encodeURIComponent(project)}/gantt`;
-    const headers = new Headers({ Accept: "application/json" });
-    const authorization = local?.authorization ?? request.headers.get("Authorization");
-    if (authorization) headers.set("Authorization", authorization);
-    return { url: new URL(path + suffix, endpoint), headers, client };
-}
+import { upstreamRequest } from "../../../../lib/gantt-upstream";
 
 async function forward(request, target, body) {
     target = await target;
@@ -20,7 +7,7 @@ async function forward(request, target, body) {
         if (body) target.headers.set("Content-Type", "application/json");
         const result = await fetch(target.url, {
             method: request.method, headers: target.headers, body, cache: "no-store",
-            redirect: "error", signal: AbortSignal.timeout(10000),
+            redirect: "error", signal: AbortSignal.timeout(target.timeout ?? 10000),
         });
         const headers = new Headers({ "Cache-Control": "no-store" });
         for (const name of ["Content-Type", "Content-Disposition", "WWW-Authenticate", "X-Content-Type-Options"]) {
@@ -40,14 +27,19 @@ export async function GET(request, { params }) {
     const view = searchParams.get("view");
     if (view === "github") {
         const resource = searchParams.get("resource") ?? "overview";
-        const paths = { overview: "/github", repositories: "/github/repositories", readiness: "/github/readiness" };
+        const paths = { overview: "/github", repositories: "/github/repositories", readiness: "/github/readiness",
+            health: "/github/health", details: "/github/details", run: "/github/run", account: "/github/account", reviews: "/github/reviews",
+            gate: "/github/gate", handoff: "/github/handoff", operations: "/github/operations", "ai-review": "/github/ai-review",
+            criteria: "/github/criteria", reviewers: "/github/reviewers", "review-context": "/github/review-context" };
         if (!Object.hasOwn(paths, resource)) return new Response(null, { status: 404 });
         const query = new URLSearchParams();
-        for (const name of ["taskId", "repository", "number"]) {
+        for (const name of ["taskId", "repository", "number", "activityId", "artifactId", "attempt", "tab", "search", "status", "page"]) {
             if (searchParams.has(name)) query.set(name, searchParams.get(name));
         }
         const target = await upstreamRequest(request, project, `${paths[resource]}?${query}`);
         if (!target && resource === "overview") return Response.json({ configured: false, repository: null, items: [], tasks: [] });
+        if (target && resource === "reviews") target.timeout = 15000;
+        if (target && resource === "gate") target.timeout = 45000;
         return forward(request, target);
     }
     if (["reports", "client-reports"].includes(view) && searchParams.has("format")) {
@@ -83,6 +75,24 @@ function originAllowed(request) {
 
 export async function POST(request, { params }) {
     if (!originAllowed(request)) return new Response(null, { status: 403 });
+    if (request.nextUrl.searchParams.get("view") === "github") {
+        const resource = request.nextUrl.searchParams.get("resource");
+        const project = (await params).project;
+        if (resource === "sync") return forward(request, upstreamRequest(request, project, "/github/sync"));
+        if (["gate", "handoff", "ai-review", "ai-resolution", "criteria", "delivery-retry", "reviewers", "review-context"].includes(resource)) {
+            const body = await request.json().catch(() => null);
+            if (!body) return new Response(null, { status: 400 });
+            const target = await upstreamRequest(request, project, `/github/${resource}`);
+            if (target) target.timeout = resource === "ai-review" ? 75000 : 60000;
+            return forward(request, target, JSON.stringify(body));
+        }
+        if (resource === "account") {
+            const body = await request.json().catch(() => null);
+            if (!["start", "unlink"].includes(body?.action)) return new Response(null, { status: 400 });
+            return forward(request, upstreamRequest(request, project, "/github/account"), JSON.stringify({ action: body.action }));
+        }
+        return new Response(null, { status: 404 });
+    }
     if (request.nextUrl.searchParams.get("view") === "reports") {
         const { reportId, action } = Object.fromEntries(request.nextUrl.searchParams);
         if (!validMilestoneId(reportId) || !["approve", "publish"].includes(action)) {
@@ -113,7 +123,7 @@ export async function PUT(request, { params }) {
     if (!originAllowed(request)) return new Response(null, { status: 403 });
     if (request.nextUrl.searchParams.get("view") === "github") {
         const resource = request.nextUrl.searchParams.get("resource");
-        if (!["repository", "link"].includes(resource)) return new Response(null, { status: 404 });
+        if (!["repository", "link", "gate", "ai-review"].includes(resource)) return new Response(null, { status: 404 });
         const body = await request.json().catch(() => null);
         if (!body) return new Response(null, { status: 400 });
         return forward(request, upstreamRequest(request, (await params).project, `/github/${resource}`), JSON.stringify(body));
