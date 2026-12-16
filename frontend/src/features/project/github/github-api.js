@@ -1,11 +1,12 @@
-export async function requestGitHub(slug, { resource, taskId, repository, number, body, signal } = {}) {
+export async function requestGitHub(slug, { resource, taskId, repository, number, activityId, artifactId, attempt, tab, search, status, page,
+    body, signal, method = body ? "PUT" : "GET" } = {}) {
     const query = new URLSearchParams({ view: "github" });
-    for (const [key, value] of Object.entries({ resource, taskId, repository, number })) {
+    for (const [key, value] of Object.entries({ resource, taskId, repository, number, activityId, artifactId, attempt, tab, search, status, page })) {
         if (value !== undefined) query.set(key, value);
     }
     const response = await fetch(`/api/gantt/${encodeURIComponent(slug)}?${query}`, {
-        signal, cache: "no-store",
-        ...(body && { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+        signal, cache: "no-store", method,
+        ...(body && { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
     });
     const data = await response.json().catch(() => null);
     if (!response.ok || !data) {

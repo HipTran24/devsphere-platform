@@ -8,7 +8,7 @@ const sections = { members: "Members", requirements: "Requirements", backlog: "B
     "control-tower": "Control Tower", reports: "Reports", github: "GitHub" };
 
 export default async function WorkspaceProjectPage({ params, searchParams }) {
-    const [{ slug }, { section, task, focus, sample }] = await Promise.all([params, searchParams]);
+    const [{ slug }, { section, task, focus, sample, account }] = await Promise.all([params, searchParams]);
     const currentSection = typeof section === "string" && Object.hasOwn(sections, section) ? sections[section] : "Overview";
     const localGantt = ["Gantt", "Backlog", "Board", "Control Tower", "Reports", "GitHub"].includes(currentSection) && process.env.DEVSPHERE_LOCAL_GANTT_CONFIG
         ? await localGanttConnection(slug, await headers(), await cookies()) : null;
@@ -19,6 +19,7 @@ export default async function WorkspaceProjectPage({ params, searchParams }) {
         <RequireSession>
             <ProjectPage slug={slug} section={currentSection} focusLinkedComments={focus !== "details"}
                 reportsPreview={reportsPreview}
+                githubAccountResult={currentSection === "GitHub" && typeof account === "string" ? account : undefined}
                 openScheduleProposals={currentSection === "Gantt" && focus === "proposals"}
                 localGanttSubject={localGantt?.subject}
                 linkedTaskId={(currentSection === "Backlog" || (currentSection === "Gantt" && focus === "schedule"))

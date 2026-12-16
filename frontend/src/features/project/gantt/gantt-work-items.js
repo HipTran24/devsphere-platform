@@ -1,4 +1,4 @@
-import { usesTaskReview } from "../backlog/task-review";
+import { requiredSubmissionKind, usesTaskReview } from "../backlog/task-review";
 import { workItemAssignees } from "../backlog/work-item-assignees";
 import { requestGanttSchedule } from "./gantt-backend";
 import { dateDay } from "./gantt-schedule";
@@ -14,6 +14,7 @@ export function ganttWorkItems({ items, deletedItems, removedWorkItemIds }, proj
         type: item.type,
         sprint: item.sprint || null,
         closed: item.status === "Done",
+        deliveryKind: requiredSubmissionKind(item) ?? "",
         dependencyIds: ganttDependencyIds(item),
         alertInput: ganttAlertInput(item),
     })).sort((first, second) => first.id.localeCompare(second.id));
@@ -65,7 +66,8 @@ export async function refreshGanttWorkItems(slug, readWorkItems, signal, { seedA
                     const { id, key, title, assignee, type, sprint, closed } = saved;
                     return [{ id, key, title, assignee, type: type ?? item.type, sprint, closed, alertInput }];
                 }
-                const metadataChanged = !saved || Object.keys(item).some((field) => saved[field] !== item[field]);
+                const metadataChanged = !saved || Object.keys(item).some((field) =>
+                    (field === "deliveryKind" ? saved[field] ?? "" : saved[field]) !== item[field]);
                 const dependenciesChanged = dependencies && JSON.stringify(dependencyIds) !== JSON.stringify(dependencies[item.id] ?? []);
                 const inputChanged = savedInputs && (!savedInput
                     || (alertInput.editedAt != null && alertInput.editedAt > (savedInput.editedAt ?? 0)));

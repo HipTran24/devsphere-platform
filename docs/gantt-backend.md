@@ -78,6 +78,31 @@ schedule; recent backend edits remain in the imported database.
   PROPOSAL version and a `gantt_proposal_audit` entry per task, and consumes the draft. Conflicts
   return 409 without partial writes. An exact retry returns the original apply result without
   creating another version or audit entry. The pinned Baseline stays on its original version.
+- From an active Control Tower alert, the PM can call `POST /schedule-proposal/optimize`
+  with the current revision, alert task ID, project-local planning date and Backlog effort,
+  Sprint dates and available hours for the affected tasks. The API plans the alert task and
+  its open downstream work, preserves assignees and Sprints, and keeps Done and frozen work
+  fixed. It searches Monday–Friday dates within each Sprint, distributes available hours across
+  those days, and avoids overlapping another booking for the same assignee. This bounded
+  scheduler produces a feasible draft when it finds a slot in its planning order.
+  A successful response saves a draft for comparison and confirmation through the same Apply
+  transaction. The PM can discard and recalculate it. Existing drafts and stale revisions return
+  409. Missing inputs, conflicts and schedules with no date changes are explained in 422 responses.
+  The endpoint runs only on a PM request.
+- Connected Control Tower projects use `GET /control-tower/alerts` for stored alerts and
+  `POST /control-tower/alerts/refresh` to scan the server's current Work Items before reading.
+  The project lock serializes scans and alert writes. `PATCH /control-tower/alerts/{id}/status`
+  validates PM membership, the next lifecycle status, active Developer assignment, and the
+  alert revision. A stale action returns 409 with the current alert. Each successful transition
+  adds a history event with the authenticated actor, timestamp, owner and note in the same transaction.
+- Work Item sync accepts an optional `alertInput` containing `dueDate`, `blockedReason`, and
+  the edit timestamp `editedAt` in milliseconds. An omitted input preserves the server values.
+  While opening Control Tower, the connected browser can initialize inputs for previously synced
+  Work Items that lack them. Updated inputs are scanned on Work Item sync, and alerts are scanned
+  again when the PM opens or refreshes the alert list. Input updates follow the connected PM
+  Backlog sync. The project timezone is initialized from the project settings, with UTC as the
+  default. Alerts distinguish a cleared condition from a
+  resolved workflow and keep a link to the earlier episode if it recurs after resolution.
 - PMs submit milestones and read review history at `GET/PATCH /milestones/{id}/review`.
   Submission snapshots the name, description, dates, handoff note, explicitly selected linked
   task keys and titles, and optional HTTP(S) delivery links. Later edits remain internal until a
@@ -91,6 +116,24 @@ schedule; recent backend edits remain in the imported database.
 - An isolated Gantt fixture can enable a separate Client principal with
   `DEVSPHERE_GANTT_FIXTURE_CLIENT_SUBJECT` and `DEVSPHERE_GANTT_FIXTURE_CLIENT_PASSWORD`.
   It still requires active Client membership in the fixture project.
+
+### Project reports
+
+- PMs list project reports with `GET /reports` and save with `PUT /reports`. Use a client-generated
+  UUID, revision `0` for creation and the current revision for edits. Only drafts can be edited.
+- `POST /reports/{id}/approve` and `POST /reports/{id}/publish` require the current revision.
+  Publication requires approval, and conflicting changes return `409` with the latest report.
+- A shared publication can include `forecast: { beforeVersion, afterVersion }`. The backend reads
+  both Forecast dates from the selected project versions and stores their dates, partial flags and
+  difference with the publication.
+- Sharing is off by default. To share a publication, supply `visibleToClient: true` and a written
+  `clientSummary`. `GET /client-reports` requires active Client membership and returns only the
+  type, period, Client summary, optional shared Forecast and publication time of shared, published
+  reports, plus the report ID.
+- `GET /reports/{id}/exports/{pdf|xlsx}` downloads a published report for an active PM.
+  `GET /client-reports/{id}/exports/{pdf|xlsx}` downloads the shared projection for an active Client.
+  The server checks access and generates the attachment from the saved publication each time.
+  Internal facts and PM notes remain in the PM response.
 
 Run the isolated API test with `mvnw.cmd -Dtest=GanttApiTests test` on the configured project JDK.
 The test starts an H2 database and verifies a concurrent conflict, historical dates, and audit.
