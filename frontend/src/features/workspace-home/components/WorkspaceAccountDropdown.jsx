@@ -9,12 +9,10 @@ import { useAuth } from "../../auth/components/AuthProvider";
 import styles from "../styles/WorkspaceHomeNavbar.module.css";
 
 const pendingItems = [
-    { label: "Profile", Icon: UserRound },
-    { label: "Security", Icon: Shield },
-    { label: "GitHub integration", Icon: GitFork },
+    { label: "Profile", Icon: UserRound, href: "/account/profile" },
+    { label: "Security", Icon: Shield, href: "/account/security" },
+    { label: "GitHub integration", Icon: GitFork, href: "/account/github" },
 ];
-
-const TOTAL_MENU_ITEMS = pendingItems.length + 2;
 
 const previewUser = {
     displayName: "An Tuấn",
@@ -25,6 +23,12 @@ export default function WorkspaceAccountDropdown({ notificationsHref = "#notific
     const { session, logout } = useAuth();
     const router = useRouter();
     const user = session?.user ?? previewUser;
+    const items = !session?.isReal ? pendingItems : [
+        ...pendingItems,
+        { label: "Workspace invitation", Icon: UserRound, href: "/workspace-invitations" },
+        ...(user.systemRole === "ADMIN" ? [{ label: "Administration", Icon: Shield, href: "/admin" }] : []),
+    ];
+    const itemCount = items.length + 2;
     const colors = avatarStyle(user);
     const panelId = useId();
     const accountRef = useRef(null);
@@ -73,7 +77,7 @@ export default function WorkspaceAccountDropdown({ notificationsHref = "#notific
             event.preventDefault();
             const currentFocused = itemRefs.current.indexOf(document.activeElement);
             const baseIndex = currentFocused >= 0 ? currentFocused : activeIndex;
-            const next = nextKeyboardIndex(baseIndex, event.key, TOTAL_MENU_ITEMS, { wrap: true });
+            const next = nextKeyboardIndex(baseIndex, event.key, itemCount, { wrap: true });
             if (next >= 0) {
                 setActiveIndex(next);
                 itemRefs.current[next]?.focus();
@@ -88,7 +92,7 @@ export default function WorkspaceAccountDropdown({ notificationsHref = "#notific
             openAtIndex(0);
         } else if (event.key === "ArrowUp") {
             event.preventDefault();
-            openAtIndex(TOTAL_MENU_ITEMS - 1);
+            openAtIndex(itemCount - 1);
         }
     }
 
@@ -98,8 +102,8 @@ export default function WorkspaceAccountDropdown({ notificationsHref = "#notific
         router.replace("/login");
     }
 
-    const notificationsIndex = pendingItems.length;
-    const signOutIndex = pendingItems.length + 1;
+    const notificationsIndex = items.length;
+    const signOutIndex = items.length + 1;
 
     return (
         <div
@@ -152,9 +156,16 @@ export default function WorkspaceAccountDropdown({ notificationsHref = "#notific
                     </div>
                 </div>
                 <ul className={styles.accountActions} role="none">
-                    {pendingItems.map(({ label, Icon }, index) => (
+                    {items.map(({ label, Icon, href }, index) => (
                         <li key={label} role="none">
-                            <button
+                            {session?.isReal ? <a
+                                ref={(element) => { itemRefs.current[index] = element; }}
+                                role="menuitem"
+                                tabIndex={activeIndex === index ? 0 : -1}
+                                className={styles.accountAction}
+                                href={href}
+                                onClick={() => setOpen(false)}
+                            ><Icon size={16} aria-hidden="true" /><span>{label}</span></a> : <button
                                 ref={(element) => {
                                     itemRefs.current[index] = element;
                                 }}
@@ -168,7 +179,7 @@ export default function WorkspaceAccountDropdown({ notificationsHref = "#notific
                                 <Icon size={16} aria-hidden="true" />
                                 <span>{label}</span>
                                 <span className={styles.accountPendingTag}>Soon</span>
-                            </button>
+                            </button>}
                         </li>
                     ))}
                     <li role="none">
@@ -179,7 +190,7 @@ export default function WorkspaceAccountDropdown({ notificationsHref = "#notific
                             role="menuitem"
                             tabIndex={activeIndex === notificationsIndex ? 0 : -1}
                             className={styles.accountAction}
-                            href={notificationsHref}
+                            href={session?.isReal ? "/notifications" : notificationsHref}
                             onClick={() => setOpen(false)}
                         >
                             <Bell size={16} aria-hidden="true" />

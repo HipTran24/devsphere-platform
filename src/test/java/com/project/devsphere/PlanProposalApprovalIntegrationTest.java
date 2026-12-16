@@ -582,12 +582,13 @@ public class PlanProposalApprovalIntegrationTest {
             UUID projectId = createProject(workspaceId, "PRJAPP1", "DC Project", pmUser, clientUser);
             addProjectMemberWithRole(projectId, workspaceId, clientUser, "CLIENT", pmUser);
 
-            // Create milestone with target date 2026-12-31
-            createMilestone(projectId, "Milestone Alpha", LocalDate.of(2026, 12, 31));
+            UUID published = createMilestone(projectId, "Milestone Alpha", LocalDate.of(2026, 12, 31));
+            jdbc.update("UPDATE milestones SET published_to_client = true WHERE id = ?", published);
+            createMilestone(projectId, "Private awaiting client", LocalDate.of(2026, 12, 30));
 
             // Proposal proposes new deadline 2027-01-15 (delay = 15 days)
             UUID proposalId = insertProposal(
-                    projectId, pmUser, "DRAFT", "OPTIMAL", true, LocalDate.of(2027, 1, 15), null, null
+                    projectId, pmUser, "APPROVED", "OPTIMAL", true, LocalDate.of(2027, 1, 15), pmUser, null
             );
 
             String clientToken = issueAccessToken(clientUser);
@@ -602,7 +603,9 @@ public class PlanProposalApprovalIntegrationTest {
                     .andExpect(jsonPath("$.proposedCommittedDeadline").value("2027-01-15"))
                     .andExpect(jsonPath("$.deadlineApproverUserId").value(clientUser.toString()))
                     .andExpect(jsonPath("$.isDesignatedApprover").value(true))
+                    .andExpect(jsonPath("$.confirmationAvailable").value(true))
                     .andExpect(jsonPath("$.confirmed").value(false))
+                    .andExpect(jsonPath("$.milestoneImpacts.length()").value(1))
                     .andExpect(jsonPath("$.milestoneImpacts[0].name").value("Milestone Alpha"))
                     .andExpect(jsonPath("$.milestoneImpacts[0].delayDays").value(15))
                     .andReturn();
@@ -627,6 +630,37 @@ public class PlanProposalApprovalIntegrationTest {
         }
 
         @Test
+        void deadlineConsentDoesNotDiscloseUnavailableProposals() throws Exception {
+            UUID pmUser = createUser("pm-consent-private@example.test", "PM", "ACTIVE", "USER", true);
+            UUID designated = createUser("designated-consent-private@example.test", "Designated", "ACTIVE", "USER", true);
+            UUID otherClient = createUser("other-consent-private@example.test", "Other client", "ACTIVE", "USER", true);
+            UUID workspaceId = createWorkspace(pmUser, "Consent Workspace", "ws-consent-private");
+            addWorkspaceMember(workspaceId, designated, "MEMBER");
+            addWorkspaceMember(workspaceId, otherClient, "MEMBER");
+            UUID projectId = createProject(workspaceId, "PRIVATE", "Consent Project", pmUser, designated);
+            addProjectMemberWithRole(projectId, workspaceId, designated, "CLIENT", pmUser);
+            addProjectMemberWithRole(projectId, workspaceId, otherClient, "CLIENT", pmUser);
+
+            LocalDate proposed = LocalDate.of(2027, 1, 15);
+            UUID draft = insertProposal(projectId, pmUser, "DRAFT", "OPTIMAL", true, proposed, null, null);
+            UUID approved = insertProposal(projectId, pmUser, "APPROVED", "OPTIMAL", true, proposed, pmUser, null);
+            UUID noChange = insertProposal(projectId, pmUser, "APPROVED", "OPTIMAL", false, null, pmUser, null);
+            String designatedAuth = "Bearer " + issueAccessToken(designated);
+            String otherAuth = "Bearer " + issueAccessToken(otherClient);
+            String path = "/api/v1/workspaces/{w}/projects/{p}/plan-proposals/{id}/deadline-consent";
+            for (UUID id : List.of(draft, approved, noChange, UUID.randomUUID())) {
+                String authorization = id.equals(approved) ? otherAuth : designatedAuth;
+                mvc.perform(get(path, workspaceId, projectId, id).header(HttpHeaders.AUTHORIZATION, authorization))
+                        .andExpect(status().isNotFound())
+                        .andExpect(jsonPath("$.detail").value("Deadline review is unavailable"))
+                        .andExpect(jsonPath("$.proposalId").doesNotExist())
+                        .andExpect(jsonPath("$.proposedCommittedDeadline").doesNotExist())
+                        .andExpect(jsonPath("$.currentCommittedDeadline").doesNotExist())
+                        .andExpect(jsonPath("$.milestoneImpacts").doesNotExist());
+            }
+        }
+
+        @Test
         @DisplayName("PM can also view /deadline-consent with isDesignatedApprover = false")
         void testGetDeadlineConsent_pmCanView() throws Exception {
             UUID pmUser = createUser("pm-view@example.test", "PM View", "ACTIVE", "USER", true);
@@ -642,12 +676,14 @@ public class PlanProposalApprovalIntegrationTest {
                     projectId, pmUser, "DRAFT", "OPTIMAL", true, LocalDate.of(2027, 1, 15), null, null
             );
 
+            createMilestone(projectId, "PM-only draft milestone", LocalDate.of(2026, 12, 31));
             String pmToken = issueAccessToken(pmUser);
 
             mvc.perform(get("/api/v1/workspaces/{w}/projects/{p}/plan-proposals/{id}/deadline-consent", workspaceId, projectId, proposalId)
                             .header(HttpHeaders.AUTHORIZATION, "Bearer " + pmToken))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.isDesignatedApprover").value(false));
+                    .andExpect(jsonPath("$.isDesignatedApprover").value(false))
+                    .andExpect(jsonPath("$.milestoneImpacts[0].name").value("PM-only draft milestone"));
         }
 
         @Test
@@ -689,6 +725,10 @@ public class PlanProposalApprovalIntegrationTest {
             UUID projectId = createProject(workspaceId, "PRJAPP1", "Conf Project", pmUser, clientUser);
             addProjectMemberWithRole(projectId, workspaceId, clientUser, "CLIENT", pmUser);
 
+            UUID published = createMilestone(projectId, "Visible to the client", LocalDate.of(2026, 12, 31));
+            jdbc.update("UPDATE milestones SET published_to_client = true WHERE id = ?", published);
+            createMilestone(projectId, "Sensitive internal milestone", LocalDate.of(2026, 12, 30));
+
             OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
             // Proposal APPROVED by PM
             UUID proposalId = insertProposal(
@@ -700,6 +740,11 @@ public class PlanProposalApprovalIntegrationTest {
 
             String clientToken = issueAccessToken(clientUser);
 
+            mvc.perform(get("/api/v1/workspaces/{w}/projects/{p}/plan-proposals/{id}/deadline-consent", workspaceId, projectId, proposalId)
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + clientToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.confirmationAvailable").value(true));
+
             DeadlineConfirmationRequest req = new DeadlineConfirmationRequest(proposalVer, projectVer, true);
 
             mvc.perform(post("/api/v1/workspaces/{w}/projects/{p}/plan-proposals/{id}/deadline-confirmation", workspaceId, projectId, proposalId)
@@ -708,6 +753,9 @@ public class PlanProposalApprovalIntegrationTest {
                             .content(json.writeValueAsString(req)))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.confirmed").value(true))
+                    .andExpect(jsonPath("$.confirmationAvailable").value(false))
+                    .andExpect(jsonPath("$.milestoneImpacts.length()").value(1))
+                    .andExpect(jsonPath("$.milestoneImpacts[0].name").value("Visible to the client"))
                     .andExpect(jsonPath("$.confirmedBy").value(clientUser.toString()))
                     .andExpect(jsonPath("$.confirmedAt").isNotEmpty());
 

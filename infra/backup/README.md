@@ -36,7 +36,7 @@ This directory contains the production-grade backup, encryption, verification, a
 | :--- | :--- |
 | `backup-common.sh` | Shared utilities: environment resolution, docker/local database detection, cryptographic helpers. |
 | `backup-postgres.sh` | Full encrypted backup pipeline, local retention rotation, and optional S3 shipping. |
-| `restore-verify.sh` | Automated recovery drill: decrypts dump, creates temp DB, restores, validates schema invariants (36 tables + Flyway v10), measures RTO, and drops temp DB. |
+| `restore-verify.sh` | Automated recovery drill for V010 and V011 backups. Decrypts and restores into a temporary database, checks the schema, measures RTO, and drops the temporary database. V010 has 36 domain tables. V011 has 37, including `project_invitations`. |
 | `cron-backup.sh` | Wrapper with file locking (`flock`) for automated execution via systemd timer or crontab. |
 
 ---

@@ -6,6 +6,7 @@ import com.project.devsphere.clientportal.application.ClientPortalService;
 import com.project.devsphere.identity.application.SessionService;
 import jakarta.validation.Valid;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
@@ -64,6 +65,38 @@ public class ClientPortalController {
         return ResponseEntity.ok(response);
     }
 
+    @GetMapping("/api/v1/workspaces/{workspaceId}/projects/{projectId}/milestones")
+    public ResponseEntity<List<PublishedMilestoneResponse>> listProjectMilestones(
+            @AuthenticationPrincipal SessionService.Principal principal,
+            @PathVariable UUID workspaceId,
+            @PathVariable UUID projectId) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(clientPortalService.listProjectMilestones(principal, workspaceId, projectId));
+    }
+
+    @PostMapping(path = "/api/v1/workspaces/{workspaceId}/projects/{projectId}/milestones",
+            consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<PublishedMilestoneResponse> createProjectMilestone(
+            @AuthenticationPrincipal SessionService.Principal principal,
+            @PathVariable UUID workspaceId,
+            @PathVariable UUID projectId,
+            @Valid @RequestBody CreateProjectMilestoneRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore())
+                .body(clientPortalService.createProjectMilestone(principal, workspaceId, projectId, request));
+    }
+
+    @PatchMapping(path = "/api/v1/workspaces/{workspaceId}/projects/{projectId}/milestones/{milestoneId}",
+            consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<PublishedMilestoneResponse> updateProjectMilestone(
+            @AuthenticationPrincipal SessionService.Principal principal,
+            @PathVariable UUID workspaceId,
+            @PathVariable UUID projectId,
+            @PathVariable UUID milestoneId,
+            @Valid @RequestBody UpdateProjectMilestoneRequest request) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(clientPortalService.updateProjectMilestone(principal, workspaceId, projectId, milestoneId, request));
+    }
+
     @PatchMapping(path = "/api/v1/workspaces/{workspaceId}/projects/{projectId}/milestones/{milestoneId}/publish",
             consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<PublishedMilestoneResponse> publishMilestone(
@@ -71,10 +104,10 @@ public class ClientPortalController {
             @PathVariable UUID workspaceId,
             @PathVariable UUID projectId,
             @PathVariable UUID milestoneId,
-            @RequestBody PublishMilestoneRequest request) {
+            @Valid @RequestBody PublishMilestoneRequest request) {
 
         PublishedMilestoneResponse response = clientPortalService.publishMilestone(
-                principal, workspaceId, projectId, milestoneId, request != null && request.publishedToClient()
+                principal, workspaceId, projectId, milestoneId, request.publishedToClient(), request.expectedVersion()
         );
         return ResponseEntity.ok(response);
     }

@@ -20,7 +20,6 @@ import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { avatarInitials, avatarStyle } from "../../../lib/avatar";
 import tableDimensions from "../../../styles/WorkspaceTableDimensions.module.css";
-import { isAuthMock } from "../../auth/api";
 import { filterProjectInvitations, InvitationExpiry, InvitationPagination, invitationPageSize, InvitationStatus } from "../../project/shared/ProjectInvitationPresentation";
 import { demoPeopleByName, projectRoles, receivedProjectInvitations, respondToProjectInvitation, sampleWorkspaces } from "../demo-workspaces";
 import WorkspaceNotifications from "./WorkspaceNotifications";
@@ -50,6 +49,8 @@ const invitationDateFormat = new Intl.DateTimeFormat("en-GB", { dateStyle: "medi
 export default function WorkspaceHomeContent({
     workspaces = sampleWorkspaces,
     currentUser,
+    demo = true,
+    children,
     pendingInvitations = sampleInvitations,
     loading = false,
     error = null,
@@ -93,8 +94,8 @@ export default function WorkspaceHomeContent({
     const pageStart = (currentPage - 1) * workspacesPerPage;
     const visibleWorkspaces = matchingWorkspaces.slice(pageStart, pageStart + workspacesPerPage);
     const userEmail = currentUser?.email ?? "";
-    const baseInvitations = isAuthMock || pendingInvitations !== sampleInvitations ? pendingInvitations : [];
-    const invitations = [...(userEmail ? receivedProjectInvitations(userEmail) : []), ...baseInvitations].map((invite) => ({
+    const baseInvitations = demo || pendingInvitations !== sampleInvitations ? pendingInvitations : [];
+    const invitations = [...(demo && userEmail ? receivedProjectInvitations(userEmail) : []), ...baseInvitations].map((invite) => ({
         ...invite, status: invite.status ?? invitationResponses[invite.id] ?? "PENDING",
     }));
     const awaitingResponse = invitations.filter(({ status }) => status === "PENDING");
@@ -192,14 +193,19 @@ export default function WorkspaceHomeContent({
                 <ul className={styles.menu}>
                     {menuItems.map(({ href, label, Icon }) => (
                         <li key={href}>
-                            <a
+                            {!demo && href === "#notifications" ? (
+                                <Link className={styles.menuLink} href="/notifications">
+                                    <Icon className={styles.menuIcon} size={18} aria-hidden="true" />
+                                    {label}
+                                </Link>
+                            ) : <a
                                 href={href}
                                 className={styles.menuLink}
                                 aria-current={href === currentHref ? "location" : undefined}
                             >
                                 <Icon className={styles.menuIcon} size={18} aria-hidden="true" />
                                 {label}
-                            </a>
+                            </a>}
                         </li>
                     ))}
                 </ul>
@@ -326,13 +332,15 @@ export default function WorkspaceHomeContent({
                                         <tbody>
                                             {visibleWorkspaces.map(({ slug, name, role, createdBy, status }, index) => {
                                                 const gradientId = `${workspaceGradientPrefix}-${index}`;
-                                                const creator = (createdBy === "You" ? currentUser : demoPeopleByName.get(createdBy))
+                                                const creator = (createdBy === "You" ? currentUser : demo ? demoPeopleByName.get(createdBy) : null)
                                                     ?? { displayName: createdBy };
                                                 const inSetup = status === "SETUP_INCOMPLETE";
                                                 const StatusIcon = inSetup ? Clock : CircleCheck;
                                                 const action = inSetup
-                                                    ? role === "Owner" && "Continue setup"
+                                                    ? role === "Owner" ? "Continue setup" : !demo && "Open"
                                                     : "Open";
+                                                const setupLink = action === "Continue setup";
+                                                const destination = action && slug ? `/w/${encodeURIComponent(slug)}/${setupLink ? "setup" : "projects"}` : null;
 
                                                 return (
                                                     <tr key={slug ?? name}>
@@ -352,7 +360,8 @@ export default function WorkspaceHomeContent({
                                                                         </linearGradient>
                                                                     </defs>
                                                                 </FolderCode>
-                                                                <span className={styles.workspaceNameText}>{name}</span>
+                                                                {destination && !demo ? <Link className={styles.workspaceNameText} href={destination}>{name}</Link>
+                                                                    : <span className={styles.workspaceNameText}>{name}</span>}
                                                             </span>
                                                         </th>
                                                         <td>{role}</td>
@@ -371,11 +380,11 @@ export default function WorkspaceHomeContent({
                                                             </span>
                                                         </td>
                                                         <td className={styles.workspaceActionCell}>
-                                                            {action && slug ? (
+                                                            {destination ? (
                                                                 <Link
-                                                                    href={`/w/${encodeURIComponent(slug)}/${inSetup ? "setup" : "projects"}`}
+                                                                    href={destination}
                                                                     className={styles.workspaceAction}
-                                                                    aria-label={inSetup ? `Continue setup for ${name}` : `Open project for ${name}`}
+                                                                    aria-label={setupLink ? `Continue setup for ${name}` : `Open project for ${name}`}
                                                                     title={action}
                                                                 >
                                                                     <ArrowUpRight size={18} aria-hidden="true" />
@@ -428,7 +437,8 @@ export default function WorkspaceHomeContent({
                     })()}
                 </div>
 
-                <section id="invitations" className={styles.invitesContent} aria-labelledby="workspace-invitations-title">
+                {children}
+                {demo ? <section id="invitations" className={styles.invitesContent} aria-labelledby="workspace-invitations-title">
                     <div className={styles.inviteIntro}>
                         <div>
                             <h2 id="workspace-invitations-title">My invitations</h2>
@@ -571,15 +581,25 @@ export default function WorkspaceHomeContent({
                             </>
                         )}
                     </div>
-                </section>
+                </section> : (
+                    <section id="invitations" className={styles.invitesContent} aria-labelledby="workspace-invitations-title">
+                        <div className={styles.inviteIntro}>
+                            <div>
+                                <h2 id="workspace-invitations-title">My invitations</h2>
+                                <p>Open the link in your invitation email to accept or decline it.</p>
+                            </div>
+                        </div>
+                        <Link href="/workspace-invitations" className="devsphere-button">Enter a workspace invitation code</Link>
+                    </section>
+                )}
 
-                <WorkspaceNotifications
+                {demo ? <WorkspaceNotifications
                     currentUser={currentUser}
                     workspaces={workspaces}
                     loading={notificationsLoading}
                     error={notificationsError}
                     onRetry={onRetryNotifications}
-                />
+                /> : null}
             </div>
         </section>
     );

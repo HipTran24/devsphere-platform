@@ -47,13 +47,14 @@ export default function AuthProvider({ children }) {
             // Real backend session hydration via silent refresh
             try {
                 const refreshed = await refreshSession();
-                if (refreshed?.accessToken) {
+                if (isMounted && refreshed?.accessToken) {
                     const me = await fetchCurrentUser();
                     if (isMounted && me?.userId) {
                         setSession({
                             user: {
                                 id: me.userId,
                                 displayName: me.displayName || 'DevSphere User',
+                                email: me.email,
                                 systemRole: me.systemRole || 'USER',
                             },
                             token: refreshed.accessToken,
@@ -108,7 +109,7 @@ export default function AuthProvider({ children }) {
                 refreshSession()
                     .then((refreshed) => {
                         setSession((prev) =>
-                            prev ? { ...prev, token: refreshed.accessToken, expiresAt: refreshed.expiresAt } : null
+                            prev ? { ...prev, token: refreshed.accessToken, accessToken: refreshed.accessToken, expiresAt: refreshed.expiresAt } : null
                         );
                     })
                     .catch(() => {

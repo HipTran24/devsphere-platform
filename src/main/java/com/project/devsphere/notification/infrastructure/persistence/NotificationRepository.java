@@ -29,6 +29,13 @@ public interface NotificationRepository extends ProjectScopedRepository<Notifica
 
     List<Notification> findByUserIdAndReadAtIsNullOrderByCreatedAtDesc(UUID userId);
 
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+            UPDATE Notification n SET n.readAt = :now, n.updatedAt = :now, n.version = n.version + 1
+            WHERE n.id = :id AND n.userId = :userId AND n.readAt IS NULL
+            """)
+    void markAsRead(@Param("id") UUID id, @Param("userId") UUID userId, @Param("now") Instant now);
+
     @Modifying
     @Query("UPDATE Notification n SET n.readAt = :now WHERE n.userId = :userId AND n.readAt IS NULL")
     int markAllAsRead(@Param("userId") UUID userId, @Param("now") Instant now);

@@ -3,6 +3,7 @@ package com.project.devsphere.operations.application.handlers;
 import com.project.devsphere.operations.application.ClaimedJob;
 import com.project.devsphere.operations.application.JobHandler;
 import com.project.devsphere.operations.application.JobResult;
+import com.project.devsphere.operations.application.NonRetryableJobException;
 import com.project.devsphere.operations.domain.BackgroundJob;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
@@ -23,7 +24,8 @@ import java.util.UUID;
  *
  * <p>The mail sender is optional: when no {@link JavaMailSender} bean, SMTP host or sender address
  * is configured the job fails with a retryable error so it can be replayed once mail is set up.
- * Delivery is idempotent because only PENDING notifications are sent and marked SENT.</p>
+ * A notification already marked SENT is skipped. An ambiguous SMTP result may lead to another
+ * delivery attempt.</p>
  */
 @Component
 public class NotificationEmailJobHandler implements JobHandler {
@@ -65,6 +67,9 @@ public class NotificationEmailJobHandler implements JobHandler {
     @Override
     public JobResult handle(ClaimedJob job) {
         UUID notificationId = job.requireUuid("notificationId");
+        if (!notificationId.toString().equalsIgnoreCase(job.requireString("notificationId"))) {
+            throw new NonRetryableJobException("Payload attribute 'notificationId' must be a canonical UUID");
+        }
         List<Map<String, Object>> rows = jdbc.queryForList("""
                 select n.title, n.body, n.deeplink, n.email_status, u.email, u.status as user_status
                 from notifications n join users u on u.id=n.user_id
@@ -78,8 +83,7 @@ public class NotificationEmailJobHandler implements JobHandler {
             return JobResult.skipped("EMAIL_ALREADY_" + row.get("email_status"));
         }
         if (!"ACTIVE".equals(row.get("user_status"))) {
-            markEmail(notificationId, "FAILED");
-            return JobResult.skipped("RECIPIENT_NOT_ACTIVE");
+            throw new NonRetryableJobException("RECIPIENT_NOT_ACTIVE");
         }
 
         JavaMailSender sender = mailSender()
@@ -97,16 +101,9 @@ public class NotificationEmailJobHandler implements JobHandler {
             // Retryable: the notification stays PENDING and the dispatcher reschedules with backoff.
             throw new IllegalStateException("MAIL_SEND_ERROR", ex);
         }
-        markEmail(notificationId, "SENT");
-
         Map<String, Object> details = new LinkedHashMap<>();
         details.put("notificationId", notificationId.toString());
         details.put("outcome", "SENT");
         return JobResult.of(details);
-    }
-
-    private void markEmail(UUID notificationId, String status) {
-        jdbc.update("update notifications set email_status=?, updated_at=now() where id=? and email_status='PENDING'",
-                status, notificationId);
     }
 }

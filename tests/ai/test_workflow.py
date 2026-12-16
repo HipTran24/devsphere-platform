@@ -42,8 +42,9 @@ class WorkflowTests(unittest.TestCase):
     def git(self, *args):
         return subprocess.check_output(['git', *args], cwd=self.root, stderr=subprocess.STDOUT)
 
-    def run_stage(self, action, audit=False):
-        return w.run(argparse.Namespace(action=action, task='test', plan=str(self.plan), audit=audit, message='validated'))
+    def run_stage(self, action, audit=False, checkpoint=False):
+        return w.run(argparse.Namespace(action=action, task='test', plan=str(self.plan), audit=audit,
+                                        checkpoint=checkpoint, message='validated'))
 
     def state(self):
         return json.loads((w.RUNS / 'test/state.json').read_text())
@@ -129,6 +130,100 @@ class WorkflowTests(unittest.TestCase):
     def test_dirty_start_forbidden(self):
         (self.root / 'source.txt').write_text('user work')
         with self.assertRaises(RuntimeError): self.run_stage('start')
+
+    def prepare_checkpoint(self):
+        (self.root / 'source.txt').write_text('completed native work\n')
+        self.run_stage('start', checkpoint=True)
+
+    def checkpoint_response(self, stage, model, reasoning_effort=None):
+        with self.assertRaises(w.NativePending):
+            self.run_stage(stage)
+        directory = w.RUNS / 'test'
+        request = json.loads((directory / f'{stage}-native-request.json').read_text())
+        self.assertEqual(request['model'], model)
+        self.assertEqual(request['snapshot'], self.state()['initial_snapshot'])
+        self.assertEqual(request.get('reasoning_effort'), reasoning_effort)
+        envelope = {key: request[key] for key in ('transport', 'stage', 'model', 'snapshot', 'nonce')}
+        envelope.update(agent_task='/root/unit_test_agent', result=self.result(None, None, None, None))
+        return directory / f'{stage}-native-result.json', envelope
+
+    def test_checkpoint_requires_changes_and_is_exclusive_with_audit(self):
+        with self.assertRaisesRegex(RuntimeError, 'requires uncommitted changes'):
+            self.run_stage('start', checkpoint=True)
+        (self.root / 'source.txt').write_text('completed native work\n')
+        with self.assertRaisesRegex(RuntimeError, 'mutually exclusive'):
+            self.run_stage('start', audit=True, checkpoint=True)
+        self.run_stage('start', checkpoint=True)
+        self.assertTrue(self.state()['checkpoint'])
+        self.assertFalse(self.state()['audit'])
+        self.assertEqual(self.state()['initial_snapshot'], w.snapshot())
+        with self.assertRaisesRegex(RuntimeError, 'cannot implement'):
+            self.run_stage('implement')
+        self.assertNotIn('implement_attempt', self.state())
+        self.assertNotIn('implement', self.state())
+
+    def test_checkpoint_fails_when_original_source_or_head_changes(self):
+        self.prepare_checkpoint()
+        (self.root / 'source.txt').write_text('different content\n')
+        with self.assertRaisesRegex(RuntimeError, 'create a new checkpoint'):
+            self.run_stage('verify')
+        (self.root / 'source.txt').write_text('completed native work\n')
+        self.run_stage('verify')
+        self.git('commit', '--allow-empty', '-qm', 'new base')
+        for stage in ('verify', 'qa', 'review', 'commit'):
+            with self.subTest(stage=stage), self.assertRaisesRegex(RuntimeError, 'create a new checkpoint'):
+                self.run_stage(stage)
+
+    def test_checkpoint_rejects_skips(self):
+        config = json.loads(w.CONFIG.read_text())
+        config['checks'] = [{'name': 'frontend-e2e', 'cwd': '.',
+                             'argv': ['python3', '-c', r'print("12 passed\n1 skipped")']}]
+        w.save(w.CONFIG, config)
+        self.prepare_checkpoint()
+        with self.assertRaisesRegex(RuntimeError, 'verify failed'):
+            self.run_stage('verify')
+        with self.assertRaisesRegex(RuntimeError, 'verify must PASS'):
+            self.run_stage('qa')
+
+    def test_checkpoint_rejects_failed_native_review(self):
+        self.prepare_checkpoint()
+        self.run_stage('verify')
+        output, envelope = self.checkpoint_response('qa', 'gpt-5.6-luna')
+        w.save(output, envelope)
+        self.run_stage('qa')
+        output, envelope = self.checkpoint_response('review', 'gpt-6.1-sol', 'high')
+        envelope['result']['blockers'] = ['regression']
+        w.save(output, envelope)
+        with self.assertRaisesRegex(RuntimeError, 'review failed'):
+            self.run_stage('review')
+        with self.assertRaisesRegex(RuntimeError, 'review must PASS'):
+            self.run_stage('commit')
+
+    def test_checkpoint_commits_only_after_both_native_approvals(self):
+        self.prepare_checkpoint()
+        (self.root / 'new.txt').write_text('Too late for this checkpoint.\n')
+        with self.assertRaisesRegex(RuntimeError, 'create a new checkpoint'):
+            self.run_stage('verify')
+        (self.root / 'new.txt').unlink()
+        self.run_stage('verify')
+        with self.assertRaisesRegex(RuntimeError, 'qa must PASS'):
+            self.run_stage('commit')
+        output, envelope = self.checkpoint_response('qa', 'gpt-5.6-luna')
+        w.save(output, envelope | {'nonce': 'incorrect'})
+        with self.assertRaisesRegex(RuntimeError, 'nonce does not match'):
+            self.run_stage('qa')
+        w.save(output, envelope)
+        self.run_stage('qa')
+        with self.assertRaisesRegex(RuntimeError, 'review must PASS'):
+            self.run_stage('commit')
+        output, envelope = self.checkpoint_response('review', 'gpt-6.1-sol', 'high')
+        w.save(output, envelope)
+        self.run_stage('review')
+        self.git('add', 'source.txt')
+        self.run_stage('commit')
+        self.assertEqual(self.git('show', 'HEAD:source.txt'), b'completed native work\n')
+        self.assertEqual(self.git('log', '-1', '--format=%s').strip(), b'validated')
+        self.assertNotIn('implement', self.state())
 
     def test_concurrent_runner_forbidden(self):
         with w.lock():

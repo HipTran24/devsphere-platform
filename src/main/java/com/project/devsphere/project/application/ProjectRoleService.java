@@ -135,6 +135,11 @@ public class ProjectRoleService {
         if (wsCount == null || wsCount == 0) {
             throw WorkspaceProjectException.validationFailed("Target user must be an active workspace member");
         }
+        applyNonPmRole(workspaceId, projectId, command.userId(), command.role(), principal.userId());
+    }
+
+    void applyNonPmRole(UUID workspaceId, UUID projectId, UUID userId, ProjectRole role, UUID grantedBy) {
+        if (role == ProjectRole.PM) throw WorkspaceProjectException.pmRoleRestricted("PM role requires an accepted transfer");
 
         // Upsert project_members record
         String upsertMemberSql = """
@@ -153,7 +158,7 @@ public class ProjectRoleService {
                 UUID.class,
                 projectId,
                 workspaceId,
-                command.userId()
+                userId
         );
 
         // Check if role is already actively granted
@@ -170,7 +175,7 @@ public class ProjectRoleService {
                 Integer.class,
                 projectId,
                 projectMemberId,
-                command.role().name()
+                role.name()
         );
 
         if (roleCount == null || roleCount == 0) {
@@ -186,9 +191,9 @@ public class ProjectRoleService {
                     insertRoleSql,
                     projectId,
                     projectMemberId,
-                    command.role().name(),
-                    principal.userId(),
-                    command.userId()
+                    role.name(),
+                    grantedBy,
+                    userId
             );
         }
     }

@@ -156,7 +156,7 @@
 }
 .checks[data-status="Running"] .checksStatus {
     background: color-mix(in srgb, #fbbf24 13%, var(--work-detail-surface));
-    color: #fbbf24;
+    color: light-dark(#99710a, #fbbf24);
 }
 .checks[data-status="Failed"] .checksStatus {
     background: color-mix(in srgb, var(--color-error) 13%, var(--work-detail-surface));

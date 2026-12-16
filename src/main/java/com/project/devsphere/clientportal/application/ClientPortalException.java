@@ -37,6 +37,14 @@ public class ClientPortalException extends RuntimeException {
         return new ClientPortalException(HttpStatus.FORBIDDEN, "CLIENT_ROLE_REQUIRED", message);
     }
 
+    public static ClientPortalException milestoneVersionConflict() {
+        return new ClientPortalException(HttpStatus.CONFLICT, "MILESTONE_VERSION_CONFLICT", "Milestone changed. Reload it before saving again.");
+    }
+
+    public static ClientPortalException milestoneNotEditable() {
+        return new ClientPortalException(HttpStatus.CONFLICT, "MILESTONE_NOT_EDITABLE", "Only unpublished planned milestones with no client review can be edited.");
+    }
+
     public static ClientPortalException invalidDecision(String message) {
         return new ClientPortalException(HttpStatus.BAD_REQUEST, "INVALID_REVIEW_DECISION", message);
     }

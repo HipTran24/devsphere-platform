@@ -15,7 +15,7 @@
     margin-bottom: 16px;
     border: 1px solid color-mix(in srgb, var(--color-primary) 40%, transparent);
     border-radius: 16px;
-    background: color-mix(in srgb, #112a25 85%, transparent);
+    background: color-mix(in srgb, light-dark(#f3f6f5, #112a25) 85%, transparent);
     color: var(--color-primary);
 }
 .description { margin: 0 0 20px; color: var(--color-text-secondary); font-size: 11px; line-height: 1.6; }
@@ -31,9 +31,9 @@
     min-width: 0;
     height: 42px;
     padding: 0;
-    border: 1px solid #2d3835;
+    border: 1px solid light-dark(#c4d3cf, #2d3835);
     border-radius: 9px;
-    background: #121615;
+    background: light-dark(#f7faf9, #121615);
     color: var(--color-text);
     font-family: inherit;
     font-size: 15px;

@@ -2,10 +2,14 @@ package com.project.devsphere;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.project.devsphere.identity.application.SessionService;
 import com.project.devsphere.identity.domain.SessionTokens;
 import com.project.devsphere.notification.application.NotificationService;
 import com.project.devsphere.notification.domain.Notification;
+import com.project.devsphere.notification.infrastructure.persistence.NotificationRepository;
 import com.project.devsphere.operations.application.OperationsScanService;
+import com.project.devsphere.operations.domain.BackgroundJob;
+import com.project.devsphere.operations.infrastructure.persistence.JobQueue;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -14,6 +18,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpHeaders;
+import org.springframework.mail.MailSendException;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -21,6 +26,8 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 
@@ -29,10 +36,15 @@ import java.security.SecureRandom;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Base64;
+import java.util.Locale;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -57,7 +69,9 @@ class OperationsAdminIntegrationTest {
     @Autowired private TransactionTemplate tx;
     @Autowired private SessionTokens sessionTokens;
     @Autowired private NotificationService notificationService;
+    @Autowired private NotificationRepository notificationRepository;
     @Autowired private OperationsScanService scanService;
+    @Autowired private JobQueue jobQueue;
     @MockitoBean private JavaMailSender mailSender;
 
     private final ObjectMapper json = new ObjectMapper();
@@ -220,7 +234,7 @@ class OperationsAdminIntegrationTest {
                     .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
                     .andExpect(header().exists("X-Trace-Id"))
                     .andExpect(jsonPath("$.databaseUp").value(true))
-                    .andExpect(jsonPath("$.scheduledJobs").value(6))
+                    .andExpect(jsonPath("$.scheduledJobs").value(7))
                     .andExpect(jsonPath("$.schedulerStarted").value(false))
                     .andExpect(jsonPath("$.deadLetteredJobs").value(1))
                     .andExpect(jsonPath("$.status").value("DEGRADED"));
@@ -371,20 +385,194 @@ class OperationsAdminIntegrationTest {
 
         @Test
         void pendingNotificationEmailIsQueuedAndDelivered() throws Exception {
-            UUID recipient = createUser("recipient@example.test", "Recipient", "USER");
-            Notification notification = tx.execute(s -> notificationService.createNotification(
-                    null, recipient, null, "ALERT_RAISED", "alert:1", "Alert raised", "Something needs attention", "/alerts/1",
-                    Notification.EmailStatus.PENDING));
+            UUID notificationId = createPendingNotification();
 
             assertThat(jdbc.queryForObject("select count(*) from background_jobs where job_kind='NOTIFICATION_EMAIL' and idempotency_key=?",
-                    Integer.class, "notification-email:" + notification.getId())).isEqualTo(1);
+                    Integer.class, "notification-email:" + notificationId)).isEqualTo(1);
 
             mvc.perform(post(OPS + "/jobs/dispatch").param("jobKind", "NOTIFICATION_EMAIL").header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.succeeded").value(1));
 
             verify(mailSender).send(any(SimpleMailMessage.class));
-            assertThat(jdbc.queryForObject("select email_status from notifications where id=?", String.class, notification.getId())).isEqualTo("SENT");
+            assertThat(emailStatus(notificationId)).isEqualTo("SENT");
+        }
+
+        @Test
+        void notificationRemainsPendingDuringBackoffAndCanBeReplayedAfterExhaustion() throws Exception {
+            UUID notificationId = createPendingNotification();
+            UUID jobId = notificationJob(notificationId);
+            doThrow(new MailSendException("synthetic transport failure"),
+                    new MailSendException("synthetic transport failure"))
+                    .doNothing().when(mailSender).send(any(SimpleMailMessage.class));
+
+            dispatchNotification().andExpect(jsonPath("$.failed").value(1))
+                    .andExpect(jsonPath("$.deadLettered").value(0));
+            assertThat(emailStatus(notificationId)).isEqualTo("PENDING");
+            assertThat(jdbc.queryForObject("""
+                    select status='FAILED' and attempts=1 and scheduled_at>now() and finished_at is null
+                    from background_jobs where id=?
+                    """, Boolean.class, jobId)).isTrue();
+
+            jdbc.update("update background_jobs set attempts=?, scheduled_at=now() where id=?",
+                    JobQueue.MAX_ATTEMPTS - 1, jobId);
+            dispatchNotification().andExpect(jsonPath("$.failed").value(1))
+                    .andExpect(jsonPath("$.deadLettered").value(1));
+            assertThat(emailStatus(notificationId)).isEqualTo("FAILED");
+            assertThat(jdbc.queryForObject("""
+                    select status='FAILED' and attempts=? and finished_at is not null
+                    from background_jobs where id=?
+                    """, Boolean.class, JobQueue.MAX_ATTEMPTS, jobId)).isTrue();
+
+            replayNotification(jobId, "retry");
+            assertThat(emailStatus(notificationId)).isEqualTo("PENDING");
+            dispatchNotification().andExpect(jsonPath("$.succeeded").value(1));
+            assertThat(emailStatus(notificationId)).isEqualTo("SENT");
+
+            // Reconcile an expired job for an email that already reached SENT.
+            expireFinalNotificationLease(jobId);
+            dispatchNotification().andExpect(jsonPath("$.claimed").value(0));
+            replayNotification(jobId, "requeue");
+            assertThat(emailStatus(notificationId)).isEqualTo("SENT");
+            dispatchNotification().andExpect(jsonPath("$.succeeded").value(1));
+            verify(mailSender, times(3)).send(any(SimpleMailMessage.class));
+        }
+
+        @Test
+        void dispatchReconcilesExpiredFinalNotificationAttemptBeforeReplay() throws Exception {
+            UUID notificationId = createPendingNotification();
+            UUID jobId = notificationJob(notificationId);
+            expireFinalNotificationLease(jobId);
+
+            assertThatThrownBy(() -> jobQueue.failPermanently(jobId, "expired-worker", "synthetic failure"))
+                    .isInstanceOf(IllegalStateException.class);
+            assertThatThrownBy(() -> jobQueue.fail(jobId, "expired-worker", "synthetic failure", 60))
+                    .isInstanceOf(IllegalStateException.class);
+            assertThatThrownBy(() -> jobQueue.completeNotificationEmail(jobId, "expired-worker", "{}"))
+                    .isInstanceOf(IllegalStateException.class);
+            assertThat(emailStatus(notificationId)).isEqualTo("PENDING");
+            assertThat(jobQueue.requeueFailed(jobId)).isFalse();
+
+            dispatchNotification().andExpect(jsonPath("$.claimed").value(0));
+            assertThat(emailStatus(notificationId)).isEqualTo("FAILED");
+            assertThat(jdbc.queryForObject("""
+                    select status='FAILED' and finished_at is not null and locked_by is null
+                        and last_error='NOTIFICATION_EMAIL_LEASE_EXPIRED'
+                    from background_jobs where id=?
+                    """, Boolean.class, jobId)).isTrue();
+            replayNotification(jobId, "requeue");
+            assertThat(emailStatus(notificationId)).isEqualTo("PENDING");
+
+            jdbc.update("""
+                    update background_jobs set payload=jsonb_build_object('notificationId', jsonb_build_array(?::text))
+                    where id=?
+                    """, notificationId, jobId);
+            dispatchNotification().andExpect(jsonPath("$.deadLettered").value(1));
+            assertThat(emailStatus(notificationId)).isEqualTo("PENDING");
+            assertThat(jdbc.queryForObject("select status from background_jobs where id=?", String.class, jobId))
+                    .isEqualTo("FAILED");
+        }
+
+        @Test
+        void noncanonicalNotificationUuidCannotSendOrChangeDeliveryStatus() throws Exception {
+            String noncanonical = "f-1-2-3-4";
+            UUID notificationId = UUID.fromString(noncanonical);
+            UUID recipientId = createUser("recipient@example.test", "Recipient", "USER");
+            UUID jobId = UUID.randomUUID();
+            tx.executeWithoutResult(status -> {
+                jdbc.update("""
+                        insert into notifications(id,user_id,event_type,event_key,title,body,email_status)
+                        values (?,?,'ALERT_RAISED','alert:1','Alert raised','Something needs attention','PENDING')
+                        """, notificationId, recipientId);
+                jdbc.update("""
+                        insert into background_jobs(id,job_kind,payload)
+                        values (?,'NOTIFICATION_EMAIL',jsonb_build_object('notificationId', ?::text))
+                        """, jobId, noncanonical);
+            });
+
+            dispatchNotification().andExpect(jsonPath("$.deadLettered").value(1));
+            assertThat(emailStatus(notificationId)).isEqualTo("PENDING");
+            verify(mailSender, never()).send(any(SimpleMailMessage.class));
+
+            replayNotification(jobId, "requeue");
+            jdbc.update("""
+                    update background_jobs set payload=jsonb_build_object('notificationId', ?::text)
+                    where id=?
+                    """, notificationId.toString().toUpperCase(Locale.ROOT), jobId);
+            dispatchNotification().andExpect(jsonPath("$.succeeded").value(1));
+            assertThat(emailStatus(notificationId)).isEqualTo("SENT");
+            verify(mailSender).send(any(SimpleMailMessage.class));
+        }
+
+        @Test
+        void markAsReadPreservesDeliveryCommittedAfterTheEntityWasLoaded() {
+            UUID notificationId = createPendingNotification();
+            UUID jobId = notificationJob(notificationId);
+            UUID recipientId = jdbc.queryForObject("select user_id from notifications where id=?", UUID.class, notificationId);
+            issueAccessToken(recipientId);
+            UUID sessionId = jdbc.queryForObject("select id from auth_sessions where user_id=?", UUID.class, recipientId);
+            var principal = new SessionService.Principal(recipientId, sessionId, "Recipient", "USER");
+            String worker = "notification-delivery";
+            assertThat(jobQueue.claimByKind(BackgroundJob.JobKind.NOTIFICATION_EMAIL, worker, 60)).contains(jobId);
+            TransactionTemplate delivery = new TransactionTemplate(tx.getTransactionManager());
+            delivery.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+
+            tx.executeWithoutResult(status -> {
+                Notification unread = notificationRepository.findById(notificationId).orElseThrow();
+                assertThat(unread.getEmailStatus()).isEqualTo(Notification.EmailStatus.PENDING);
+                assertThat(unread.getReadAt()).isNull();
+                delivery.executeWithoutResult(deliveryStatus -> jobQueue.completeNotificationEmail(jobId, worker, "{}"));
+
+                Notification current = notificationService.markAsRead(principal, notificationId);
+                assertThat(current.getEmailStatus()).isEqualTo(Notification.EmailStatus.SENT);
+                assertThat(current.getReadAt()).isNotNull();
+                Notification repeated = notificationService.markAsRead(principal, notificationId);
+                assertThat(repeated.getReadAt()).isEqualTo(current.getReadAt());
+                assertThat(repeated.getVersion()).isEqualTo(current.getVersion());
+            });
+
+            assertThat(emailStatus(notificationId)).isEqualTo("SENT");
+            assertThat(jdbc.queryForObject("select read_at is not null from notifications where id=?", Boolean.class, notificationId))
+                    .isTrue();
+        }
+
+        private void expireFinalNotificationLease(UUID jobId) {
+            jdbc.update("""
+                    update background_jobs set status='RUNNING', attempts=?, started_at=now()-interval '2 minutes',
+                        locked_by='expired-worker', locked_until=now()-interval '1 minute',finished_at=null
+                    where id=?
+                    """, JobQueue.MAX_ATTEMPTS, jobId);
+        }
+
+        private UUID createPendingNotification() {
+            UUID recipient = createUser("recipient@example.test", "Recipient", "USER");
+            Notification notification = tx.execute(s -> notificationService.createNotification(
+                    null, recipient, null, "ALERT_RAISED", "alert:1", "Alert raised", "Something needs attention", "/alerts/1",
+                    Notification.EmailStatus.PENDING));
+            return notification.getId();
+        }
+
+        private UUID notificationJob(UUID notificationId) {
+            return jdbc.queryForObject("select id from background_jobs where idempotency_key=?",
+                    UUID.class, "notification-email:" + notificationId);
+        }
+
+        private String emailStatus(UUID notificationId) {
+            return jdbc.queryForObject("select email_status from notifications where id=?", String.class, notificationId);
+        }
+
+        private ResultActions dispatchNotification() throws Exception {
+            return mvc.perform(post(OPS + "/jobs/dispatch").param("jobKind", "NOTIFICATION_EMAIL")
+                            .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                    .andExpect(status().isOk());
+        }
+
+        private void replayNotification(UUID jobId, String action) throws Exception {
+            mvc.perform(post(OPS + "/jobs/" + jobId + "/" + action)
+                            .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.status").value("QUEUED"))
+                    .andExpect(jsonPath("$.attempts").value(0));
         }
 
         @Test
@@ -449,11 +637,15 @@ class OperationsAdminIntegrationTest {
                     .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
                     .andReturn();
             java.util.Map<String, JsonNode> cron = new java.util.TreeMap<>();
+            java.util.List<String> intervalJobs = new java.util.ArrayList<>();
             for (JsonNode trigger : body(result)) {
                 if (!trigger.path("cronExpression").isNull() && !trigger.path("cronExpression").isMissingNode()) {
                     cron.put(trigger.get("jobName").asText(), trigger);
+                } else {
+                    intervalJobs.add(trigger.get("jobName").asText());
                 }
             }
+            assertThat(intervalJobs).contains("projectInvitationMailDispatch");
             assertThat(cron.keySet()).containsExactlyInAnyOrder(
                     "overdueWorkItemScan", "webhookRetry", "outboxDispatch", "githubBackfillSync", "dailyReportSchedule", "nightlyBackupCheck");
             assertThat(cron.get("nightlyBackupCheck").get("cronExpression").asText()).isEqualTo("0 0 2 * * ?");

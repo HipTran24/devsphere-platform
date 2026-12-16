@@ -7,6 +7,7 @@ import com.project.devsphere.operations.infrastructure.quartz.GitHubBackfillSync
 import com.project.devsphere.operations.infrastructure.quartz.NightlyBackupCheckJob;
 import com.project.devsphere.operations.infrastructure.quartz.OutboxAndEmailDispatchJob;
 import com.project.devsphere.operations.infrastructure.quartz.OverdueWorkItemScanJob;
+import com.project.devsphere.operations.infrastructure.quartz.ProjectInvitationMailDispatchJob;
 import com.project.devsphere.operations.infrastructure.quartz.QuartzJobManagementService;
 import com.project.devsphere.operations.infrastructure.quartz.QuartzSchedulerConfig;
 import com.project.devsphere.operations.infrastructure.quartz.WebhookRetryJob;
@@ -16,6 +17,7 @@ import org.quartz.CronTrigger;
 import org.quartz.DisallowConcurrentExecution;
 import org.quartz.JobDetail;
 import org.quartz.Scheduler;
+import org.quartz.SimpleTrigger;
 import org.quartz.Trigger;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -38,9 +40,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * Boots the real Quartz scheduler (auto-startup enabled) with cron schedules pushed far into the
- * future, then fires jobs manually so the test fully controls execution. The context is discarded
- * afterwards so no started scheduler leaks into other test classes.
+ * Boots the real Quartz scheduler with the cron schedules pushed into the future and exercises
+ * manual dispatch as well as trigger registration. The context is discarded afterwards.
  */
 @SpringBootTest(properties = {
         "spring.quartz.auto-startup=true",
@@ -83,10 +84,14 @@ class QuartzSchedulerIntegrationTest {
     }
 
     @Test
-    void schedulerStartsWithAllSixDurableJobsAndCronTriggers() throws Exception {
+    void schedulerStartsWithSixCronJobsAndSeparateInvitationDispatch() throws Exception {
         assertThat(scheduler.isStarted()).isTrue();
         assertThat(scheduler.isInStandbyMode()).isFalse();
-        assertThat(management.status().jobCount()).isEqualTo(6);
+        assertThat(management.status().jobCount()).isEqualTo(7);
+        assertThat(QuartzSchedulerConfig.JOB_NAMES).containsExactlyInAnyOrder(
+                OverdueWorkItemScanJob.NAME, WebhookRetryJob.NAME, OutboxAndEmailDispatchJob.NAME,
+                ProjectInvitationMailDispatchJob.NAME, GitHubBackfillSyncJob.NAME,
+                DailyReportScheduleJob.NAME, NightlyBackupCheckJob.NAME);
 
         for (String jobName : QuartzSchedulerConfig.JOB_NAMES) {
             JobDetail detail = scheduler.getJobDetail(QuartzSchedulerConfig.jobKey(jobName));
@@ -94,6 +99,13 @@ class QuartzSchedulerIntegrationTest {
             assertThat(detail.isDurable()).isTrue();
             assertThat(detail.isConcurrentExecutionDisallowed()).as("%s disallows concurrency", jobName).isTrue();
             List<? extends Trigger> triggers = scheduler.getTriggersOfJob(detail.getKey());
+            if (ProjectInvitationMailDispatchJob.NAME.equals(jobName)) {
+                assertThat(triggers).singleElement().isInstanceOf(SimpleTrigger.class);
+                SimpleTrigger interval = (SimpleTrigger) triggers.getFirst();
+                assertThat(interval.getRepeatInterval()).isEqualTo(Duration.ofSeconds(5).toMillis());
+                assertThat(interval.getRepeatCount()).isEqualTo(SimpleTrigger.REPEAT_INDEFINITELY);
+                continue;
+            }
             assertThat(triggers).singleElement().isInstanceOf(CronTrigger.class);
             CronTrigger cron = (CronTrigger) triggers.getFirst();
             assertThat(cron.getCronExpression()).isEqualTo("0 0 0 1 1 ? 2099");
@@ -105,7 +117,8 @@ class QuartzSchedulerIntegrationTest {
     @Test
     void everyJobClassIsAnnotatedAgainstConcurrentExecution() {
         for (Class<? extends AbstractOperationsJob> type : List.of(OverdueWorkItemScanJob.class, WebhookRetryJob.class,
-                OutboxAndEmailDispatchJob.class, GitHubBackfillSyncJob.class, DailyReportScheduleJob.class, NightlyBackupCheckJob.class)) {
+                OutboxAndEmailDispatchJob.class, ProjectInvitationMailDispatchJob.class, GitHubBackfillSyncJob.class,
+                DailyReportScheduleJob.class, NightlyBackupCheckJob.class)) {
             assertThat(type.isAnnotationPresent(DisallowConcurrentExecution.class)).as(type.getSimpleName()).isTrue();
         }
     }

@@ -46,24 +46,38 @@ test('registration uses shared OTP, rejects wrong code, survives reload and retu
     await expect(page.getByText('Email verified. Sign in to continue.',{exact:true})).toBeVisible();
 });
 
-test('forgot password requires verified OTP before reset and consumes grant', async ({page}) => {
+async function verifyPasswordRecovery(page) {
     await page.goto('/forgot-password');
     await page.locator('input[name="email"]:visible').fill('demo@example.com');
     await page.getByRole('button',{name:'Send Code',exact:true}).click();
     await expect(page).toHaveURL(/\/check-email$/);
     await page.getByLabel('Digit 1',{exact:true}).fill('123456');
     await expect(page).toHaveURL(/\/create-new-password$/);
-    await page.reload();
+}
+
+async function submitNewPassword(page) {
     await page.getByLabel('New password',{exact:true}).fill(password);
     await page.locator('input[name="confirmPassword"]:visible').fill(password);
     await page.getByRole('button',{name:'Reset password',exact:true}).click();
+}
+
+test('forgot password requires verified OTP before reset and consumes grant', async ({page}) => {
+    await verifyPasswordRecovery(page);
+    await submitNewPassword(page);
     await expect(page).toHaveURL(/\/login$/, { timeout: 10000 });
     await expect(page.getByText('Password reset complete. Sign in again.',{exact:true})).toBeVisible();
     await page.goto('/create-new-password');
-    await page.getByLabel('New password',{exact:true}).fill(password);
-    await page.locator('input[name="confirmPassword"]:visible').fill(password);
-    await page.getByRole('button',{name:'Reset password',exact:true}).click();
-    await expect(page.getByText('Verify your code first.',{exact:true})).toBeVisible();
+    await submitNewPassword(page);
+    await expect(page.getByText('Request a new code and verify it first.',{exact:true})).toBeVisible();
+});
+
+test('reloading the password screen requires a fresh recovery code', async ({page}) => {
+    await verifyPasswordRecovery(page);
+    await page.reload();
+    await submitNewPassword(page);
+    await expect(page.getByText('Request a new code and verify it first.',{exact:true})).toBeVisible();
+    await page.getByRole('link', {name:'Request a new code', exact:true}).click();
+    await expect(page).toHaveURL(/\/forgot-password$/);
 });
 
 test('Remember me persists demo session in another tab; logout revokes access', async ({page,context}) => {

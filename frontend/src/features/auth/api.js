@@ -5,13 +5,15 @@ import {
   fetchCurrentUser,
   clearAccessToken,
   logout as realLogout,
+  postAnonymousAuth,
+  isMockAuthEnabled,
 } from '../../lib/api-client.js';
 
 // This adapter supports both development mock mode and real backend integration.
-export const isAuthMock = process.env.NODE_ENV === 'development' && process.env.NEXT_PUBLIC_AUTH_MOCK !== 'false';
+export const isAuthMock = isMockAuthEnabled();
 export const MOCK_OTP = '123456';
 const CHALLENGES_KEY = 'devsphere.demo.challenges';
-const GRANTS_KEY = 'devsphere.demo.reset-grants';
+let demoGrant;
 
 export class AuthError extends Error {
     constructor(code, message, field) { super(message); this.code = code; this.field = field; }
@@ -28,7 +30,7 @@ async function simulate(email = '') {
 
 function records(key) { return readDemoValue(key) || {}; }
 function createChallenge(email, purpose, displayName) {
-    const challenge = { id: crypto.randomUUID(), email, purpose, displayName, expiresAt: Date.now() + 600000, resendAt: Date.now() + 30000, attempts: 0 };
+    const challenge = { mode: 'demo', id: crypto.randomUUID(), email, purpose, displayName, expiresAt: Date.now() + 600000, resendAt: Date.now() + 30000, attempts: 0 };
     const all = records(CHALLENGES_KEY);
     for (const [id, item] of Object.entries(all)) if (item.expiresAt < Date.now() - 600000) delete all[id];
     all[challenge.id] = challenge;
@@ -56,12 +58,45 @@ function checkCode(id, code, purpose) {
     return challenge;
 }
 
-export async function registerAccount({ displayName, email }) {
+async function submitMailRequest(endpoint, body) {
+    try {
+        return await postAnonymousAuth(endpoint, body);
+    } catch (error) {
+        if (error.status === 429) {
+            const limited = new AuthError('RATE_LIMITED', 'Too many requests. Wait before trying again.');
+            limited.retryAfterSeconds = error.retryAfterSeconds;
+            throw limited;
+        }
+        if (error.status === 503) {
+            throw new AuthError('AUTH_NOT_CONFIGURED', 'Email service is unavailable. Please try again later.');
+        }
+        if (error.code === 'EMAIL_EXISTS' || error.code === 'EMAIL_ALREADY_EXISTS') {
+            throw new AuthError('EMAIL_EXISTS', 'Email already registered.', 'email');
+        }
+        if (error.code === 'RESET_GRANT_INVALID') {
+            throw new AuthError(error.code, 'Password reset expired. Request a new code.');
+        }
+        if (error.code === 'OTP_INVALID' || error.code === 'RESET_CODE_INVALID') {
+            throw new AuthError(error.code, 'Code is incorrect or expired. Try again or request a new code.');
+        }
+        throw error;
+    }
+}
+
+function verificationFlow(receipt, resendAt = Date.now() + 30_000) {
+    const expiresAt = Date.parse(receipt?.expiresAt);
+    if (!receipt?.challengeId || !Number.isFinite(expiresAt)) {
+        throw new AuthError('INVALID_RECEIPT', 'Could not confirm the verification request. Please try again.');
+    }
+    return { mode: 'real', purpose: 'VERIFY_EMAIL', id: receipt.challengeId, expiresAt, resendAt };
+}
+
+export async function registerAccount({ displayName, email, password }) {
     if (isAuthMock) {
         if (await simulate(email) === 'existing') throw new AuthError('EMAIL_EXISTS', 'Email already registered.', 'email');
         return createChallenge(email, 'VERIFY_EMAIL', displayName);
     }
-    throw new AuthError('AUTH_NOT_CONFIGURED', 'Authentication is not connected yet.');
+    return verificationFlow(await submitMailRequest('register', { displayName, email, password }));
 }
 
 function profileKey(email) { return `devsphere.demo.profile:${email.trim().toLowerCase()}`; }
@@ -92,7 +127,7 @@ export async function loginAccount({ email, password }) {
             user: {
                 id: userPrincipal.userId,
                 displayName: userPrincipal.displayName || email.split('@')[0],
-                email,
+                email: userPrincipal.email || email,
                 systemRole: userPrincipal.systemRole || 'USER',
                 provider: 'backend',
             },
@@ -107,8 +142,11 @@ export async function loginAccount({ email, password }) {
         if (err.status === 429 || err.code === 'LOGIN_RATE_LIMITED' || err.code === 'RATE_LIMITED') {
             throw new AuthError('RATE_LIMITED', 'Too many attempts. Please try later.');
         }
-        if (err.status === 403 || err.code === 'EMAIL_UNVERIFIED') {
-            return { verificationRequired: true, challenge: createChallenge(email, 'VERIFY_EMAIL') };
+        if (err.status === 403 && err.code === 'EMAIL_UNVERIFIED') {
+            if (err.verification) {
+                return { verificationRequired: true, challenge: verificationFlow(err.verification, Date.now()) };
+            }
+            throw new AuthError('EMAIL_UNVERIFIED', err.message || 'Verify your email using the code from registration.');
         }
         if (err.status === 0 || err.code === 'NETWORK_ERROR' || err.message?.includes('fetch failed')) {
             throw new AuthError('AUTH_NOT_CONFIGURED', 'Authentication is not connected yet.');
@@ -122,9 +160,25 @@ export async function loginWithGoogle() {
     return { mock: true, user: { id: 'demo-google', displayName: 'Google Demo', email: 'google-demo@example.com', provider: 'google-demo' } };
 }
 
-export async function requestPasswordReset({ email }) { await simulate(email); return createChallenge(email, 'RESET_PASSWORD'); }
+export async function requestPasswordReset({ email }) {
+    if (isAuthMock) {
+        await simulate(email);
+        return createChallenge(email, 'RESET_PASSWORD');
+    }
+    const receipt = await submitMailRequest('forgot-password', { email });
+    if (receipt?.status !== 'ACCEPTED') {
+        throw new AuthError('INVALID_RECEIPT', 'Could not confirm the recovery request. Please try again.');
+    }
+    return { mode: 'real', purpose: 'RESET_PASSWORD', email, resendAt: Date.now() + 60_000 };
+}
 
-export async function resendCode(id) {
+export async function resendCode(flow) {
+    assertFlowMode(flow);
+    const { id, email, purpose } = flow;
+    if (!isAuthMock) {
+        if (purpose === 'RESET_PASSWORD') return requestPasswordReset({ email });
+        return verificationFlow(await submitMailRequest('verification/resend', { challengeId: id }));
+    }
     await simulate();
     const challenge = requireChallenge(id);
     if (Date.now() < challenge.resendAt) throw new AuthError('RATE_LIMITED', 'Please wait before resending.');
@@ -132,7 +186,16 @@ export async function resendCode(id) {
     writeDemoValue(CHALLENGES_KEY, { ...records(CHALLENGES_KEY), [id]: challenge });
     return challenge;
 }
-export async function verifyEmail({ challengeId, code }) {
+function assertFlowMode(flow) {
+    if (flow?.mode !== (isAuthMock ? 'demo' : 'real')) {
+        throw new AuthError('FLOW_MISSING', 'Request a new code.');
+    }
+}
+
+export async function verifyEmail({ flow, code }) {
+    assertFlowMode(flow);
+    const challengeId = flow.id;
+    if (!isAuthMock) return submitMailRequest('verify-email', { challengeId, code });
     await simulate();
     const { email, displayName } = checkCode(challengeId, code, 'VERIFY_EMAIL');
     const key = profileKey(email);
@@ -145,21 +208,31 @@ export async function verifyEmail({ challengeId, code }) {
     }
     return { mock: true };
 }
-export async function verifyResetCode({ challengeId, code }) {
+export async function verifyResetCode({ flow, code }) {
+    assertFlowMode(flow);
+    if (!isAuthMock) {
+        const receipt = await submitMailRequest('forgot-password/verify', { email: flow.email, code });
+        const expiresAt = Date.parse(receipt?.expiresAt);
+        if (!receipt?.resetGrant || !Number.isFinite(expiresAt)) {
+            throw new AuthError('INVALID_RECEIPT', 'Could not confirm the recovery code. Please try again.');
+        }
+        return { id: receipt.resetGrant, expiresAt };
+    }
     await simulate();
-    checkCode(challengeId, code, 'RESET_PASSWORD');
-    const grant = { id: crypto.randomUUID(), expiresAt: Date.now() + 600000, mock: true };
-    writeDemoValue(GRANTS_KEY, { ...records(GRANTS_KEY), [grant.id]: grant });
-    return grant;
+    checkCode(flow.id, code, 'RESET_PASSWORD');
+    demoGrant = { id: crypto.randomUUID(), expiresAt: Date.now() + 600000 };
+    return demoGrant;
 }
 
-export async function resetPassword({ resetGrantId }) {
+export async function resetPassword({ resetGrantId, password }) {
+    if (!isAuthMock) {
+        return submitMailRequest('reset-password', { resetGrant: resetGrantId, newPassword: password });
+    }
     await simulate();
-    const grants = records(GRANTS_KEY);
-    const grant = grants[resetGrantId];
-    if (!grant || Date.now() >= grant.expiresAt) throw new AuthError('RESET_EXPIRED', 'Reset expired. Request a new code.');
-    delete grants[resetGrantId];
-    writeDemoValue(GRANTS_KEY, grants);
+    if (!demoGrant || demoGrant.id !== resetGrantId || Date.now() >= demoGrant.expiresAt) {
+        throw new AuthError('RESET_EXPIRED', 'Reset expired. Request a new code.');
+    }
+    demoGrant = null;
     return { mock: true };
 }
 

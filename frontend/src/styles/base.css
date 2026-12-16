@@ -7,12 +7,54 @@
   --color-text-secondary: #A8ABA6;
   --color-error: #FF5A65;
 
+  --surface-panel: #171716;
+  --surface-raised: #232625;
+  --surface-nav: #131314;
+  --text-main: #e3e5e1;
+  --text-muted: #a8aba6;
+  --line-subtle: #363936;
+  --action-fill: #2dd4bf;
+  --action-text: #000000;
+  --action-accent: #2dd4bf;
+  --status-good: #69d9a3;
+  --status-warning: #f1c46c;
+  --status-danger: #ff9b97;
+
   --color-background: var(--color-black);
   --color-text: var(--color-white);
 
   --font-family-base: var(--font-plus-jakarta-sans), Arial, sans-serif;
 
   color-scheme: dark;
+}
+
+html[data-theme="light"] {
+  --surface-panel: #ffffff;
+  --surface-raised: #edf3f2;
+  --surface-nav: #f2f7f6;
+  --surface-selected: #e1f2eb;
+  --surface-info: #e9f2ff;
+  --surface-warning: #fff0cf;
+  --surface-danger: #fce9e8;
+  --text-main: #102321;
+  --text-muted: #405451;
+  --line-subtle: #b5c8c2;
+  --line-control: #738982;
+  --focus-ring-color: #06594f;
+  --action-fill: #06594f;
+  --action-text: #ffffff;
+  --action-accent: #06594f;
+  --status-good: #155c36;
+  --status-info: #234e85;
+  --status-warning: #784500;
+  --status-danger: #922428;
+  --color-black: #ffffff;
+  --color-white: var(--text-main);
+  --color-primary: var(--action-accent);
+  --color-card: var(--surface-panel);
+  --color-text-secondary: var(--text-muted);
+  --color-error: var(--status-danger);
+  color-scheme: light;
 }
 
 /* Padding và border được tính trong kích thước của phần tử. */
@@ -122,4 +164,16 @@ main[tabindex="-1"]:focus {
   opacity: 0.6;
   cursor: not-allowed;
   box-shadow: none;
+}
+
+html[data-theme="light"] .devsphere-button:not(.devsphere-button-primary) {
+  border-color: var(--line-control);
+  background-color: var(--surface-panel);
+  color: var(--text-main);
+}
+
+html[data-theme="light"] .devsphere-button:not(.devsphere-button-primary):hover:not(:disabled) {
+  border-color: var(--action-accent);
+  background-color: var(--surface-selected);
+  color: var(--action-accent);
 }

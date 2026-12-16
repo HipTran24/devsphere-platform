@@ -23,9 +23,9 @@
     border-radius: 8px;
     background: linear-gradient(
         90deg,
-        #1f1f1e 25%,
-        #2c2c2a 50%,
-        #1f1f1e 75%
+        light-dark(#f5f8f7, #1f1f1e) 25%,
+        light-dark(#f3f6f5, #2c2c2a) 50%,
+        light-dark(#f5f8f7, #1f1f1e) 75%
     );
     background-size: 200% 100%;
     animation: skeletonShimmer 1.6s ease-in-out infinite;
@@ -69,7 +69,7 @@
     display: grid;
     gap: 12px;
     padding: 20px;
-    border: 1px solid #2b2b29;
+    border: 1px solid light-dark(#c4d3cf, #2b2b29);
     border-radius: 12px;
     background: var(--color-card);
 }
@@ -106,7 +106,7 @@
     align-items: center;
     gap: 12px;
     padding: 14px;
-    border: 1px solid #2b2b29;
+    border: 1px solid light-dark(#c4d3cf, #2b2b29);
     border-radius: 10px;
     background: var(--color-card);
 }
@@ -161,11 +161,11 @@
 
 .errorCard {
     border: 1px solid #7f1d1d;
-    background: color-mix(in srgb, #450a0a 35%, var(--color-card));
+    background: color-mix(in srgb, light-dark(#f6e2e2, #450a0a) 35%, var(--color-card));
 }
 
 .emptyCard {
-    border: 1px dashed #383835;
+    border: 1px dashed light-dark(#c4d3cf, #383835);
 }
 
 .stateIconWrap {
@@ -174,13 +174,13 @@
     width: 44px;
     height: 44px;
     border-radius: 12px;
-    background: #232322;
+    background: light-dark(#f5f8f7, #232322);
     color: var(--color-text-secondary);
 }
 
 .errorIconWrap {
-    background: color-mix(in srgb, #ff5a65 16%, #1c1917);
-    color: #ff5a65;
+    background: color-mix(in srgb, #ff5a65 16%, light-dark(#f6f9f8, #1c1917));
+    color: light-dark(#990a13, #ff5a65);
 }
 
 .stateTitle {
@@ -208,9 +208,9 @@
     display: inline-flex;
     align-items: center;
     padding: 2px 8px;
-    border: 1px solid #3f3f46;
+    border: 1px solid light-dark(#c4d3cf, #3f3f46);
     border-radius: 6px;
-    background: #121211;
+    background: light-dark(#f8fbfa, #121211);
     color: var(--color-text-secondary);
     font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     font-size: 12px;
@@ -250,13 +250,13 @@
 }
 
 .secondaryAction {
-    border: 1px solid #3f3f46;
+    border: 1px solid light-dark(#c4d3cf, #3f3f46);
     background: transparent;
     color: var(--color-text);
 }
 
 .secondaryAction:hover:not(:disabled) {
-    background: #242423;
+    background: light-dark(#f4f7f6, #242423);
 }
 
 .primaryAction:focus-visible,
@@ -268,6 +268,6 @@
 @media (prefers-reduced-motion: reduce) {
     .skeletonBlock {
         animation: none;
-        background: #242422;
+        background: light-dark(#f4f7f6, #242422);
     }
 }

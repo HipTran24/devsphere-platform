@@ -33,6 +33,7 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import com.zaxxer.hikari.HikariDataSource;
 import com.zaxxer.hikari.HikariPoolMXBean;
+import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -75,6 +76,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -622,8 +624,8 @@ class Week10ResiliencePerfAndDrIntegrationTest {
                 .as("restore-verify.sh output:\n%s", restoreOut.output())
                 .isZero();
         assertThat(restoreOut.output()).contains("RESTORE VERIFICATION DRILL: PASS");
-        assertThat(restoreOut.output()).contains("Base tables verified");
-        assertThat(restoreOut.output()).contains("10:t");
+        assertThat(restoreOut.output()).contains("Base tables verified: 37", "Verified public.project_invitations");
+        assertThat(restoreOut.output()).containsPattern("Latest Flyway migration status: 0?11:(?:true|t)\\R");
 
         Matcher rowMatcher = Pattern.compile("Restored entity rows: users=(\\d+) projects=(\\d+) work_items=(\\d+)")
                 .matcher(restoreOut.output());
@@ -640,6 +642,8 @@ class Week10ResiliencePerfAndDrIntegrationTest {
         assertThat(remainingVerifyDbs).isZero();
         System.out.printf("WEEK10_DR_DRILL_SUMMARY elapsedMs=%d verifyDb=%s%n", drillElapsedMs, verifyDbName);
 
+        verifyV010Backup(drEnv, tempDir);
+
         // 4. BackupCheckJobHandler against backupDir + Prometheus metric check
         BackupCheckJobHandler backupCheckHandler = new BackupCheckJobHandler(jdbc, backupDir.toString(), 26L);
         backupCheckHandler.setOperationsMetrics(operationsMetrics);
@@ -655,6 +659,28 @@ class Week10ResiliencePerfAndDrIntegrationTest {
                 "devsphere_backup_last_success_timestamp_seconds(?:\\{[^}]*\\})?\\s+([0-9.E+]+)").matcher(promRes.body());
         assertThat(backupMetric.find()).isTrue();
         assertThat(Double.parseDouble(backupMetric.group(1))).isGreaterThan(0.0d);
+    }
+
+    private void verifyV010Backup(Map<String, String> drEnv, Path tempDir) throws Exception {
+        String database = "backup_v010_" + UUID.randomUUID().toString().replace("-", "");
+        String url = DevsphereApplicationTests.POSTGRES.getJdbcUrl().replaceFirst("/[^/?]+(?=\\?|$)", "/" + database);
+        Map<String, String> legacyEnv = new HashMap<>(drEnv);
+        legacyEnv.put("DATABASE_NAME", database);
+        legacyEnv.put("BACKUP_DIR", Files.createDirectory(tempDir.resolve("legacy-backups")).toString());
+        jdbc.execute("CREATE DATABASE " + database);
+        try {
+            Flyway.configure()
+                    .dataSource(url, DevsphereApplicationTests.POSTGRES.getUsername(), DevsphereApplicationTests.POSTGRES.getPassword())
+                    .target("10").load().migrate();
+            ProcessOutput backup = runScript(legacyEnv, "infra/backup/backup-postgres.sh", "--local-only");
+            assertThat(backup.exitCode()).as("V010 backup output:\n%s", backup.output()).isZero();
+            ProcessOutput restore = runScript(legacyEnv, "infra/backup/restore-verify.sh");
+            assertThat(restore.exitCode()).as("V010 restore output:\n%s", restore.output()).isZero();
+            assertThat(restore.output()).contains("RESTORE VERIFICATION DRILL: PASS", "Base tables verified: 36")
+                    .containsPattern("Latest Flyway migration status: 0?10:(?:true|t)\\R");
+        } finally {
+            jdbc.execute("DROP DATABASE " + database + " WITH (FORCE)");
+        }
     }
 
     // --- Helpers -----------------------------------------------------------------------------

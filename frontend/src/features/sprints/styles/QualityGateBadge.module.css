@@ -24,7 +24,7 @@
 
 .badgePassed {
   background: rgba(16, 185, 129, 0.12);
-  color: #34d399;
+  color: light-dark(#1d8660, #34d399);
   border-color: rgba(16, 185, 129, 0.3);
 }
 
@@ -35,7 +35,7 @@
 
 .badgeFailed {
   background: rgba(239, 68, 68, 0.12);
-  color: #f87171;
+  color: light-dark(#990a0a, #f87171);
   border-color: rgba(239, 68, 68, 0.3);
 }
 
@@ -46,7 +46,7 @@
 
 .badgePending {
   background: rgba(245, 158, 11, 0.12);
-  color: #fbbf24;
+  color: light-dark(#99710a, #fbbf24);
   border-color: rgba(245, 158, 11, 0.3);
 }
 
@@ -61,12 +61,12 @@
   left: 0;
   z-index: 50;
   width: 290px;
-  background: #18181b;
-  border: 1px solid #3f3f46;
+  background: light-dark(#f6f9f8, #18181b);
+  border: 1px solid light-dark(#c4d3cf, #3f3f46);
   border-radius: 8px;
   padding: 14px;
   box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.6), 0 8px 10px -6px rgba(0, 0, 0, 0.4);
-  color: #e4e4e7;
+  color: light-dark(#292e2c, #e4e4e7);
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -88,14 +88,14 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  border-bottom: 1px solid #27272a;
+  border-bottom: 1px solid light-dark(#c4d3cf, #27272a);
   padding-bottom: 8px;
 }
 
 .flyoutTitle {
   font-size: 13px;
   font-weight: 700;
-  color: #f4f4f5;
+  color: light-dark(#222725, #f4f4f5);
   margin: 0;
   display: flex;
   align-items: center;
@@ -105,7 +105,7 @@
 .closeButton {
   background: none;
   border: none;
-  color: #a1a1aa;
+  color: light-dark(#494e4c, #a1a1aa);
   cursor: pointer;
   padding: 2px;
   border-radius: 4px;
@@ -115,8 +115,8 @@
 }
 
 .closeButton:hover {
-  color: #f4f4f5;
-  background: #27272a;
+  color: light-dark(#222725, #f4f4f5);
+  background: light-dark(#f3f6f5, #27272a);
 }
 
 .closeButton:focus-visible {
@@ -143,7 +143,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  color: #d4d4d8;
+  color: light-dark(#313634, #d4d4d8);
 }
 
 .statusIndicator {
@@ -154,17 +154,17 @@
 }
 
 .statusSuccess {
-  color: #34d399;
+  color: light-dark(#1d8660, #34d399);
   background: rgba(16, 185, 129, 0.15);
 }
 
 .statusError {
-  color: #f87171;
+  color: light-dark(#990a0a, #f87171);
   background: rgba(239, 68, 68, 0.15);
 }
 
 .statusWarning {
-  color: #fbbf24;
+  color: light-dark(#99710a, #fbbf24);
   background: rgba(245, 158, 11, 0.15);
 }
 
@@ -181,7 +181,7 @@
 .blockersTitle {
   font-size: 11px;
   font-weight: 700;
-  color: #fca5a5;
+  color: light-dark(#990a0a, #fca5a5);
   text-transform: uppercase;
   letter-spacing: 0.05em;
   margin: 0;
@@ -191,7 +191,7 @@
   margin: 0;
   padding-left: 16px;
   font-size: 12px;
-  color: #fecaca;
+  color: light-dark(#990a0a, #fecaca);
   display: flex;
   flex-direction: column;
   gap: 4px;

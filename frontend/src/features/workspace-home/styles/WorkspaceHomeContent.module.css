@@ -62,7 +62,7 @@
 }
 
 .menuLink[aria-current="location"] {
-    background-color: #111511;
+    background-color: light-dark(#f8fbfa, #111511);
     box-shadow: inset 0 0 0 1px #20201f;
 }
 
@@ -94,7 +94,7 @@
     align-content: stretch;
     align-items: start;
     min-height: var(--content-panel-height);
-    border: 1px solid #30302e;
+    border: 1px solid light-dark(#c4d3cf, #30302e);
     border-radius: 14px;
     background-color: var(--color-card);
     scroll-margin-top: calc(var(--workspace-navbar-height) + var(--workspace-section-padding));
@@ -106,7 +106,7 @@
     gap: 16px;
     min-height: var(--content-panel-height);
     padding: clamp(14px, 2vw, 24px);
-    border: 1px solid #30302e;
+    border: 1px solid light-dark(#c4d3cf, #30302e);
     border-radius: 14px;
     background: var(--color-card);
     scroll-margin-top: calc(var(--workspace-navbar-height) + var(--workspace-section-padding));
@@ -132,7 +132,7 @@
     gap: 6px;
     min-height: 32px;
     padding: 4px 10px;
-    border: 1px solid #30302e;
+    border: 1px solid light-dark(#c4d3cf, #30302e);
     border-radius: 8px;
     background: transparent;
     color: var(--color-text-secondary);
@@ -142,7 +142,7 @@
 }
 
 .markAllReadButton:hover:enabled {
-    background-color: #262626;
+    background-color: light-dark(#f4f7f6, #262626);
     color: var(--color-text);
 }
 
@@ -170,8 +170,8 @@
 .notificationFilters button:hover,
 .notificationFilters button[aria-pressed="true"],
 .notificationMeta button:hover {
-    border-color: #30302e;
-    background-color: #262626;
+    border-color: light-dark(#c4d3cf, #30302e);
+    background-color: light-dark(#f4f7f6, #262626);
     color: var(--color-text);
 }
 
@@ -198,7 +198,7 @@
     gap: var(--notification-row-gap);
     margin: 0 0 0 14px;
     padding: 0 0 0 12px;
-    border-inline-start: 1px solid #30302e;
+    border-inline-start: 1px solid light-dark(#c4d3cf, #30302e);
     list-style: none;
 }
 
@@ -210,9 +210,9 @@
     align-items: start;
     gap: 10px;
     padding: 10px;
-    border: 1px solid #30302e;
+    border: 1px solid light-dark(#c4d3cf, #30302e);
     border-radius: 10px;
-    background: #222223;
+    background: light-dark(#f5f8f7, #222223);
 }
 
 .notificationItem[data-unread="true"]::before {
@@ -313,7 +313,7 @@
     min-height: 160px;
     margin-block: auto;
     padding: 16px;
-    border: 1px dashed #30302e;
+    border: 1px dashed light-dark(#c4d3cf, #30302e);
     border-radius: 12px;
     color: var(--color-text-secondary);
     text-align: center;
@@ -352,7 +352,7 @@
     min-width: 0;
     min-height: 36px;
     padding: 6px 10px;
-    border: 1px solid #30302e;
+    border: 1px solid light-dark(#c4d3cf, #30302e);
     border-radius: 8px;
     background: var(--color-card);
     color: var(--color-text);
@@ -368,7 +368,7 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.25fr);
     padding-top: 12px;
-    border-top: 1px solid #30302e;
+    border-top: 1px solid light-dark(#c4d3cf, #30302e);
 }
 
 .inviteFilters button {
@@ -392,7 +392,7 @@
 }
 
 .inviteFilters button + button {
-    border-inline-start: 1px solid #30302e;
+    border-inline-start: 1px solid light-dark(#c4d3cf, #30302e);
 }
 
 .inviteFilterCount {
@@ -409,7 +409,7 @@
     height: 7px;
     flex-shrink: 0;
     border-radius: 50%;
-    background: #484846;
+    background: light-dark(#edf0ef, #484846);
     content: "";
 }
 
@@ -430,7 +430,7 @@
     align-self: stretch;
     min-width: 0;
     padding: 12px;
-    border-inline-start: 1px solid #30302e;
+    border-inline-start: 1px solid light-dark(#c4d3cf, #30302e);
 }
 
 .inviteCard {
@@ -441,9 +441,9 @@
     align-items: start;
     gap: 8px;
     padding: 10px;
-    border: 1px solid #30302e;
+    border: 1px solid light-dark(#c4d3cf, #30302e);
     border-radius: 12px;
-    background-color: #222223;
+    background-color: light-dark(#f5f8f7, #222223);
 }
 
 .inviteDetails {
@@ -455,7 +455,7 @@
     justify-content: space-between;
     gap: 6px 12px;
     padding-top: 6px;
-    border-top: 1px solid #30302e;
+    border-top: 1px solid light-dark(#c4d3cf, #30302e);
 }
 
 .inviteCard h3,
@@ -503,7 +503,7 @@
 }
 
 .inviteStatus[data-status="PENDING"] {
-    color: #f4ce82;
+    color: light-dark(#96680d, #f4ce82);
 }
 
 .inviteStatus[data-status="ACCEPTED"] {
@@ -531,7 +531,7 @@
     padding-inline: 8px;
     border: 1px solid color-mix(in srgb, var(--color-white) 7%, var(--color-card));
     border-radius: 12px;
-    background: #1C1D20;
+    background: light-dark(#f5f8f7, #1C1D20);
     font-size: 12px;
 }
 
@@ -588,7 +588,7 @@
 }
 
 .inviteFooter .inviteDecline:hover:not(:disabled) {
-    background: #363637;
+    background: light-dark(#f0f3f2, #363637);
     color: var(--color-white);
 }
 
@@ -639,7 +639,7 @@
     justify-items: center;
     gap: 8px;
     padding: 16px;
-    border: 1px dashed #30302e;
+    border: 1px dashed light-dark(#c4d3cf, #30302e);
     border-radius: 12px;
     color: var(--color-text-secondary);
     text-align: center;
@@ -736,7 +736,7 @@
     --workspace-row-background: var(--color-card);
     min-width: 0;
     overflow-x: auto;
-    border: 1px solid #30302e;
+    border: 1px solid light-dark(#c4d3cf, #30302e);
     border-radius: 12px;
     background-color: var(--workspace-row-background);
 }
@@ -762,11 +762,11 @@
 .workspaceTable td {
     vertical-align: middle;
     padding: 8px clamp(10px, 1.4vw, 20px);
-    border-bottom: 1px solid #30302e;
+    border-bottom: 1px solid light-dark(#c4d3cf, #30302e);
 }
 
 .workspaceTable thead th {
-    background-color: #242526;
+    background-color: light-dark(#f4f7f6, #242526);
     color: color-mix(in srgb, var(--color-text-secondary) 80%, var(--color-white));
     font-size: 13px;
     font-weight: 600;
@@ -787,7 +787,7 @@
 }
 
 .workspaceTable tbody .workspaceCreator {
-    color: #969a98;
+    color: light-dark(#515654, #969a98);
     white-space: normal;
     overflow-wrap: anywhere;
 }
@@ -865,7 +865,7 @@
 }
 
 .workspaceStatus[data-status="SETUP_INCOMPLETE"] {
-    color: #fbbf24;
+    color: light-dark(#99710a, #fbbf24);
 }
 
 .workspaceTable thead th:nth-child(1) {
@@ -926,8 +926,8 @@
 }
 
 .workspaceAction:hover {
-    border-color: #30302e;
-    background-color: #262626;
+    border-color: light-dark(#c4d3cf, #30302e);
+    background-color: light-dark(#f4f7f6, #262626);
     color: var(--color-white);
 }
 
@@ -999,6 +999,16 @@ a.workspaceAction {
 
     .inviteList {
         border-inline-start: 0;
-        border-block-start: 1px solid #30302e;
+        border-block-start: 1px solid light-dark(#c4d3cf, #30302e);
     }
+}
+
+:global(html[data-theme="light"]) .menuLink[aria-current="location"] {
+    background: var(--surface-selected);
+    box-shadow: inset 3px 0 0 var(--action-accent);
+    color: var(--action-accent);
+}
+
+:global(html[data-theme="light"]) .inviteSearchFilters :is(input, select) {
+    border-color: var(--line-control);
 }

@@ -11,7 +11,10 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -24,6 +27,11 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest(properties = {
         "devsphere.database.manage-runtime-privileges=false",
@@ -38,6 +46,7 @@ public class AttachmentSecurityIntegrationTest {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private TransactionTemplate tx;
     @Autowired private SessionTokens sessionTokens;
+    @Autowired private MockMvc mvc;
     @MockitoBean private JavaMailSender mailSender;
 
     private static final String VALID_SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
@@ -185,6 +194,147 @@ public class AttachmentSecurityIntegrationTest {
                 id, workspaceId, projectId, workItemId, chatMessageId, reportId, ciRunId, uploadedBy, kind, storageKey, filename, contentType, fileSize, sha256, visibility, scanStatus
         );
         return id;
+    }
+
+    @Nested
+    class ChatAttachmentApiTests {
+        @Test
+        void ownerUploadsAndConfirmsWhileChannelReadersOnlySeeConfirmedFiles() throws Exception {
+            ChatFixture fixture = fixture();
+            String path = fixture.path();
+            String uploader = bearer(fixture.author());
+            String teammate = bearer(fixture.developer());
+            String reader = bearer(fixture.viewer());
+
+            mvc.perform(post(path + "/upload-request").header(HttpHeaders.AUTHORIZATION, teammate)
+                            .contentType(MediaType.APPLICATION_JSON).content(upload(fixture.message())))
+                    .andExpect(status().isForbidden());
+            mvc.perform(post(path + "/upload-request").header(HttpHeaders.AUTHORIZATION, reader)
+                            .contentType(MediaType.APPLICATION_JSON).content(upload(fixture.viewerMessage())))
+                    .andExpect(status().isForbidden());
+
+            String result = mvc.perform(post(path + "/upload-request").header(HttpHeaders.AUTHORIZATION, uploader)
+                            .contentType(MediaType.APPLICATION_JSON).content(upload(fixture.message())))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.scanStatus").value("PENDING"))
+                    .andReturn().getResponse().getContentAsString();
+            String id = new com.fasterxml.jackson.databind.ObjectMapper().readTree(result).path("attachmentId").asText();
+            String download = path + "/" + id + "/download";
+            String confirm = path + "/" + id + "/confirm";
+
+            mvc.perform(get(path + "/chat-messages/" + fixture.message()).header(HttpHeaders.AUTHORIZATION, uploader))
+                    .andExpect(status().isOk())
+                    .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                    .andExpect(jsonPath("$[0].id").value(id))
+                    .andExpect(jsonPath("$[0].scanStatus").value("PENDING"))
+                    .andExpect(jsonPath("$[0].storageKey").doesNotExist())
+                    .andExpect(jsonPath("$[0].sha256").doesNotExist());
+            mvc.perform(get(path + "/chat-messages/" + fixture.message()).header(HttpHeaders.AUTHORIZATION, reader))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+            mvc.perform(get(download).header(HttpHeaders.AUTHORIZATION, uploader))
+                    .andExpect(status().isConflict());
+            mvc.perform(post(confirm).header(HttpHeaders.AUTHORIZATION, teammate))
+                    .andExpect(status().isForbidden());
+            mvc.perform(post(confirm).header(HttpHeaders.AUTHORIZATION, uploader)
+                            .contentType(MediaType.APPLICATION_JSON).content("""
+                                    {"visibility":"CLIENT_SHARED"}
+                                    """))
+                    .andExpect(status().isForbidden());
+
+            mvc.perform(post(confirm).header(HttpHeaders.AUTHORIZATION, uploader))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.scanStatus").value("CLEAN"));
+            mvc.perform(post(confirm).header(HttpHeaders.AUTHORIZATION, uploader))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.scanStatus").value("CLEAN"));
+            mvc.perform(get(path + "/chat-messages/" + fixture.message()).header(HttpHeaders.AUTHORIZATION, reader))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$[0].id").value(id));
+            mvc.perform(get(download).header(HttpHeaders.AUTHORIZATION, reader))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.attachmentId").value(id));
+        }
+
+        @Test
+        void deniesUnscopedOrDeletedChatAttachmentsAndRejectedConfirmation() throws Exception {
+            ChatFixture fixture = fixture();
+            UUID rejected = insertAttachment(fixture.workspace(), fixture.project(), null, fixture.message(), null, null,
+                    fixture.author(), "CHAT_FILE", "keys/rejected.txt", "Rejected.txt", "text/plain",
+                    0, VALID_SHA256, "INTERNAL", "REJECTED");
+            String listPath = fixture.path() + "/chat-messages/" + fixture.message();
+            String author = bearer(fixture.author());
+            String outsider = bearer(fixture.outsider());
+            String client = bearer(fixture.client());
+            mvc.perform(get(listPath)).andExpect(status().isUnauthorized());
+            mvc.perform(get(listPath).header(HttpHeaders.AUTHORIZATION, outsider)).andExpect(status().isForbidden());
+            mvc.perform(get(listPath).header(HttpHeaders.AUTHORIZATION, client)).andExpect(status().isForbidden());
+            mvc.perform(get(listPath.replace(fixture.workspace().toString(), UUID.randomUUID().toString()))
+                            .header(HttpHeaders.AUTHORIZATION, author)).andExpect(status().isForbidden());
+            mvc.perform(post(fixture.path() + "/" + rejected + "/confirm").header(HttpHeaders.AUTHORIZATION, author))
+                    .andExpect(status().isConflict());
+
+            jdbc.update("UPDATE chat_messages SET deleted_at = now() WHERE id = ?", fixture.message());
+            mvc.perform(get(listPath).header(HttpHeaders.AUTHORIZATION, author)).andExpect(status().isForbidden());
+            mvc.perform(get(fixture.path() + "/" + rejected + "/download").header(HttpHeaders.AUTHORIZATION, author))
+                    .andExpect(status().isForbidden());
+        }
+
+        private ChatFixture fixture() {
+            UUID author = createUser("sender@example.test", "Sender", "ACTIVE", "USER");
+            UUID developer = createUser("engineer@example.test", "Engineer", "ACTIVE", "USER");
+            UUID viewer = createUser("viewer@example.test", "Viewer", "ACTIVE", "USER");
+            UUID outsider = createUser("outsider@example.test", "Outsider", "ACTIVE", "USER");
+            UUID client = createUser("client@example.test", "Client", "ACTIVE", "USER");
+            UUID workspace = createWorkspace(author, "chat-storage", "Chat storage");
+            UUID project = createProject(workspace, "CHAT", "Chat project", author);
+            UUID channel = createChatChannel(workspace, project, "PROJECT", "Internal", author);
+            createMembership(workspace, project, channel, author, developer, "DEVELOPER");
+            createMembership(workspace, project, channel, author, viewer, "VIEWER");
+            createMembership(workspace, project, null, author, outsider, "DEVELOPER");
+            createMembership(workspace, project, null, author, client, "CLIENT");
+            UUID message = createChatMessage(workspace, project, channel, author);
+            UUID viewerMessage = createChatMessage(workspace, project, channel, viewer);
+            return new ChatFixture(workspace, project, author, developer, viewer, outsider, client, message, viewerMessage);
+        }
+
+        private void createMembership(UUID workspace, UUID project, UUID channel, UUID author, UUID user, String role) {
+            tx.executeWithoutResult(transaction -> {
+                UUID member = UUID.randomUUID();
+                jdbc.update("INSERT INTO workspace_members (workspace_id, user_id, role) VALUES (?, ?, 'MEMBER')", workspace, user);
+                jdbc.update("INSERT INTO project_members (id, workspace_id, project_id, user_id) VALUES (?, ?, ?, ?)",
+                        member, workspace, project, user);
+                jdbc.update("""
+                        INSERT INTO project_member_roles
+                              (project_id, project_member_id, role, granted_by, accepted_by, accepted_at)
+                        VALUES (?, ?, ?, ?, ?, now())
+                        """, project, member, role, author, user);
+                if (channel != null) {
+                    jdbc.update("""
+                            INSERT INTO chat_channel_members (id, workspace_id, project_id, channel_id, user_id, joined_at)
+                            VALUES (?, ?, ?, ?, ?, now())
+                            """, UUID.randomUUID(), workspace, project, channel, user);
+                }
+            });
+        }
+
+        private String bearer(UUID user) {
+            UUID session = jdbc.queryForObject("""
+                    INSERT INTO auth_sessions (user_id, refresh_hash, expires_at, session_family_id)
+                    VALUES (?, ?, now() + interval '1 day', ?) RETURNING id
+                    """, UUID.class, user, UUID.randomUUID().toString(), UUID.randomUUID());
+            return "Bearer " + sessionTokens.issueAccess(user, session).value();
+        }
+
+        private String upload(UUID message) {
+            return """
+                    {"filename":"test.txt","contentType":"text/plain","fileSize":0,"sha256":"%s","kind":"CHAT_FILE","parentId":"%s"}
+                    """.formatted(VALID_SHA256, message);
+        }
+    }
+
+    private record ChatFixture(
+            UUID workspace, UUID project, UUID author, UUID developer, UUID viewer, UUID outsider, UUID client,
+            UUID message, UUID viewerMessage
+    ) {
+        String path() {
+            return "/api/v1/workspaces/" + workspace + "/projects/" + project + "/attachments";
+        }
     }
 
     // =========================================================================

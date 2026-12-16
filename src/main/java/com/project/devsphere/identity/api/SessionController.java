@@ -81,7 +81,8 @@ public class SessionController {
             UUID userId,
             UUID sessionId,
             String displayName,
-            String systemRole
+            String systemRole,
+            String email
     ) {}
 
     public record CsrfResponse(
@@ -147,11 +148,7 @@ public class SessionController {
                     "ACCOUNT_LOCKED",
                     "Account is temporarily locked."
             );
-            case EMAIL_UNVERIFIED -> errorResponse(
-                    HttpStatus.FORBIDDEN,
-                    "EMAIL_UNVERIFIED",
-                    "Email address must be verified before signing in."
-            );
+            case EMAIL_UNVERIFIED -> unverifiedLogin(attempt.verification());
             default -> errorResponse(
                     HttpStatus.UNAUTHORIZED,
                     "INVALID_CREDENTIALS",
@@ -248,7 +245,8 @@ public class SessionController {
                 principal.userId(),
                 principal.sessionId(),
                 principal.displayName(),
-                principal.systemRole()
+                principal.systemRole(),
+                principal.email()
         );
 
         return ResponseEntity.ok()
@@ -300,6 +298,20 @@ public class SessionController {
                 .path(AUTH_PATH)
                 .maxAge(0)
                 .build();
+    }
+
+    private ResponseEntity<ProblemDetail> unverifiedLogin(SessionService.VerificationReceipt verification) {
+        String detail = verification == null
+                ? "Your email still needs verification. Contact support for a new verification code."
+                : "Enter or resend your verification code before signing in.";
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, detail);
+        problem.setProperty("code", "EMAIL_UNVERIFIED");
+        if (verification != null) {
+            problem.setProperty("verification", verification);
+        }
+        return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                .header(HttpHeaders.CACHE_CONTROL, CACHE_CONTROL_VALUE)
+                .body(problem);
     }
 
     private ResponseEntity<ProblemDetail> errorResponse(HttpStatus status, String code, String message) {

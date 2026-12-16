@@ -7,8 +7,8 @@
 
 /* Executive Overview Card */
 .overviewCard {
-  background-color: var(--bg-surface, #111418);
-  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
+  background-color: var(--bg-surface, light-dark(#f7faf9, #111418));
+  border: 1px solid var(--border-subtle, light-dark(rgb(31 57 53 / 0.08), rgba(255, 255, 255, 0.08)));
   border-radius: 12px;
   padding: 20px 24px;
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.25);
@@ -32,7 +32,7 @@
 .overviewTitle {
   font-size: 1.125rem;
   font-weight: 700;
-  color: var(--text-primary, #f1f5f9);
+  color: var(--text-primary, light-dark(#202523, #f1f5f9));
   margin: 0;
 }
 
@@ -50,19 +50,19 @@
 
 .statusOptimal {
   background-color: rgba(16, 185, 129, 0.15);
-  color: #34d399;
+  color: light-dark(#155c36, #34d399);
   border: 1px solid rgba(16, 185, 129, 0.3);
 }
 
 .statusFeasible {
   background-color: rgba(245, 158, 11, 0.15);
-  color: #fbbf24;
+  color: light-dark(#784500, #fbbf24);
   border: 1px solid rgba(245, 158, 11, 0.3);
 }
 
 .statusInfeasible {
   background-color: rgba(239, 68, 68, 0.15);
-  color: #f87171;
+  color: light-dark(#990a0a, #f87171);
   border: 1px solid rgba(239, 68, 68, 0.3);
 }
 
@@ -74,13 +74,13 @@
 
 .proposalSelectLabel {
   font-size: 0.8125rem;
-  color: var(--text-secondary, #94a3b8);
+  color: var(--text-secondary, light-dark(#414f62, #94a3b8));
 }
 
 .proposalSelect {
-  background-color: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  color: #f1f5f9;
+  background-color: light-dark(rgb(28 56 52 / 0.06), rgba(255, 255, 255, 0.06));
+  border: 1px solid light-dark(rgb(31 57 53 / 0.12), rgba(255, 255, 255, 0.12));
+  color: light-dark(#202523, #f1f5f9);
   padding: 6px 12px;
   border-radius: 8px;
   font-size: 0.8125rem;
@@ -100,8 +100,8 @@
 }
 
 .metricCard {
-  background-color: rgba(255, 255, 255, 0.03);
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  background-color: light-dark(rgb(28 56 52 / 0.03), rgba(255, 255, 255, 0.03));
+  border: 1px solid light-dark(rgb(31 57 53 / 0.06), rgba(255, 255, 255, 0.06));
   border-radius: 8px;
   padding: 12px 16px;
   display: flex;
@@ -111,7 +111,7 @@
 
 .metricLabel {
   font-size: 0.75rem;
-  color: var(--text-secondary, #94a3b8);
+  color: var(--text-secondary, light-dark(#414f62, #94a3b8));
   text-transform: uppercase;
   letter-spacing: 0.04em;
   display: flex;
@@ -122,12 +122,12 @@
 .metricValue {
   font-size: 1.25rem;
   font-weight: 700;
-  color: var(--text-primary, #f1f5f9);
+  color: var(--text-primary, light-dark(#202523, #f1f5f9));
 }
 
 .metricSubtitle {
   font-size: 0.75rem;
-  color: var(--text-muted, #64748b);
+  color: var(--text-muted, light-dark(#444f5f, #64748b));
 }
 
 /* Slipping Banner */
@@ -143,7 +143,7 @@
 }
 
 .slippingAlertIcon {
-  color: #ef4444;
+  color: light-dark(#960d0d, #ef4444);
   flex-shrink: 0;
   margin-top: 2px;
 }
@@ -155,13 +155,13 @@
 .slippingAlertTitle {
   font-size: 0.875rem;
   font-weight: 700;
-  color: #fca5a5;
+  color: light-dark(#990a0a, #fca5a5);
   margin: 0 0 4px 0;
 }
 
 .slippingAlertDesc {
   font-size: 0.8125rem;
-  color: #fecaca;
+  color: light-dark(#990a0a, #fecaca);
   margin: 0;
   line-height: 1.4;
 }
@@ -175,15 +175,15 @@
   border-radius: 8px;
   padding: 12px 16px;
   margin-top: 16px;
-  color: #6ee7b7;
+  color: light-dark(#155c36, #6ee7b7);
   font-size: 0.8125rem;
   font-weight: 500;
 }
 
 /* Diff Table Section */
 .sectionCard {
-  background-color: var(--bg-surface, #111418);
-  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
+  background-color: var(--bg-surface, light-dark(#f7faf9, #111418));
+  border: 1px solid var(--border-subtle, light-dark(rgb(31 57 53 / 0.08), rgba(255, 255, 255, 0.08)));
   border-radius: 12px;
   padding: 20px 24px;
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.25);
@@ -201,7 +201,7 @@
 .sectionTitle {
   font-size: 1rem;
   font-weight: 700;
-  color: var(--text-primary, #f1f5f9);
+  color: var(--text-primary, light-dark(#202523, #f1f5f9));
   margin: 0;
   display: flex;
   align-items: center;
@@ -210,7 +210,7 @@
 
 .filterControls {
   display: inline-flex;
-  background-color: rgba(255, 255, 255, 0.05);
+  background-color: light-dark(rgb(28 56 52 / 0.05), rgba(255, 255, 255, 0.05));
   border-radius: 6px;
   padding: 2px;
   gap: 2px;
@@ -219,7 +219,7 @@
 .filterBtn {
   background: none;
   border: none;
-  color: var(--text-secondary, #94a3b8);
+  color: var(--text-secondary, light-dark(#414f62, #94a3b8));
   font-size: 0.75rem;
   font-weight: 500;
   padding: 4px 10px;
@@ -228,7 +228,7 @@
 }
 
 .filterBtnActive {
-  background-color: #2563eb;
+  background-color: light-dark(#06594f, #2563eb);
   color: #ffffff;
   font-weight: 600;
 }
@@ -236,7 +236,7 @@
 /* Responsive Table */
 .tableWrap {
   overflow-x: auto;
-  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
+  border: 1px solid var(--border-subtle, light-dark(rgb(31 57 53 / 0.08), rgba(255, 255, 255, 0.08)));
   border-radius: 8px;
 }
 
@@ -248,29 +248,29 @@
 }
 
 .diffTable th {
-  background-color: rgba(255, 255, 255, 0.04);
+  background-color: light-dark(rgb(28 56 52 / 0.04), rgba(255, 255, 255, 0.04));
   padding: 10px 14px;
   font-weight: 600;
-  color: var(--text-secondary, #94a3b8);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  color: var(--text-secondary, light-dark(#414f62, #94a3b8));
+  border-bottom: 1px solid light-dark(rgb(31 57 53 / 0.08), rgba(255, 255, 255, 0.08));
   white-space: nowrap;
 }
 
 .diffTable td {
   padding: 12px 14px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
-  color: var(--text-primary, #f1f5f9);
+  border-bottom: 1px solid light-dark(rgb(31 57 53 / 0.04), rgba(255, 255, 255, 0.04));
+  color: var(--text-primary, light-dark(#202523, #f1f5f9));
 }
 
 .diffTable tr:hover td {
-  background-color: rgba(255, 255, 255, 0.02);
+  background-color: light-dark(rgb(28 56 52 / 0.02), rgba(255, 255, 255, 0.02));
 }
 
 .diffItemKey {
   font-family: var(--font-mono, monospace);
   font-size: 0.75rem;
   font-weight: 600;
-  color: #93c5fd;
+  color: light-dark(#0a4e99, #93c5fd);
   background-color: rgba(59, 130, 246, 0.15);
   padding: 2px 6px;
   border-radius: 4px;
@@ -290,19 +290,19 @@
 
 .shiftSlip {
   background-color: rgba(239, 68, 68, 0.15);
-  color: #f87171;
+  color: light-dark(#990a0a, #f87171);
   border: 1px solid rgba(239, 68, 68, 0.3);
 }
 
 .shiftAdvanced {
   background-color: rgba(16, 185, 129, 0.15);
-  color: #34d399;
+  color: light-dark(#155c36, #34d399);
   border: 1px solid rgba(16, 185, 129, 0.3);
 }
 
 .shiftUnchanged {
-  background-color: rgba(255, 255, 255, 0.06);
-  color: var(--text-secondary, #94a3b8);
+  background-color: light-dark(rgb(28 56 52 / 0.06), rgba(255, 255, 255, 0.06));
+  color: var(--text-secondary, light-dark(#414f62, #94a3b8));
 }
 
 .assigneeBadge {
@@ -313,7 +313,7 @@
 }
 
 .assigneeChanged {
-  color: #fbbf24;
+  color: light-dark(#784500, #fbbf24);
   font-weight: 600;
 }
 
@@ -331,12 +331,12 @@
 
 .milestoneOnTrack {
   background-color: rgba(16, 185, 129, 0.15);
-  color: #34d399;
+  color: light-dark(#155c36, #34d399);
 }
 
 .milestoneSlipping {
   background-color: rgba(239, 68, 68, 0.15);
-  color: #f87171;
+  color: light-dark(#990a0a, #f87171);
 }
 
 /* Action Bar */
@@ -347,14 +347,14 @@
   gap: 12px;
   margin-top: 16px;
   padding-top: 16px;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  border-top: 1px solid light-dark(rgb(31 57 53 / 0.08), rgba(255, 255, 255, 0.08));
 }
 
 .btnApprove {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  background-color: #2563eb;
+  background-color: light-dark(#06594f, #2563eb);
   color: #ffffff;
   border: none;
   font-size: 0.875rem;
@@ -367,7 +367,7 @@
 }
 
 .btnApprove:hover:not(:disabled) {
-  background-color: #1d4ed8;
+  background-color: light-dark(#07473f, #1d4ed8);
   transform: translateY(-1px);
 }
 
@@ -381,7 +381,7 @@
   align-items: center;
   gap: 6px;
   background-color: transparent;
-  color: #f87171;
+  color: light-dark(#990a0a, #f87171);
   border: 1px solid rgba(239, 68, 68, 0.4);
   font-size: 0.875rem;
   font-weight: 600;

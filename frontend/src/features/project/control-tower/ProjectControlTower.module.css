@@ -1,10 +1,10 @@
 .page {
-    --tower-surface: #121216;
-    --tower-canvas: #08080a;
-    --tower-line: #27272e;
+    --tower-surface: light-dark(#f7faf9, #121216);
+    --tower-canvas: light-dark(#fafdfc, #08080a);
+    --tower-line: light-dark(#c4d3cf, #27272e);
     --tower-muted: var(--color-text-secondary);
-    --tower-hover: #25252c;
-    --tower-bright: #fff;
+    --tower-hover: light-dark(#f3f6f5, #25252c);
+    --tower-bright: light-dark(#22302d, #fff);
     height: calc(100dvh - var(--topbar-height));
 }
 
@@ -14,9 +14,9 @@
     height: 100%;
     background-color: var(--tower-canvas);
     background-image:
-        radial-gradient(circle, #303038 1.1px, transparent 1.45px),
-        linear-gradient(to right, rgb(63 63 70 / 6.6%) 1px, transparent 1px),
-        linear-gradient(to bottom, rgb(63 63 70 / 6.6%) 1px, transparent 1px);
+        radial-gradient(circle, light-dark(#f0f3f2, #303038) 1.1px, transparent 1.45px),
+        linear-gradient(to right, light-dark(rgb(237 240 239 / 0.066), rgb(63 63 70 / 6.6%)) 1px, transparent 1px),
+        linear-gradient(to bottom, light-dark(rgb(237 240 239 / 0.066), rgb(63 63 70 / 6.6%)) 1px, transparent 1px);
     background-size: 28px 28px, 44px 44px, 44px 44px;
 }
 
@@ -59,7 +59,7 @@
 }
 
 .filters {
-    --requirement-border: #30302e;
+    --requirement-border: light-dark(#c4d3cf, #30302e);
     margin-inline-start: auto;
     display: flex;
     align-items: center;
@@ -152,7 +152,7 @@
 .edgeReveal {
     /* Normalize the mask's distance to the length of each connector. */
     fill: none;
-    stroke: #fff;
+    stroke: light-dark(#1c211f, #fff);
     stroke-width: 12;
     stroke-dasharray: 1 1;
     stroke-dashoffset: 1;
@@ -165,7 +165,7 @@
 }
 
 .photon {
-    stroke: #fff;
+    stroke: light-dark(#1c211f, #fff);
     stroke-width: 1.9;
     stroke-dasharray: 14 140;
     stroke-dashoffset: 154;
@@ -179,14 +179,14 @@
 }
 
 .edgeArrow {
-    stroke: #a1a1aa;
+    stroke: light-dark(#494e4c, #a1a1aa);
     stroke-width: 1.4;
     stroke-linejoin: round;
     animation: showEdge 220ms ease-out var(--arrow-delay) both;
 }
 
 .edge[data-active="true"] ~ .edgeArrow {
-    stroke: #fff;
+    stroke: light-dark(#1c211f, #fff);
     stroke-width: 1.9;
 }
 
@@ -207,10 +207,10 @@
     grid-template-rows: minmax(0, 1fr) 24px;
     text-align: left;
     padding: 0;
-    border: 1px solid #3f3f46;
+    border: 1px solid light-dark(#c4d3cf, #3f3f46);
     border-radius: 12px;
-    color: #f4f4f5;
-    background: rgb(11 11 15 / 95%);
+    color: light-dark(#222725, #f4f4f5);
+    background: light-dark(rgb(249 252 251 / 0.95), rgb(11 11 15 / 95%));
     cursor: pointer;
     scale: 1;
     animation: enterNode var(--node-motion) backwards;
@@ -228,8 +228,8 @@
 .node[data-blocked="true"] {
     border-style: dashed;
     border-color: var(--tower-bright);
-    background: repeating-linear-gradient(-45deg, transparent 0 6px, rgb(255 255 255 / 9%) 6px 7.5px),
-        #0b0b0f;
+    background: repeating-linear-gradient(-45deg, transparent 0 6px, light-dark(rgb(28 56 52 / 0.09), rgb(255 255 255 / 9%)) 6px 7.5px),
+        light-dark(#f9fcfb, #0b0b0f);
 }
 
 .node[data-dimmed="true"] {
@@ -237,15 +237,15 @@
 }
 
 .node[data-related="true"] {
-    background: #121217;
+    background: light-dark(#f7faf9, #121217);
     color: var(--tower-bright);
     border-color: var(--tower-bright);
     box-shadow: 0 0 20px rgb(255 255 255 / 16%);
 }
 
 .node[data-blocked="true"][data-related="true"] {
-    background: repeating-linear-gradient(-45deg, transparent 0 6px, rgb(255 255 255 / 9%) 6px 7.5px),
-        #17171c;
+    background: repeating-linear-gradient(-45deg, transparent 0 6px, light-dark(rgb(28 56 52 / 0.09), rgb(255 255 255 / 9%)) 6px 7.5px),
+        light-dark(#f6f9f8, #17171c);
     box-shadow: 0 8px 24px rgb(255 255 255 / 12%);
 }
 
@@ -257,7 +257,7 @@
 
 .nodeCorners {
     inset: 0;
-    color: #71717a;
+    color: light-dark(#626765, #71717a);
 }
 
 .nodeCorners::before,
@@ -280,9 +280,9 @@
     width: 8px;
     height: 8px;
     transform: translateY(-50%);
-    border: 1px solid #71717a;
+    border: 1px solid light-dark(#68827c, #71717a);
     border-radius: 50%;
-    background: #0b0b0e;
+    background: light-dark(#f9fcfb, #0b0b0e);
     transition: background-color 150ms ease, border-color 150ms ease;
 }
 
@@ -323,7 +323,7 @@
 }
 
 .nodeBody > strong {
-    color: #f4f4f5;
+    color: light-dark(#222725, #f4f4f5);
     font-size: 12px;
     font-weight: 600;
 }
@@ -385,7 +385,7 @@
     align-items: center;
     gap: 2px;
     padding: 4px;
-    background: rgb(18 18 22 / 95%);
+    background: light-dark(rgb(247 250 249 / 0.95), rgb(18 18 22 / 95%));
     backdrop-filter: blur(12px);
 }
 

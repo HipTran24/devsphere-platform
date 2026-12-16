@@ -121,6 +121,30 @@ có sẵn. Luna vẫn phải đọc toàn dự án và phần thay đổi trong 
 dựa vào chữ PASS của model. Checks phải có exit code thật; QA phải phát hiện test
 bị skip, trường hợp thiếu test và giới hạn mock của E2E.
 
+## Lưu phiên bản sau mỗi phần việc hoàn thành
+
+Dùng checkpoint cho một phần việc đã hoàn thành trong checkout có thay đổi chưa
+commit. Tạo kế hoạch ghi phạm vi thay đổi và tiêu chí nghiệm thu. Mỗi checkpoint
+ghi lại HEAD và nội dung chính xác của checkout ngay khi bắt đầu.
+
+```sh
+python3 scripts/ai/workflow.py start invite-email --checkpoint --plan .ai-runs/plans/invite-email.md
+python3 scripts/ai/workflow.py verify invite-email
+python3 scripts/ai/workflow.py qa invite-email
+python3 scripts/ai/workflow.py review invite-email
+python3 scripts/ai/workflow.py commit invite-email --message 'feat: deliver project invitation emails'
+```
+
+Sau `verify`, Codex App nhận yêu cầu QA cho `gpt-5.6-luna` và yêu cầu review cho
+`gpt-6.1-sol` với `reasoning_effort=high`. Hai agent làm việc tuần tự, chỉ đọc.
+Khi một bước trả exit 2, chuyển request cho đúng model, lưu phản hồi thật theo
+envelope bên trên, rồi chạy lại bước đó. Cả ba bước phải PASS mới được commit.
+
+Kiểm tra `git status --short` trước khi bắt đầu vì commit sẽ lưu toàn bộ thay đổi
+thuộc checkpoint. Nếu chỉnh sửa file hoặc đổi HEAD, tạo checkpoint mới với ID mới
+và chạy lại ba bước. Audit chỉ dùng để kiểm tra. Quy trình `implement` từ checkout
+sạch vẫn dùng cấu hình mặc định trong `scripts/ai/config.json`.
+
 ## Chốt kiểm tra và giới hạn
 
 - SHA256 gắn kết quả với HEAD, nội dung, đường dẫn, quyền file và symlink. File

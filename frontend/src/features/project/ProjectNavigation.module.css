@@ -1,7 +1,7 @@
 .shell {
     --topbar-height: 56px;
     --sidebar-width: 248px;
-    --sidebar-surface: #131315;
+    --sidebar-surface: light-dark(#f8fbfa, #131315);
     --nav-border: color-mix(in srgb, var(--color-text) 9%, transparent);
     --nav-hover: color-mix(in srgb, var(--color-text) 6%, transparent);
     --ease-slide: cubic-bezier(.22, 1, .36, 1);
@@ -528,7 +528,7 @@
         display: block;
         visibility: hidden;
         opacity: 0;
-        background: rgb(0 0 0 / 55%);
+        background: light-dark(rgb(252 255 254 / 0.55), rgb(0 0 0 / 55%));
         transition: opacity 180ms ease, visibility 0s linear 180ms;
     }
 
@@ -559,4 +559,64 @@
         transition-duration: 0s;
         transition-delay: 0s;
     }
+}
+
+.searchDialog {
+    width: min(460px, calc(100% - 28px));
+    background: var(--surface-panel);
+    color: var(--text-main);
+    border: 1px solid var(--line-subtle);
+    border-radius: 14px;
+    padding: 20px;
+}
+
+.searchDialog::backdrop { background: rgb(6 15 14 / 50%); }
+
+.searchDialog input {
+    color: var(--text-main);
+    background: var(--surface-raised);
+    border: 1px solid var(--line-subtle);
+    width: 100%;
+    min-height: 44px;
+    padding: 7px 10px;
+    border-radius: 8px;
+}
+
+.searchDialog ul { display: grid; gap: 4px; list-style: none; margin: 13px 0 0; padding: 0; }
+.searchDialog li a { display: block; padding: 8px 10px; border-radius: 6px; text-decoration: none; }
+.searchDialog li a:hover { background: var(--surface-raised); text-decoration: underline; }
+.searchHeading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.searchHeading h2 { margin: 0; font-size: 1rem; }
+
+:global(html[data-theme="light"]) .shell {
+    --sidebar-surface: var(--surface-nav);
+    --nav-border: var(--line-subtle);
+    --nav-hover: var(--surface-raised);
+}
+
+:global(html[data-theme="light"]) :is(.workspacePopover, .searchDialog) {
+    box-shadow: 0 16px 42px rgb(11 55 46 / 16%);
+}
+
+:global(html[data-theme="light"]) .navItem[aria-current="page"] {
+    color: var(--action-accent);
+    font-weight: 750;
+}
+
+:global(html[data-theme="light"]) .navItem[aria-current="page"]::before {
+    background: var(--surface-selected);
+}
+
+:global(html[data-theme="light"]) .navItem[aria-current="page"]::after {
+    background: var(--action-accent);
+    box-shadow: none;
+}
+
+:global(html[data-theme="light"]) .navItem[aria-current="page"] svg {
+    filter: none;
+}
+
+:global(html[data-theme="light"]) .searchDialog input {
+    border-color: var(--line-control);
+    background: var(--surface-panel);
 }

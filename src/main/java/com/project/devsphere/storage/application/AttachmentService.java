@@ -1,7 +1,10 @@
 package com.project.devsphere.storage.application;
 
 import com.project.devsphere.identity.application.AccessPolicy;
+import com.project.devsphere.identity.application.ProjectScope;
 import com.project.devsphere.identity.application.SessionService;
+import com.project.devsphere.identity.domain.ProjectRole;
+import com.project.devsphere.storage.api.dto.ChatAttachmentMetadata;
 import com.project.devsphere.storage.api.dto.DownloadAttachmentResponse;
 import com.project.devsphere.storage.api.dto.RegisteredReportExport;
 import com.project.devsphere.storage.api.dto.UploadRequestCommand;
@@ -17,6 +20,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
@@ -30,6 +34,9 @@ public class AttachmentService {
     private static final long MAX_FILE_SIZE = 20971520L; // 20MB
     private static final Pattern SHA256_PATTERN = Pattern.compile("^[0-9a-f]{64}$");
     private static final long PRESIGNED_EXPIRY_SECONDS = 300L; // 5 minutes, the storage adapters' maximum
+
+    private static final Set<ProjectRole> CHAT_WRITERS = Set.of(ProjectRole.PM, ProjectRole.DEVELOPER);
+    private static final Set<ProjectRole> CHAT_READERS = Set.of(ProjectRole.PM, ProjectRole.DEVELOPER, ProjectRole.VIEWER);
 
     private static final Set<String> ALLOWED_MIME_TYPES = Set.of(
             "image/png",
@@ -113,7 +120,7 @@ public class AttachmentService {
             UUID projectId,
             UploadRequestCommand command) {
 
-        accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+        ProjectScope scope = accessPolicy.requireProjectMember(principal, workspaceId, projectId);
 
         if (command == null) {
             throw StorageException.validationFailed("Upload request command must not be null");
@@ -160,15 +167,7 @@ public class AttachmentService {
             }
             case CHAT_FILE -> {
                 chatMessageId = command.parentId();
-                Integer count = jdbcTemplate.queryForObject(
-                        "SELECT COUNT(1) FROM chat_messages m " +
-                                "JOIN chat_channel_members cm ON cm.channel_id = m.channel_id " +
-                                "WHERE m.id = ? AND m.workspace_id = ? AND m.project_id = ? AND cm.user_id = ?",
-                        Integer.class, chatMessageId, workspaceId, projectId, principal.userId()
-                );
-                if (count == null || count == 0) {
-                    throw StorageException.invalidParentTarget("Chat message not found in this project scope: " + chatMessageId);
-                }
+                requireChatMessage(scope, chatMessageId, true);
             }
             case REPORT_EXPORT -> {
                 reportId = command.parentId();
@@ -248,7 +247,7 @@ public class AttachmentService {
             Attachment.Visibility targetVisibility) {
 
         String verificationUrl = inReadTx(() -> {
-            accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+            ProjectScope scope = accessPolicy.requireProjectMember(principal, workspaceId, projectId);
 
             Attachment attachment = attachmentRepository.findByIdAndWorkspaceIdAndProjectId(attachmentId, workspaceId, projectId)
                     .orElseThrow(() -> StorageException.attachmentNotFound("Attachment not found: " + attachmentId));
@@ -257,6 +256,10 @@ public class AttachmentService {
                 throw StorageException.attachmentNotFound("Attachment has been deleted: " + attachmentId);
             }
 
+            requireChatConfirmation(attachment, scope, targetVisibility);
+            if (attachment.getKind() == Attachment.Kind.CHAT_FILE && attachment.getScanStatus() == Attachment.ScanStatus.CLEAN) {
+                return null;
+            }
             if (shouldVerifyRemoteObject()) {
                 return storageProvider.generatePresignedHeadUrl(attachment.getStorageKey(), PRESIGNED_EXPIRY_SECONDS);
             }
@@ -272,7 +275,7 @@ public class AttachmentService {
         }
 
         return inWriteTx(() -> {
-            accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+            ProjectScope scope = accessPolicy.requireProjectMember(principal, workspaceId, projectId);
 
             Attachment attachment = attachmentRepository.findByIdAndWorkspaceIdAndProjectId(attachmentId, workspaceId, projectId)
                     .orElseThrow(() -> StorageException.attachmentNotFound("Attachment not found: " + attachmentId));
@@ -281,6 +284,10 @@ public class AttachmentService {
                 throw StorageException.attachmentNotFound("Attachment has been deleted: " + attachmentId);
             }
 
+            requireChatConfirmation(attachment, scope, targetVisibility);
+            if (attachment.getKind() == Attachment.Kind.CHAT_FILE && attachment.getScanStatus() == Attachment.ScanStatus.CLEAN) {
+                return attachment;
+            }
             // Transition scan_status to CLEAN
             attachment.setScanStatus(Attachment.ScanStatus.CLEAN);
 
@@ -364,7 +371,7 @@ public class AttachmentService {
             UUID projectId,
             UUID attachmentId) {
 
-        accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+        ProjectScope scope = accessPolicy.requireProjectMember(principal, workspaceId, projectId);
 
         Attachment attachment = attachmentRepository.findByIdAndWorkspaceIdAndProjectId(attachmentId, workspaceId, projectId)
                 .orElseThrow(() -> StorageException.attachmentNotFound("Attachment not found: " + attachmentId));
@@ -373,6 +380,84 @@ public class AttachmentService {
             throw StorageException.attachmentNotFound("Attachment has been deleted: " + attachmentId);
         }
 
+        if (attachment.getKind() == Attachment.Kind.CHAT_FILE) {
+            requireChatMessage(scope, attachment.getChatMessageId(), false);
+            if (attachment.getScanStatus() != Attachment.ScanStatus.CLEAN) {
+                throw StorageException.attachmentNotClean("Chat attachment has not been confirmed");
+            }
+        } else {
+            requireDownloadVisibility(principal, projectId, attachment);
+        }
+
+        String downloadUrl = storageProvider.generatePresignedDownloadUrl(attachment.getStorageKey(), PRESIGNED_EXPIRY_SECONDS);
+
+        return new DownloadAttachmentResponse(
+                attachment.getId(),
+                downloadUrl,
+                PRESIGNED_EXPIRY_SECONDS
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public List<ChatAttachmentMetadata> listChatAttachments(
+            SessionService.Principal principal, UUID workspaceId, UUID projectId, UUID messageId) {
+        ProjectScope scope = accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+        requireChatMessage(scope, messageId, false);
+        return jdbcTemplate.query("""
+                SELECT id, filename, content_type, file_size, scan_status
+                FROM attachments
+                WHERE workspace_id = ? AND project_id = ? AND chat_message_id = ?
+                  AND kind = 'CHAT_FILE' AND deleted_at IS NULL
+                  AND (scan_status = 'CLEAN' OR uploaded_by = ?)
+                ORDER BY created_at, id
+                """, (result, index) -> new ChatAttachmentMetadata(
+                        result.getObject("id", UUID.class),
+                        result.getString("filename"),
+                        result.getString("content_type"),
+                        result.getLong("file_size"),
+                        Attachment.ScanStatus.valueOf(result.getString("scan_status"))
+                ), workspaceId, projectId, messageId, scope.userId());
+    }
+
+    private void requireChatConfirmation(Attachment attachment, ProjectScope scope, Attachment.Visibility targetVisibility) {
+        if (attachment.getKind() != Attachment.Kind.CHAT_FILE) {
+            return;
+        }
+        requireChatMessage(scope, attachment.getChatMessageId(), true);
+        if (!scope.userId().equals(attachment.getUploadedBy())) {
+            throw StorageException.accessDenied("Only the uploader can confirm this attachment");
+        }
+        if (targetVisibility == Attachment.Visibility.CLIENT_SHARED) {
+            throw StorageException.accessDenied("Chat attachments must stay internal");
+        }
+        if (attachment.getScanStatus() == Attachment.ScanStatus.REJECTED) {
+            throw StorageException.attachmentNotClean("This attachment was rejected");
+        }
+    }
+
+    private void requireChatMessage(ProjectScope scope, UUID messageId, boolean writing) {
+        if (!scope.hasAnyRole(writing ? CHAT_WRITERS : CHAT_READERS)) {
+            throw StorageException.accessDenied("Chat attachment access denied");
+        }
+        Boolean allowed = jdbcTemplate.queryForObject("""
+                SELECT EXISTS (
+                    SELECT 1
+                    FROM chat_messages m
+                    JOIN chat_channels c ON c.id = m.channel_id
+                                        AND c.workspace_id = m.workspace_id AND c.project_id = m.project_id
+                    JOIN chat_channel_members cm ON cm.channel_id = c.id
+                                                AND cm.workspace_id = c.workspace_id AND cm.project_id = c.project_id
+                    WHERE m.id = ? AND m.workspace_id = ? AND m.project_id = ?
+                      AND cm.user_id = ? AND m.deleted_at IS NULL
+                      AND (NOT ? OR (c.archived_at IS NULL AND m.sender_kind = 'USER' AND m.sender_id = ?))
+                )
+                """, Boolean.class, messageId, scope.workspaceId(), scope.projectId(), scope.userId(), writing, scope.userId());
+        if (!Boolean.TRUE.equals(allowed)) {
+            throw StorageException.accessDenied("Chat attachment access denied");
+        }
+    }
+
+    private void requireDownloadVisibility(SessionService.Principal principal, UUID projectId, Attachment attachment) {
         // Role & Client barrier checks
         Boolean isClient = jdbcTemplate.queryForObject("SELECT ds_has_project_role(?, ?, 'CLIENT')", Boolean.class, projectId, principal.userId());
         Boolean isPm = jdbcTemplate.queryForObject("SELECT ds_has_project_role(?, ?, 'PM')", Boolean.class, projectId, principal.userId());
@@ -394,29 +479,6 @@ public class AttachmentService {
             }
         }
 
-        if (attachment.getChatMessageId() != null) {
-            Boolean isMember = jdbcTemplate.queryForObject(
-                    "SELECT EXISTS(SELECT 1 FROM chat_messages m " +
-                            "JOIN chat_channel_members cm ON cm.channel_id = m.channel_id " +
-                            "WHERE m.id = ? AND m.workspace_id = ? AND m.project_id = ? AND cm.user_id = ?)",
-                    Boolean.class,
-                    attachment.getChatMessageId(),
-                    workspaceId,
-                    projectId,
-                    principal.userId()
-            );
-            if (!Boolean.TRUE.equals(isMember)) {
-                throw StorageException.accessDenied("User is not a member of the chat channel for this attachment");
-            }
-        }
-
-        String downloadUrl = storageProvider.generatePresignedDownloadUrl(attachment.getStorageKey(), PRESIGNED_EXPIRY_SECONDS);
-
-        return new DownloadAttachmentResponse(
-                attachment.getId(),
-                downloadUrl,
-                PRESIGNED_EXPIRY_SECONDS
-        );
     }
 
     private boolean shouldVerifyRemoteObject() {

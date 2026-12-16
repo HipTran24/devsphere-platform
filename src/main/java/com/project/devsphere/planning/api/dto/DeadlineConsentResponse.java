@@ -13,6 +13,7 @@ public record DeadlineConsentResponse(
         LocalDate proposedCommittedDeadline,
         UUID deadlineApproverUserId,
         boolean isDesignatedApprover,
+        boolean confirmationAvailable,
         Long proposalVersion,
         Long baseProjectVersion,
         boolean confirmed,

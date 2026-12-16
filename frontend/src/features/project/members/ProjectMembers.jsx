@@ -15,12 +15,14 @@ import backlogStyles from "../backlog/ProjectBacklogTree.module.css";
 import styles from "./ProjectMembers.module.css";
 import listStyles from "../requirements/ProjectRequirements.module.css";
 import { filterProjectInvitations, InvitationExpiry, InvitationPagination, invitationPageSize, InvitationStatus } from "../shared/ProjectInvitationPresentation";
+import { changeProjectInvite, displayRole, listProjectInvites, removeProjectMember, sendProjectInvite } from "./project-invitations-api";
 
 const primaryButton = "devsphere-button devsphere-button-primary";
 const invitationNoticeDuration = 3000;
 const secondaryButton = `devsphere-button ${styles.secondary}`;
-const dialogTitles = { invite: "Invite member", role: "Change project role", remove: "Remove member", revoke: "Cancel invite" };
-const submitLabels = { invite: "Send invite", role: "Save role", remove: "Remove member", revoke: "Cancel invite" };
+const dialogTitles = { invite: "Invite member", role: "Change project role", remove: "Remove member", revoke: "Cancel invite", resend: "Resend invite" };
+const submitLabels = { invite: "Send invite", role: "Save role", remove: "Remove member", revoke: "Cancel invite", resend: "Resend invite" };
+const deliveryLabels = { QUEUED: "Email queued", SENT: "Accepted by mail provider", FAILED: "Email failed", CANCELLED: "Email canceled" };
 const roleFilters = ["", "PM", ...projectRoles];
 const invitationRoleFilters = ["", ...projectRoles];
 const rowsPerPage = 6;
@@ -87,21 +89,35 @@ function RowActions({ label, actions }) {
     );
 }
 
-export default function ProjectMembers({ workspace, project, currentUser, canManage }) {
+export default function ProjectMembers({ workspace, project, currentUser, canManage, connection, connect,
+    connectionMessage, previewInvitesSlug }) {
     const { slug } = workspace;
     const email = currentUser.email.toLowerCase();
+    const [connected, setConnected] = useState(null);
+    const [savedInvites, setSavedInvites] = useState(null);
+    const [loadIssue, setLoadIssue] = useState("");
+    const [removedMembers, setRemovedMembers] = useState([]);
+    const activeConnection = connected || connection;
+    const serverKey = activeConnection?.project.id;
     const samplePerson = canManage
         ? { ...currentUser, role: "Owner", projectRole: "PM" }
         : { displayName: project.pmAssignment?.displayName ?? currentUser.displayName, projectRole: project.pmAssignment ? "PM" : "Viewer" };
-    const members = (workspace.members?.length ? workspace.members : [samplePerson]).map((member) => ({
-        ...member, projectRole: projectMemberRole(project, member),
-    }));
-    const invitations = canManage
-        ? projectInvitations(currentUser, slug).toReversed().map((invite) => ({ ...invite, status: invitationStatus(invite) }))
-        : [];
+    const members = activeConnection ? activeConnection.members.filter((member) => !removedMembers.includes(member.id))
+        : (workspace.members?.length ? workspace.members : [samplePerson]).map((member) => ({
+            ...member, projectRole: projectMemberRole(project, member),
+        }));
+    const localInvites = canManage && (isAuthMock || previewInvitesSlug)
+        ? projectInvitations(currentUser, slug).toReversed().map((invite) => ({ ...invite, status: invitationStatus(invite) })) : [];
+    const realInvites = (savedInvites && savedInvites.key === serverKey ? savedInvites.rows : [])
+        .map((invite) => ({ ...invite, role: displayRole(invite.role) }));
+    const previewInvites = !isAuthMock ? localInvites.filter((invite) => invite.status === "PENDING"
+        && !realInvites.some((real) => real.email.toLowerCase() === invite.email.toLowerCase()))
+        .map((invite) => ({ ...invite, previewOnly: true })) : [];
+    const invitations = isAuthMock ? localInvites : [...realInvites, ...previewInvites];
     const pendingCount = invitations.filter((invite) => invite.status === "PENDING").length;
 
     const dialogRef = useRef(null);
+    const mounted = useRef(false);
     const roleFilterId = useId();
     const roleFieldId = useId();
     const roleFieldRef = useRef(null);
@@ -123,6 +139,27 @@ export default function ProjectMembers({ workspace, project, currentUser, canMan
     const [loadingSamples, setLoadingSamples] = useState(false);
 
     useEffect(() => {
+        mounted.current = true;
+        return () => { mounted.current = false; };
+    }, []);
+
+    useEffect(() => {
+        if (!activeConnection || !canManage || tab !== "invitations") return;
+        let active = true;
+        let timeout;
+        function refresh() {
+            listProjectInvites(activeConnection).then(
+                (rows) => { if (active) { setSavedInvites({ key: serverKey, rows, checkedAt: Date.now() }); setLoadIssue(""); } },
+                (failure) => { if (active) setLoadIssue(failure.message); },
+            ).finally(() => {
+                if (active) timeout = window.setTimeout(refresh, 5000);
+            });
+        }
+        refresh();
+        return () => { active = false; window.clearTimeout(timeout); };
+    }, [activeConnection, canManage, serverKey, tab]);
+
+    useEffect(() => {
         if (dialog && canManage) {
             dialogRef.current.showModal();
             const firstField = dialog.type === "role" ? roleFieldRef.current : dialogRef.current.querySelector("input, select");
@@ -141,7 +178,7 @@ export default function ProjectMembers({ workspace, project, currentUser, canMan
     function openDialog(next) {
         setError("");
         if (next.type === "role" || next.type === "invite") {
-            const initialRole = next.member?.projectRole;
+            const initialRole = next.member?.projectRole || next.invite?.role;
             setDraftRole(projectRoles.includes(initialRole) ? initialRole : "");
             setRoleMenuOpen(false);
         }
@@ -182,31 +219,52 @@ export default function ProjectMembers({ workspace, project, currentUser, canMan
         try {
             if (dialog.type === "invite") {
                 const recipient = fields.get("email").trim();
-                await inviteProjectMember(currentUser, slug, recipient, selectedRole);
+                if (isAuthMock) await inviteProjectMember(currentUser, slug, recipient, selectedRole);
+                else {
+                    const isCurrent = () => mounted.current;
+                    const destination = dialog.invite?.previewOnly || !activeConnection
+                        ? await connect(isCurrent)
+                        : activeConnection;
+                    if (!isCurrent()) return;
+                    setConnected(destination);
+                    const invitation = await sendProjectInvite(destination, recipient, selectedRole);
+                    setSavedInvites((previous) => ({ key: destination.project.id, rows: [
+                        invitation, ...(previous?.key === destination.project.id ? previous.rows : []),
+                    ] }));
+                }
                 setFeedback("");
                 setInvitationNotice((notice) => notice + 1);
                 clearInvitationFilters();
                 setTab("invitations");
                 setPage(1);
-            } else if (dialog.type === "revoke") {
-                await revokeProjectInvitation(currentUser, slug, dialog.invite.id);
-                setFeedback(`Invite canceled for ${dialog.invite.email}.`);
+            } else if (dialog.type === "revoke" || dialog.type === "resend") {
+                if (isAuthMock) await revokeProjectInvitation(currentUser, slug, dialog.invite.id);
+                else {
+                    const updated = await changeProjectInvite(activeConnection, dialog.invite.id, dialog.type === "resend");
+                    setSavedInvites((previous) => ({ key: serverKey, rows: (previous?.rows || []).map((row) => row.id === updated.id ? updated : row) }));
+                }
+                setFeedback(dialog.type === "resend" ? "Invitation email queued." : `Invite canceled for ${dialog.invite.email}.`);
             } else {
-                await manageProjectMember(currentUser, slug, dialog.member.id, dialog.type, selectedRole);
+                if (isAuthMock) await manageProjectMember(currentUser, slug, dialog.member.id, dialog.type, selectedRole);
+                else {
+                    await removeProjectMember(activeConnection, dialog.member.id);
+                    setRemovedMembers((previous) => [...previous, dialog.member.id]);
+                }
                 setFeedback(dialog.type === "role"
                     ? `Project role updated for ${dialog.member.displayName}.`
                     : `${dialog.member.displayName} was removed from the project.`);
             }
             dialogRef.current?.close();
         } catch (failure) {
-            setError(failure.message);
+            setError(failure.retryAfterSeconds > 0
+                ? `Try again in ${failure.retryAfterSeconds} seconds.` : failure.message);
         } finally {
             setSaving(false);
         }
     }
 
     const visibleMembers = members.filter((member) =>
-        (!role || member.projectRole === role)
+        (!role || (member.roles || [member.projectRole]).includes(role))
         && `${member.displayName} ${member.email ?? ""}`.toLowerCase().includes(query.trim().toLowerCase()));
     if (memberSort !== "none") {
         const direction = memberSort === "ascending" ? 1 : -1;
@@ -247,9 +305,12 @@ export default function ProjectMembers({ workspace, project, currentUser, canMan
 
     return (
         <main className={`${listStyles.page} ${styles.page} ${tableDimensions.dimensions}`}
+            id="main-content" tabIndex={-1}
             aria-labelledby="project-members-title"
             style={{ "--table-rows-per-page": rowsPerPage }}>
             <h1 id="project-members-title" className={styles.pageTitle}>Project Members</h1>
+            {connectionMessage && <p role="status">{connectionMessage}</p>}
+            {showInvitations && loadIssue && <p role="alert">{loadIssue}</p>}
             <div className={`${listStyles.toolbar} ${styles.toolbar}`}>
                 <label className={`${listStyles.search} ${styles.search}`}>
                     <Search size={16} aria-hidden="true" />
@@ -319,13 +380,19 @@ export default function ProjectMembers({ workspace, project, currentUser, canMan
                                             <LabeledCell label="Status">
                                                 <InvitationStatus status={status} className={styles.inviteStatus}
                                                     label={status === "REVOKED" ? "Canceled" : undefined} />
+                                                {invite.previewOnly && <small> Preview only</small>}
+                                                {invite.deliveryStatus && <small> · {deliveryLabels[invite.deliveryStatus]}</small>}
                                             </LabeledCell>
                                             <LabeledCell label="Expires"><InvitationExpiry value={invite.expiresAt} compact /></LabeledCell>
                                             <td className={styles.rowAction}>
                                                 {status === "PENDING" && (
-                                                    <RowActions label={invite.email} actions={[
-                                                        { name: "Cancel", onSelect: () => openDialog({ type: "revoke", invite }) },
-                                                    ]} />
+                                                    <RowActions label={invite.email} actions={invite.previewOnly
+                                                        ? [{ name: "Send email", onSelect: () => openDialog({ type: "invite", invite }) }]
+                                                        : [
+                                                            { name: "Cancel", onSelect: () => openDialog({ type: "revoke", invite }) },
+                                                            ...(!isAuthMock && invite.deliveryStatus !== "QUEUED" && Date.parse(invite.resendAt) <= (savedInvites?.checkedAt ?? 0)
+                                                                ? [{ name: "Resend email", onSelect: () => openDialog({ type: "resend", invite }) }] : []),
+                                                        ]} />
                                                 )}
                                             </td>
                                         </tr>
@@ -374,12 +441,14 @@ export default function ProjectMembers({ workspace, project, currentUser, canMan
                                                 </span>
                                             </div>
                                         </th>
-                                        <LabeledCell label="Project role"><ProjectRole role={member.projectRole} /></LabeledCell>
+                                        <LabeledCell label="Project role">{(member.roles || [member.projectRole])
+                                            .map((value) => <ProjectRole key={value} role={value} />)}</LabeledCell>
                                         {canManage && (
                                             <td className={styles.rowAction}>
-                                                {member.projectRole !== "PM" && (
+                                                {(isAuthMock ? member.projectRole !== "PM"
+                                                    : activeConnection && !member.roles?.includes("PM") && member.role !== "Owner") && (
                                                     <RowActions label={member.displayName} actions={[
-                                                        { name: "Change role", onSelect: () => openDialog({ type: "role", member }) },
+                                                        ...(isAuthMock ? [{ name: "Change role", onSelect: () => openDialog({ type: "role", member }) }] : []),
                                                         ...(member.role !== "Owner" ? [
                                                             { name: "Remove member", onSelect: () => openDialog({ type: "remove", member }) },
                                                         ] : []),
@@ -417,7 +486,7 @@ export default function ProjectMembers({ workspace, project, currentUser, canMan
                         {showInvitations && invitationNotice > 0 && (
                             <div key={invitationNotice} className={styles.invitationNoticeBody}>
                                 <CheckCircle2 size={17} aria-hidden="true" />
-                                Invitation sent
+                                {isAuthMock ? "Invitation sent" : "Invitation email queued"}
                             </div>
                         )}
                     </div>
@@ -454,9 +523,14 @@ export default function ProjectMembers({ workspace, project, currentUser, canMan
                             <div className={`${listStyles.editorFields} ${backlogStyles.sprintFields} ${styles.roleEditor}`}>
                                 <label className={styles.emailField}>Email
                                     <input className={styles.editorEmail} name="email" type="email"
-                                        placeholder="name@example.com" maxLength={254} required />
+                                        placeholder="name@example.com" maxLength={254} defaultValue={dialog.invite?.email || ""} required />
                                 </label>
                             </div>
+                        )}
+                        {dialog.type === "invite" && !isAuthMock && !activeConnection && (
+                            <label className={styles.dialogNote}>
+                                <input type="checkbox" required /> Connect my workspace and project to send this invitation. Browser-only project content stays local.
+                            </label>
                         )}
                         {showRoleField && (
                             <div className={`${listStyles.editorFields} ${backlogStyles.sprintFields} ${styles.roleEditor}`}
@@ -499,6 +573,7 @@ export default function ProjectMembers({ workspace, project, currentUser, canMan
                         )}
                         {dialog.type === "remove" && <p className={styles.dialogNote}>Remove {dialog.member.displayName} from this project?</p>}
                         {dialog.type === "revoke" && <p className={styles.dialogNote}>Cancel the invite for {dialog.invite.email}?</p>}
+                        {dialog.type === "resend" && <p className={styles.dialogNote}>Resend the invite to {dialog.invite.email}?</p>}
                         {error && !roleInvalid && <p className={dialogStyles.error} role="alert">{error}</p>}
                         <div className={dialogStyles.actions}>
                             <button type="button" className={secondaryButton} disabled={saving} onClick={() => dialogRef.current.close()}>

@@ -27,7 +27,7 @@
     place-items: center;
     width: 36px;
     height: 36px;
-    border: 1px solid #30302e;
+    border: 1px solid light-dark(#c4d3cf, #30302e);
     border-radius: 50%;
     background: color-mix(in srgb, var(--color-white) 4%, transparent);
     color: var(--color-text-secondary);
@@ -35,7 +35,7 @@
 
 .socialIcon:hover {
     opacity: 1;
-    background: #262626;
+    background: light-dark(#f4f7f6, #262626);
     color: var(--color-white);
 }
 

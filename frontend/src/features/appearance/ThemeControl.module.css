@@ -1,0 +1,21 @@
+.control {
+    position: fixed;
+    z-index: 18;
+    right: max(16px, env(safe-area-inset-right));
+    bottom: max(16px, env(safe-area-inset-bottom));
+    display: grid;
+    width: 44px;
+    height: 44px;
+    place-items: center;
+    color: var(--text-main);
+    background: var(--surface-panel);
+    border: 1px solid var(--line-subtle);
+    border-radius: 50%;
+    cursor: pointer;
+    box-shadow: 0 4px 16px rgb(0 0 0 / 13%);
+}
+
+.control:hover {
+    color: var(--action-accent);
+    border-color: var(--action-accent);
+}

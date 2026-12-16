@@ -6,17 +6,19 @@
  * - Silent refresh queue interceptor on 401 / token expiry
  * - Domain-specific API methods for Workspaces, Projects, Requirements, WorkItems,
  *   Dependencies, Sprints, QualityGates, and PlanProposals
- * - Seamless fallback to mock data when NEXT_PUBLIC_AUTH_MOCK=true or backend is unreachable
+ * - Explicit development mock mode for consumers that provide demo data
  */
 
 export class ApiClientError extends Error {
-  constructor(message, { status = 500, code = 'API_ERROR', detail = '', errors = null } = {}) {
+  constructor(message, { status = 500, code = 'API_ERROR', detail = '', errors = null, retryAfterSeconds = 0, verification = null } = {}) {
     super(message || detail || 'An unexpected API error occurred');
     this.name = 'ApiClientError';
     this.status = status;
     this.code = code;
     this.detail = detail;
     this.errors = errors;
+    this.retryAfterSeconds = retryAfterSeconds;
+    this.verification = verification;
   }
 }
 
@@ -67,10 +69,7 @@ function notifyAuthFailure() {
 
 // Environment flags
 export function isMockAuthEnabled() {
-  if (typeof process === 'undefined') return false;
-  if (process.env.NEXT_PUBLIC_AUTH_MOCK === 'true') return true;
-  if (process.env.NEXT_PUBLIC_AUTH_MOCK === 'false') return false;
-  return process.env.NODE_ENV === 'development';
+  return process.env.NODE_ENV === 'development' && process.env.NEXT_PUBLIC_AUTH_MOCK === 'true';
 }
 
 function getBaseUrl() {
@@ -113,6 +112,7 @@ export async function fetchCsrfToken(force = false) {
  * Primary apiFetch with automatic Bearer token, CSRF, and 401 silent refresh
  */
 export async function apiFetch(path, options = {}) {
+  const { responseType, ...requestOptions } = options;
   const url = path.startsWith('http') ? path : `${getBaseUrl()}${path.startsWith('/') ? path : `/${path}`}`;
   const method = (options.method || 'GET').toUpperCase();
   const isStateChanging = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method);
@@ -148,35 +148,34 @@ export async function apiFetch(path, options = {}) {
   }
 
   const fetchOptions = {
-    ...options,
+    ...requestOptions,
     method,
     headers,
     body,
     credentials: 'include',
   };
 
-  let res;
-  try {
-    res = await fetch(url, fetchOptions);
-  } catch (err) {
-    throw new ApiClientError(err.message || 'Network error connecting to backend service', {
-      status: 0,
-      code: 'NETWORK_ERROR',
-      detail: err.message,
-    });
-  }
-
-  // Handle 401 Unauthorized with silent refresh queue
-  if (res.status === 401 && !isLoginOrRefresh) {
-    if (!refreshPromise) {
-      refreshPromise = performSilentRefresh();
+  const send = async () => {
+    try {
+      return await fetch(url, fetchOptions);
+    } catch (err) {
+      throw new ApiClientError(err.message || 'Network error connecting to backend service', {
+        status: 0,
+        code: 'NETWORK_ERROR',
+        detail: err.message,
+      });
     }
-    const refreshed = await refreshPromise;
-    if (refreshed) {
-      // Retry request with newly acquired token
+  };
+  let res = await send();
+
+  // A late 401 may belong to the access token that a concurrent refresh already replaced.
+  if (res.status === 401 && !isLoginOrRefresh) {
+    const currentAuthorization = inMemoryAccessToken && `Bearer ${inMemoryAccessToken}`;
+    if ((currentAuthorization && headers.get('Authorization') !== currentAuthorization) || await sharedRefresh()) {
       headers.set('Authorization', `Bearer ${inMemoryAccessToken}`);
-      return apiFetch(path, { ...options, headers });
-    } else {
+      res = await send();
+    }
+    if (res.status === 401) {
       notifyAuthFailure();
       const problem = await parseProblemDetail(res);
       throw new ApiClientError(problem.detail || 'Session expired. Please sign in again.', {
@@ -194,7 +193,12 @@ export async function apiFetch(path, options = {}) {
       code: problem.code || `HTTP_${res.status}`,
       detail: problem.detail,
       errors: problem.errors,
+      retryAfterSeconds: Number(res.headers.get('Retry-After')) || 0,
     });
+  }
+
+  if (responseType === 'response') {
+    return res;
   }
 
   if (res.status === 204) {
@@ -217,6 +221,7 @@ async function parseProblemDetail(res) {
       code: data.code || '',
       status: data.status || res.status,
       errors: data.errors || null,
+      verification: data.verification || null,
     };
   } catch {
     return {
@@ -251,14 +256,45 @@ async function performSilentRefresh() {
     return false;
   } catch {
     return false;
-  } finally {
-    refreshPromise = null;
   }
+}
+
+function sharedRefresh() {
+  // The refresh cookie rotates on use. Restoration and API retries must share the same request.
+  const locks = globalThis.navigator?.locks;
+  refreshPromise ??= (locks ? locks.request('devsphere-auth-refresh', performSilentRefresh) : performSilentRefresh()).catch(() => false).finally(() => {
+    refreshPromise = null;
+  });
+  return refreshPromise;
 }
 
 // -----------------------------------------------------------------------------
 // Authentication Endpoints
 // -----------------------------------------------------------------------------
+
+export async function postAnonymousAuth(endpoint, body) {
+  let response;
+  try {
+    response = await fetch(`${getBaseUrl()}/api/v1/auth/${endpoint}`, {
+      method: 'POST',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      cache: 'no-store',
+      credentials: 'omit',
+      body: JSON.stringify(body),
+    });
+  } catch {
+    throw new ApiClientError('Connection interrupted. Please try again.', { status: 0, code: 'NETWORK_ERROR' });
+  }
+  if (!response.ok) {
+    const problem = await parseProblemDetail(response);
+    throw new ApiClientError(problem.detail, {
+      status: response.status,
+      code: problem.code,
+      retryAfterSeconds: Number(response.headers.get('Retry-After')) || 0,
+    });
+  }
+  return response.json();
+}
 
 export async function login({ email, password }) {
   const csrf = await fetchCsrfToken();
@@ -280,6 +316,7 @@ export async function login({ email, password }) {
       status: res.status,
       code: problem.code || 'AUTH_INVALID',
       detail: problem.detail,
+      verification: problem.verification,
     });
   }
 
@@ -289,7 +326,7 @@ export async function login({ email, password }) {
 }
 
 export async function refreshSession() {
-  const success = await performSilentRefresh();
+  const success = await sharedRefresh();
   if (!success) {
     throw new ApiClientError('Failed to refresh session', {
       status: 401,

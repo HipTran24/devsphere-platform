@@ -23,11 +23,11 @@
 
 .header,
 .actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
-.status { color: var(--color-text-secondary); border: 1px solid #353534; border-radius: 5px; padding: 2px 6px; font-size: 12px; }
-.button { min-height: 30px; padding: 4px 9px; border: 1px solid #353534; border-radius: 6px; }
-.button:hover:not(:disabled) { background: #292927; }
+.status { color: var(--color-text-secondary); border: 1px solid light-dark(#c4d3cf, #353534); border-radius: 5px; padding: 2px 6px; font-size: 12px; }
+.button { min-height: 30px; padding: 4px 9px; border: 1px solid light-dark(#c4d3cf, #353534); border-radius: 6px; }
+.button:hover:not(:disabled) { background: light-dark(#f3f6f5, #292927); }
 .primary:not(:disabled) { background: var(--color-white); color: var(--color-black); }
-.primary:hover:not(:disabled) { background: #fff; }
+.primary:hover:not(:disabled) { background: light-dark(#07473f, #fff); }
 .form { display: grid; gap: 8px; min-width: 0; }
 .form label { display: grid; gap: 4px; }
 .form small { color: var(--color-text-secondary); }
@@ -35,7 +35,7 @@
     width: 100%;
     min-width: 0;
     padding: 7px 8px;
-    border: 1px solid #353534;
+    border: 1px solid light-dark(#c4d3cf, #353534);
     border-radius: 6px;
     background: var(--color-card);
     color: var(--color-text);
@@ -113,7 +113,7 @@
     color: var(--color-text);
     font: inherit;
 }
-.reviewLinks button[aria-expanded="true"] { background: #292927; }
+.reviewLinks button[aria-expanded="true"] { background: light-dark(#f3f6f5, #292927); }
 .reviewLinks button[aria-expanded="true"] svg { transform: rotate(180deg); }
 .history:not([hidden]) { display: grid; }
 .history { gap: 6px; padding: 0; margin: 0; list-style: none; }
@@ -145,10 +145,10 @@
 }
 
 .clientPage {
-    --client-border: #27272d;
-    --client-muted: #a1a1aa;
-    --client-surface: #111115;
-    --client-inset: #0d0d11;
+    --client-border: light-dark(#c4d3cf, #27272d);
+    --client-muted: light-dark(#405451, #a1a1aa);
+    --client-surface: light-dark(#f8fbfa, #111115);
+    --client-inset: light-dark(#f8fbfa, #0d0d11);
     --client-mono: ui-monospace, Consolas, monospace;
     --client-page-margin: clamp(12px, 3vh, 24px);
     display: flex;
@@ -164,13 +164,13 @@
     z-index: -1;
     inset: 0;
     background:
-        radial-gradient(ellipse at 50% 5%, transparent, #060608 78%),
-        linear-gradient(#ffffff08 1px, transparent 1px) center / 68px 68px,
-        linear-gradient(90deg, #ffffff08 1px, transparent 1px) center / 68px 68px,
-        #0b0b0d;
+        radial-gradient(ellipse at 50% 5%, transparent, light-dark(#fafdfc, #060608) 78%),
+        linear-gradient(light-dark(rgb(28 56 52 / 0.0314), #ffffff08) 1px, transparent 1px) center / 68px 68px,
+        linear-gradient(90deg, light-dark(rgb(28 56 52 / 0.0314), #ffffff08) 1px, transparent 1px) center / 68px 68px,
+        light-dark(#f9fcfb, #0b0b0d);
     content: "";
 }
-.clientPage h1 { color: #fafafa; font-size: clamp(23px, 3vw, 32px); line-height: 1.15; letter-spacing: -.04em; }
+.clientPage h1 { color: light-dark(#1f2422, #fafafa); font-size: clamp(23px, 3vw, 32px); line-height: 1.15; letter-spacing: -.04em; }
 .clientHeader,
 .clientDetailHeader {
     display: flex;
@@ -194,12 +194,12 @@
     padding-inline: 14px;
     border-color: var(--client-border);
     border-radius: 11px;
-    background: #141418;
+    background: light-dark(#f7faf9, #141418);
     font-size: 12px;
     font-weight: 600;
     transition: background-color 160ms, border-color 160ms, color 160ms, scale 160ms;
 }
-.clientPage .button:hover:not(:disabled) { border-color: #62626c; background: #1b1b22; color: #fff; }
+.clientPage .button:hover:not(:disabled) { border-color: light-dark(#68827c, #62626c); background: light-dark(#f5f8f7, #1b1b22); color: light-dark(#1c211f, #fff); }
 .clientPage .clientRefresh:active:not(:disabled) { scale: .94; }
 .clientSpinning { animation: client-spin 500ms ease-out; }
 .clientWorkspace {
@@ -218,7 +218,7 @@
     padding: var(--client-panel-padding) clamp(12px, 2vw, 24px);
     border-inline-end: 1px solid var(--client-border);
     border-radius: 16px 0 0 16px;
-    background: #0c0c0f;
+    background: light-dark(#f9fcfb, #0c0c0f);
 }
 .clientList h2 {
     display: flex;
@@ -256,15 +256,15 @@
     transition: background-color 160ms, border-color 160ms, color 160ms;
 }
 .clientItem svg { align-self: center; }
-.clientItem svg:first-child { color: #8b8b97; }
+.clientItem svg:first-child { color: light-dark(#525755, #8b8b97); }
 .clientItem strong,
 .clientItem small { display: block; overflow-wrap: anywhere; }
 .clientItem strong { color: var(--color-text); font-size: 14px; font-weight: 600; }
 .clientItem small { margin-top: 2px; color: var(--client-muted); font-size: 12px; }
-.clientItem:hover { background: #ffffff09; }
-.clientItem[aria-current="true"] { border-color: #494953; background: #18181f; color: #fff; }
+.clientItem:hover { background: light-dark(rgb(28 56 52 / 0.0353), #ffffff09); }
+.clientItem[aria-current="true"] { border-color: light-dark(#c4d3cf, #494953); background: light-dark(#f5f8f7, #18181f); color: light-dark(#1c211f, #fff); }
 .clientItem[aria-current="true"] strong,
-.clientItem[aria-current="true"] svg:first-child { color: #fff; }
+.clientItem[aria-current="true"] svg:first-child { color: light-dark(#1c211f, #fff); }
 .clientItem[aria-current="true"] svg:first-child { fill: currentColor; }
 .clientDetail { min-width: 0; padding: var(--client-panel-padding); }
 .clientDeck { display: grid; min-width: 0; min-height: 100%; align-items: stretch; }
@@ -275,10 +275,10 @@
 .clientCard small,
 .dates dt { color: var(--client-muted); }
 .clientCard { display: flex; flex-direction: column; gap: 12px; min-width: 0; width: 100%; font-size: 14px; }
-.clientCard h2 { color: #fafafa; font-size: clamp(20px, 2.6vw, 26px); line-height: 1.2; letter-spacing: -.035em; overflow-wrap: anywhere; }
+.clientCard h2 { color: light-dark(#1f2422, #fafafa); font-size: clamp(20px, 2.6vw, 26px); line-height: 1.2; letter-spacing: -.035em; overflow-wrap: anywhere; }
 .clientDetailHeader { align-items: flex-start; }
 .clientStatus { display: inline-flex; align-items: center; gap: 7px; padding-top: 3px; color: var(--client-muted); font-size: 12px; }
-.clientStatus[data-accepted="true"] { color: #fff; font-weight: 600; }
+.clientStatus[data-accepted="true"] { color: light-dark(#1c211f, #fff); font-weight: 600; }
 .clientDetailHeader small { display: block; margin-bottom: 4px; font: 11px var(--client-mono); }
 .dates {
     display: grid;
@@ -291,9 +291,9 @@
 .dates > div { padding: clamp(9px, 2vh, 15px) 16px; }
 .dates > div + div { border-inline-start: 1px solid var(--client-border); }
 .dates dt { display: flex; align-items: center; gap: 6px; font-size: 12px; }
-.dates dt svg { flex: none; color: #858590; }
-.dates dd { margin: 5px 0 0; color: #fafafa; font: 600 15px var(--client-mono); overflow-wrap: anywhere; }
-.dates dd[data-muted="true"] { color: #9595a0; font-weight: 400; }
+.dates dt svg { flex: none; color: light-dark(#565b59, #858590); }
+.dates dd { margin: 5px 0 0; color: light-dark(#1f2422, #fafafa); font: 600 15px var(--client-mono); overflow-wrap: anywhere; }
+.dates dd[data-muted="true"] { color: light-dark(#4e5351, #9595a0); font-weight: 400; }
 .clientSection { display: grid; gap: 4px; }
 .clientSection h3,
 .clientSection label { margin: 0; color: var(--color-text); font-size: 13px; font-weight: 600; }
@@ -311,7 +311,7 @@
     overflow-wrap: anywhere;
 }
 .clientDeliverables a { color: var(--color-text); text-underline-offset: 3px; }
-.publicText { color: #d4d4d8; white-space: pre-wrap; overflow-wrap: anywhere; }
+.publicText { color: light-dark(#313634, #d4d4d8); white-space: pre-wrap; overflow-wrap: anywhere; }
 .clientResponse { gap: 6px; padding-top: 10px; border-top: 1px solid var(--client-border); }
 .clientResponse textarea {
     width: 100%;
@@ -325,11 +325,11 @@
     font: inherit;
     transition: border-color 160ms, background-color 160ms, box-shadow 160ms;
 }
-.clientResponse textarea::placeholder { color: #92929e; }
-.clientResponse textarea:focus { border-color: #fafafa; outline: none; background: #17171c; box-shadow: 0 0 0 3px #ffffff19; }
+.clientResponse textarea::placeholder { color: light-dark(#4f5452, #92929e); }
+.clientResponse textarea:focus { border-color: light-dark(#68827c, #fafafa); outline: none; background: light-dark(#f6f9f8, #17171c); box-shadow: 0 0 0 3px #ffffff19; }
 .clientActions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 5px; }
-.clientActions .primary:not(:disabled) { min-width: 78px; border-color: #fff; background: #f4f4f5; color: #111115; }
-.clientActions .primary:hover:not(:disabled) { background: #fff; }
+.clientActions .primary:not(:disabled) { min-width: 78px; border-color: light-dark(#68827c, #fff); background: light-dark(#06594f, #f4f4f5); color: light-dark(#fff, #111115); }
+.clientActions .primary:hover:not(:disabled) { background: light-dark(#07473f, #fff); }
 .clientPage button:focus-visible { outline: 2px solid var(--color-white); outline-offset: 2px; }
 
 .clientConfirm {
@@ -337,13 +337,13 @@
     max-height: calc(100dvh - 32px);
     margin: auto;
     padding: 22px;
-    border: 1px solid #41414a;
+    border: 1px solid light-dark(#c4d3cf, #41414a);
     border-radius: 16px;
     background: var(--client-surface);
     color: var(--color-text);
     box-shadow: 0 18px 56px #000a;
 }
-.clientConfirm::backdrop { background: #000a; }
+.clientConfirm::backdrop { background: light-dark(rgb(252 255 254 / 0.667), #000a); }
 .clientConfirm form { display: grid; gap: 10px; }
 .clientConfirm h3 { margin: 0; font-size: 19px; }
 .clientConfirm p { color: var(--client-muted); }
@@ -363,7 +363,7 @@
 .clientConfirm .clientActions { margin-top: 6px; }
 .clientReceipt { display: flex; align-items: flex-start; gap: 10px; }
 .clientReceipt svg { flex: none; margin-top: 2px; }
-.clientReceipt strong { color: #fafafa; }
+.clientReceipt strong { color: light-dark(#1f2422, #fafafa); }
 .clientReceipt time { display: block; margin-top: 3px; color: var(--client-muted); font-size: 12px; }
 .clientReceiptComment { margin-top: 10px; }
 .clientReceiptComment small { display: block; margin-bottom: 2px; }
@@ -384,7 +384,7 @@
     cursor: pointer;
 }
 .clientPreviousReviews summary::-webkit-details-marker { display: none; }
-.clientPreviousReviews summary:hover { background: #ffffff08; }
+.clientPreviousReviews summary:hover { background: light-dark(rgb(28 56 52 / 0.0314), #ffffff08); }
 .clientPreviousReviews summary:focus-visible { outline: 2px solid var(--color-white); outline-offset: 2px; }
 .clientPreviousReviews[open] summary svg { rotate: 180deg; }
 .clientPreviousReviews ol { margin: 0; padding: 0; list-style: none; }
@@ -462,7 +462,7 @@
         font: inherit;
         cursor: pointer;
     }
-    .clientBack:hover { background: #252524; color: var(--color-white); }
+    .clientBack:hover { background: light-dark(#f4f7f6, #252524); color: var(--color-white); }
 }
 
 @media (max-width: 400px) {

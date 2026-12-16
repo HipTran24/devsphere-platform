@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Production PostgreSQL automated restore and integrity verification script.
 # Decrypts an AES-256 encrypted dump, verifies SHA-256 integrity, creates an isolated
-# temporary database, performs full restore, verifies 36 schema tables and Flyway status,
+# temporary database, performs full restore, and verifies the V010 or V011 schema,
 # measures Recovery Time Objective (RTO), and cleans up all temporary resources.
 #
 # Usage:
@@ -136,13 +136,14 @@ fi
 # Integrity Checks
 log "Running schema and data integrity checks on ${VERIFY_DB}..."
 
-TABLE_COUNT_QUERY="SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE';"
+SCHEMA_QUERY="SELECT count(*) || ':' || count(*) FILTER (WHERE table_name = 'project_invitations') FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name <> 'flyway_schema_history';"
 if [[ "${PG_MODE}" == "local" ]]; then
-  TABLE_COUNT="$(PGPASSWORD="${PGPASSWORD}" psql -h "${PGHOST}" -p "${PGPORT}" -U "${DB_USER}" -d "${VERIFY_DB}" -t -A -c "${TABLE_COUNT_QUERY}")"
+  SCHEMA_STATUS="$(PGPASSWORD="${PGPASSWORD}" psql -h "${PGHOST}" -p "${PGPORT}" -U "${DB_USER}" -d "${VERIFY_DB}" -t -A -c "${SCHEMA_QUERY}")"
 else
-  TABLE_COUNT="$(docker exec -i -e PGPASSWORD "${PG_CONTAINER}" psql -U "${DB_USER}" -d "${VERIFY_DB}" -t -A -c "${TABLE_COUNT_QUERY}")"
+  SCHEMA_STATUS="$(docker exec -i -e PGPASSWORD "${PG_CONTAINER}" psql -U "${DB_USER}" -d "${VERIFY_DB}" -t -A -c "${SCHEMA_QUERY}")"
 fi
-log "Restored base tables in public schema: ${TABLE_COUNT}"
+IFS=':' read -r TABLE_COUNT INVITATION_TABLE_COUNT <<< "${SCHEMA_STATUS}"
+log "Restored base tables in public schema (excluding Flyway history): ${TABLE_COUNT}"
 
 FLYWAY_QUERY="SELECT version || ':' || success FROM flyway_schema_history ORDER BY installed_rank DESC LIMIT 1;"
 if [[ "${PG_MODE}" == "local" ]]; then
@@ -165,18 +166,24 @@ END_SECONDS="$(date +%s)"
 RTO_SECONDS="$((END_SECONDS - START_SECONDS))"
 
 # Validations
-if [[ "${TABLE_COUNT}" -lt 36 ]]; then
-  die "Restore verification FAILED: Expected at least 36 tables, found ${TABLE_COUNT}"
-fi
-
-if [[ "${FLYWAY_STATUS}" != *"10:t"* && "${FLYWAY_STATUS}" != *"10:true"* ]]; then
-  die "Restore verification FAILED: Flyway schema history is not at version 10 success (found ${FLYWAY_STATUS})"
-fi
+case "${FLYWAY_STATUS}" in
+  010:t|010:true|10:t|10:true)
+    [[ "${TABLE_COUNT}" == "36" ]] || die "Restore verification FAILED: V010 requires 36 domain tables, found ${TABLE_COUNT}"
+    ;;
+  011:t|011:true|11:t|11:true)
+    [[ "${TABLE_COUNT}" == "37" ]] || die "Restore verification FAILED: V011 requires 37 domain tables, found ${TABLE_COUNT}"
+    [[ "${INVITATION_TABLE_COUNT}" == "1" ]] || die "Restore verification FAILED: V011 requires public.project_invitations"
+    log "Verified public.project_invitations"
+    ;;
+  *)
+    die "Restore verification FAILED: Expected successful Flyway V010 or V011 (found ${FLYWAY_STATUS})"
+    ;;
+esac
 
 log "=========================================================="
 log "RESTORE VERIFICATION DRILL: PASS"
 log "  Database:             ${VERIFY_DB}"
-log "  Base tables verified: ${TABLE_COUNT} (invariant: >= 36)"
+log "  Base tables verified: ${TABLE_COUNT} (excluding Flyway history)"
 log "  Flyway version:       ${FLYWAY_STATUS}"
 log "  Recovery Time (RTO):  ${RTO_SECONDS} seconds"
 log "=========================================================="

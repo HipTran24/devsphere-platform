@@ -155,9 +155,15 @@ JAVA_HOME="$PWD/.tools/jdk-27/Contents/Home" ./mvnw spring-boot:run -Dspring-boo
 ### 3. Khởi chạy Giao diện Frontend
 ```bash
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
+
+Frontend dùng API xác thực thật theo mặc định. Đặt `DEVSPHERE_BACKEND_URL` nếu backend chạy trên địa chỉ khác `http://localhost:8080`. Để chạy bản demo riêng, dùng `NEXT_PUBLIC_AUTH_MOCK=true npm run dev`.
+
+Giao diện tối là mặc định. Dùng nút hình mặt trời hoặc mặt trăng để chuyển chế độ và lưu lựa chọn trong trình duyệt. Xem các màn hình, quyền truy cập và cách cấu hình OAuth trong [tài liệu giao diện DevSphere](docs/frontend/frontend-completion.md).
+
+Xem cách cấu hình SMTP và kiểm tra hàng đợi gửi thư trong [hướng dẫn vận hành email cục bộ](docs/backend/email-delivery-fix.md).
 
 ---
 
@@ -191,7 +197,7 @@ python3 -m unittest discover -s tests/infra -v
 ./infra/release/verify-release-v1.sh
 ```
 
-### Kết quả Kiểm thử Thực tế
+### Kết quả kiểm thử tại mốc M11
 
 | Cổng kiểm thử | Phạm vi kiểm tra | Kết quả thực tế | Trạng thái |
 |:---|---|:---:|:---:|

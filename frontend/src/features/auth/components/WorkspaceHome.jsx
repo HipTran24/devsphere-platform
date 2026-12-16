@@ -19,6 +19,17 @@ import styles from "../styles/Workspace.module.css";
 export default function WorkspaceHome() {
     const auth = useAuth();
     const router = useRouter();
+    useEffect(() => {
+        if (auth.session?.isReal) router.replace("/workspace-home");
+    }, [auth.session?.isReal, router]);
+
+    if (auth.session?.isReal) return <LoadingState variant="page" label="Opening Workspace Home…" />;
+    return <LegacyWorkspaceHome />;
+}
+
+function LegacyWorkspaceHome() {
+    const auth = useAuth();
+    const router = useRouter();
 
     const [workspaces, setWorkspaces] = useState([]);
     const [loading, setLoading] = useState(true);

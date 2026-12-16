@@ -174,7 +174,7 @@ class DemoSeedDataIntegrationTest {
     }
 
     @Test
-    @DisplayName("Enabled seed runs idempotently twice with zero duplicates, Argon2id logins succeed, and all 36-table DB constraints hold")
+    @DisplayName("Enabled seed runs idempotently twice with zero duplicates, Argon2id logins succeed, and current schema constraints hold")
     void enabledSeedIsIdempotentSupportsArgon2LoginAndRespectsAllConstraints() {
         // Seed twice in a row to prove strict idempotency across frozen DONE work items, immutable requirement_versions, roles, etc.
         DemoSeedResultResponse first = demoSeedDataService.seedDemoData();
@@ -241,10 +241,11 @@ class DemoSeedDataIntegrationTest {
         assertThat(sessionService.login(DemoSeedDataService.PM_EMAIL, "wrong-test-passphrase-for-rejection").outcome())
                 .isEqualTo(SessionService.Outcome.INVALID_CREDENTIALS);
 
-        // Verify 36-table schema freeze & V006 trigger invariants
-        assertThat(jdbc.queryForObject(
-                "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE' AND table_name<>'flyway_schema_history'",
-                Integer.class)).isEqualTo(36);
+        // Verify the current schema and existing trigger invariants.
+        assertThat(jdbc.queryForList("""
+                SELECT table_name FROM information_schema.tables
+                WHERE table_schema='public' AND table_type='BASE TABLE' AND table_name<>'flyway_schema_history'
+                """, String.class)).hasSize(37).contains("project_invitations");
         assertThat(entityManager.getMetamodel().getEntities()).hasSize(36);
 
         Map<String, Object> projectRow = jdbc.queryForMap(

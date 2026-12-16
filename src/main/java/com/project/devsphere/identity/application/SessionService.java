@@ -70,7 +70,12 @@ public class SessionService {
             Outcome outcome,
             SessionTokens.IssuedAccess access,
             String refresh,
-            Instant refreshExpiresAt) {
+            Instant refreshExpiresAt,
+            VerificationReceipt verification) {
+
+        public Attempt(Outcome outcome, SessionTokens.IssuedAccess access, String refresh, Instant refreshExpiresAt) {
+            this(outcome, access, refresh, refreshExpiresAt, null);
+        }
 
         @Override
         public String toString() {
@@ -78,11 +83,17 @@ public class SessionService {
         }
     }
 
+    public record VerificationReceipt(UUID challengeId, Instant expiresAt) {}
+
     public record Principal(
             UUID userId,
             UUID sessionId,
             String displayName,
-            String systemRole) {
+            String systemRole,
+            String email) {
+        public Principal(UUID userId, UUID sessionId, String displayName, String systemRole) {
+            this(userId, sessionId, displayName, systemRole, null);
+        }
     }
 
     private record UserCredentials(UUID id, String passwordHash) {}
@@ -124,12 +135,12 @@ public class SessionService {
             LockedUserState lockedUser;
             try {
                 lockedUser = jdbcTemplate.queryForObject(
-                        "SELECT password_hash, status FROM users WHERE id = ? FOR UPDATE",
+                        "SELECT password_hash, status FROM users WHERE id = ? AND email = ?::citext FOR UPDATE",
                         (rs, rowNum) -> new LockedUserState(
                                 rs.getString("password_hash"),
                                 rs.getString("status")
                         ),
-                        targetUserId
+                        targetUserId, normalizedEmail
                 );
             } catch (EmptyResultDataAccessException e) {
                 return new Attempt(Outcome.INVALID_CREDENTIALS, null, null, null);
@@ -143,7 +154,7 @@ public class SessionService {
                 return new Attempt(Outcome.ACCOUNT_LOCKED, null, null, null);
             }
             if ("PENDING".equalsIgnoreCase(lockedUser.status())) {
-                return new Attempt(Outcome.EMAIL_UNVERIFIED, null, null, null);
+                return new Attempt(Outcome.EMAIL_UNVERIFIED, null, null, null, pendingVerification(targetUserId, normalizedEmail));
             }
             if (!"ACTIVE".equalsIgnoreCase(lockedUser.status())) {
                 return new Attempt(Outcome.INVALID_CREDENTIALS, null, null, null);
@@ -151,6 +162,20 @@ public class SessionService {
 
             return issueActiveUserSession(targetUserId);
         });
+    }
+
+    private VerificationReceipt pendingVerification(UUID userId, String email) {
+        return jdbcTemplate.query("""
+                SELECT id, expires_at FROM (
+                    SELECT id, email, expires_at, used_at FROM auth_tokens
+                    WHERE user_id = ? AND purpose = 'VERIFY_EMAIL'
+                    ORDER BY created_at DESC, id DESC LIMIT 1
+                ) latest
+                WHERE email = ?::citext AND used_at IS NULL
+                """, (rs, rowNum) -> new VerificationReceipt(
+                        rs.getObject("id", UUID.class),
+                        rs.getObject("expires_at", OffsetDateTime.class).toInstant()
+                ), userId, email).stream().findFirst().orElse(null);
     }
 
     /**
@@ -458,7 +483,7 @@ public class SessionService {
 
         try {
             Principal principal = jdbcTemplate.queryForObject(
-                    "SELECT u.id AS user_id, s.id AS session_id, u.display_name, u.system_role " +
+                    "SELECT u.id AS user_id, s.id AS session_id, u.display_name, u.system_role, u.email " +
                             "FROM auth_sessions s " +
                             "JOIN users u ON u.id = s.user_id " +
                             "WHERE s.id = ? AND s.user_id = ? AND s.revoked_at IS NULL " +
@@ -467,7 +492,8 @@ public class SessionService {
                             UUID.fromString(rs.getString("user_id")),
                             UUID.fromString(rs.getString("session_id")),
                             rs.getString("display_name"),
-                            rs.getString("system_role")
+                            rs.getString("system_role"),
+                            rs.getString("email")
                     ),
                     sessionId,
                     userId,

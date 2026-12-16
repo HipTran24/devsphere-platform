@@ -18,24 +18,28 @@ import uuid
 ROOT = Path(__file__).resolve().parents[2]
 RUNS = ROOT / '.ai-runs'
 CONFIG = ROOT / 'scripts/ai/config.json'
+CHECKPOINT_MODELS = {'qa': 'gpt-5.6-luna', 'review': 'gpt-6.1-sol'}
 
 
 class NativePending(RuntimeError):
     """A native Codex App agent must answer the generated request."""
 
 
-def native_exchange(stage, directory, model, prompt, schema, connectivity_label=None):
+def native_exchange(stage, directory, model, prompt, schema, connectivity_label=None, reasoning_effort=None):
     request_path = directory / (stage + '-native-request.json')
     response_path = directory / (stage + '-native-result.json')
     current = snapshot()
     request = json.loads(request_path.read_text()) if request_path.exists() else {}
     if (request.get('snapshot') != current or request.get('model') != model or
             request.get('expires_at', 0) < time.time() or request.get('source_prompt') != prompt or
+            request.get('reasoning_effort') != reasoning_effort or
             (not connectivity_label and request.get('consumed'))):
         nonce = uuid.uuid4().hex
         request = {'transport': 'codex-app', 'stage': stage, 'model': model,
                    'snapshot': current, 'nonce': nonce, 'expires_at': time.time() + 1800,
                    'source_prompt': prompt, 'prompt': prompt, 'output_schema': schema}
+        if reasoning_effort:
+            request['reasoning_effort'] = reasoning_effort
         if connectivity_label:
             request['expected_response'] = connectivity_label + '_READY ' + nonce
             request['prompt'] = ('Connectivity check only. Do not read files or use tools. '
@@ -218,7 +222,8 @@ def worker(stage, directory, config, prompt):
             'required': ['verdict', 'reviewed_snapshot', 'scope', 'findings', 'blockers']}
         save(schema, schema_value)
         if config.get('worker_transports', {}).get(stage) == 'codex-app':
-            result = native_exchange(stage, directory, model, prompt, schema_value)
+            result = native_exchange(stage, directory, model, prompt, schema_value,
+                                     reasoning_effort=config.get('worker_reasoning_efforts', {}).get(stage))
             validate_report(result)
             save(output, result)
             return result
@@ -386,20 +391,36 @@ def run(args):
         if args.action == 'start':
             if directory.exists():
                 raise RuntimeError('Task already exists; use a new ID')
-            if not args.audit and git('status', '--porcelain').strip():
+            checkpoint = args.checkpoint
+            if args.audit and checkpoint:
+                raise RuntimeError('Audit and checkpoint are mutually exclusive')
+            dirty = bool(git('status', '--porcelain').strip())
+            if checkpoint and not dirty:
+                raise RuntimeError('Checkpoint requires uncommitted changes to save')
+            if not (args.audit or checkpoint) and dirty:
                 raise RuntimeError('Normal implementation requires a clean worktree. Use --audit for existing code QA only.')
             plan = Path(args.plan).read_text()
             if not plan.strip():
                 raise RuntimeError('Plan must contain requirements and acceptance criteria')
             directory.mkdir()
             (directory / 'plan.md').write_text(plan)
-            save(statefile, {'base': git('rev-parse', 'HEAD').decode().strip(),
-                             'audit': args.audit, 'initial_snapshot': snapshot()})
+            state = {'base': git('rev-parse', 'HEAD').decode().strip(),
+                     'audit': args.audit, 'initial_snapshot': snapshot()}
+            if checkpoint:
+                state['checkpoint'] = True
+            save(statefile, state)
             print(directory)
             return
         state = json.loads(statefile.read_text())
         if args.action == 'status':
             print(json.dumps(state, indent=2)); print('current_snapshot:', snapshot()); return
+        checkpoint = state.get('checkpoint') is True
+        if checkpoint:
+            if args.action == 'implement':
+                raise RuntimeError('Checkpoints verify existing changes and cannot implement')
+            if (git('rev-parse', 'HEAD').decode().strip() != state['base'] or
+                    snapshot() != state['initial_snapshot']):
+                raise RuntimeError('Checkpoint changed since start; create a new checkpoint')
         if args.action == 'commit':
             if state['audit']:
                 raise RuntimeError('Audit tasks cannot commit')
@@ -454,7 +475,7 @@ def run(args):
                 raise RuntimeError('Worker changed HEAD; refusing to certify implementation')
             state['implement'] = {'verdict': 'PASS', 'snapshot': snapshot()}
         elif args.action == 'verify':
-            if not state.get('audit') and not is_valid_implement_record(state.get('implement')):
+            if not (state.get('audit') or checkpoint) and not is_valid_implement_record(state.get('implement')):
                 raise RuntimeError('Run implement before verification')
             for stage in ('verify', 'qa', 'review'):
                 state.pop(stage, None)
@@ -488,6 +509,10 @@ def run(args):
                       f'Return reviewed_snapshot exactly {before}. '
                       + ('Act as independent Luna QA.' if args.action == 'qa' else
                          f'Act as final Sol reviewer. Independently verify Luna findings in {directory / "qa-result.json"}.'))
+            if checkpoint:
+                config = {**config, 'models': CHECKPOINT_MODELS,
+                          'worker_transports': dict.fromkeys(CHECKPOINT_MODELS, 'codex-app'),
+                          'worker_reasoning_efforts': {'review': 'high'}}
             result = worker(args.action, directory, config, prompt)
             passed = (result['verdict'] == 'PASS' and not result['blockers'] and
                       result.get('reviewed_snapshot') == before and snapshot() == before)
@@ -503,11 +528,15 @@ def main():
     parser.add_argument('action', choices=['doctor', 'smoke', 'start', 'implement', 'verify', 'qa', 'review', 'commit', 'status'])
     parser.add_argument('task', nargs='?', default='')
     parser.add_argument('--plan')
-    parser.add_argument('--audit', action='store_true')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--audit', action='store_true')
+    mode.add_argument('--checkpoint', action='store_true')
     parser.add_argument('--message')
     args = parser.parse_args()
     if args.action == 'start' and not args.plan:
         parser.error('start requires --plan')
+    if args.checkpoint and args.action != 'start':
+        parser.error('--checkpoint is only valid for start')
     try:
         run(args)
     except NativePending as error:

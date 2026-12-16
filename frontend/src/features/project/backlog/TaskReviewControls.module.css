@@ -72,7 +72,7 @@
 }
 
 .actions .ghostAction:enabled:is(:hover, :focus-visible, :active) {
-    background: #363637;
+    background: light-dark(#f0f3f2, #363637);
 }
 
 .secondary {
@@ -81,7 +81,7 @@
 }
 
 .secondary:hover:enabled {
-    background: #242428;
+    background: light-dark(#f4f7f6, #242428);
 }
 
 .form,
@@ -157,7 +157,7 @@
 }
 
 .note strong {
-    color: #fbbf24;
+    color: light-dark(#99710a, #fbbf24);
 }
 
 .form label {
@@ -171,7 +171,7 @@
     padding: 6px 8px;
     border: 1px solid var(--work-detail-border);
     border-radius: 5px;
-    background: #141417;
+    background: light-dark(#f7faf9, #141417);
     color: inherit;
     font: inherit;
 }

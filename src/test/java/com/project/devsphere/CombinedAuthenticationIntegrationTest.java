@@ -35,6 +35,7 @@ import tools.jackson.databind.json.JsonMapper;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -135,6 +136,40 @@ class CombinedAuthenticationIntegrationTest {
                 .andExpect(status().isUnauthorized());
         mvc.perform(post("/api/v1/auth/refresh").secure(true).cookie(csrfCookie, newRefresh).header(header, token))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void pendingVerificationReceiptRequiresCorrectPasswordAndCurrentEmail() throws Exception {
+        BrowserCsrf c = csrf();
+        Fixture pending = account("PENDING");
+        UUID challenge = UUID.randomUUID();
+        jdbc.update("""
+                insert into auth_tokens(id,user_id,email,purpose,token_hash,created_at,expires_at)
+                values (?,?,?::citext,'VERIFY_EMAIL','synthetic',now()-interval '20 minutes',now()-interval '10 minutes')
+                """, challenge, pending.id(), pending.email());
+
+        login(pending, "wrong-password", c)
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"))
+                .andExpect(jsonPath("$.verification").doesNotExist());
+        login(pending, PASSWORD, c)
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("EMAIL_UNVERIFIED"))
+                .andExpect(jsonPath("$.verification.challengeId").value(challenge.toString()))
+                .andExpect(jsonPath("$.verification.expiresAt").isString())
+                .andExpect(jsonPath("$.verification.resetGrant").doesNotExist())
+                .andExpect(jsonPath("$.verification.email").doesNotExist())
+                .andExpect(jsonPath("$.accessToken").doesNotExist())
+                .andExpect(header().doesNotExist("Set-Cookie"));
+
+        jdbc.update("update users set email=?::citext where id=?", "updated-" + pending.email(), pending.id());
+        login(new Fixture(pending.id(), "updated-" + pending.email()), PASSWORD, c)
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.verification").doesNotExist());
+        assertThat(jdbc.queryForObject("select count(*) from auth_sessions where user_id=?", Integer.class, pending.id())).isZero();
+        assertThat(jdbc.queryForObject("""
+                select count(*) from background_jobs where job_kind='AUTH_VERIFY_EMAIL' and requested_by=?
+                """, Integer.class, pending.id())).isZero();
     }
 
     @Test

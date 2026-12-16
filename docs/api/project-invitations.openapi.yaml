@@ -1,0 +1,146 @@
+openapi: 3.1.0
+info:
+  title: DevSphere project invitations
+  version: 1.0.0
+servers:
+  - url: /api/v1
+security:
+  - bearer: []
+paths:
+  /workspaces/{workspaceId}/projects/{projectId}/invitations:
+    parameters:
+      - $ref: '#/components/parameters/Workspace'
+      - $ref: '#/components/parameters/Project'
+    get:
+      summary: List project invitations as the project manager
+      responses:
+        '200':
+          description: Project invitations, newest first.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Invitation'}
+        '403': {description: Active project manager role required.}
+    post:
+      summary: Create an invitation and queue its email
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, role]
+              properties:
+                email: {type: string, format: email, maxLength: 254}
+                role: {$ref: '#/components/schemas/Role'}
+      responses:
+        '201': {$ref: '#/components/responses/Invitation'}
+        '400': {description: Invalid email or role.}
+        '403': {description: Active project manager role required.}
+        '409': {description: Duplicate invitation, active member, or ineligible project state.}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /workspaces/{workspaceId}/projects/{projectId}/invitations/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Workspace'
+      - $ref: '#/components/parameters/Project'
+      - $ref: '#/components/parameters/InvitationId'
+    delete:
+      summary: Revoke a pending invitation as the project manager
+      responses:
+        '200': {$ref: '#/components/responses/Invitation'}
+        '403': {description: Active project manager role required.}
+        '404': {description: No matching invitation in this project.}
+        '409': {description: Invitation already resolved.}
+        '410': {description: Invitation expired.}
+  /workspaces/{workspaceId}/projects/{projectId}/invitations/{id}/resend:
+    parameters:
+      - $ref: '#/components/parameters/Workspace'
+      - $ref: '#/components/parameters/Project'
+      - $ref: '#/components/parameters/InvitationId'
+    post:
+      summary: Queue a new email attempt without extending the invitation
+      responses:
+        '202': {$ref: '#/components/responses/Invitation'}
+        '403': {description: Active project manager role required.}
+        '404': {description: No matching invitation in this project.}
+        '409': {description: Invitation already resolved, project ineligible, or current delivery still queued.}
+        '410': {description: Invitation expired.}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /project-invitations/{id}:
+    parameters:
+      - $ref: '#/components/parameters/InvitationId'
+    get:
+      summary: View an invitation as its verified recipient
+      responses:
+        '200': {$ref: '#/components/responses/Invitation'}
+        '401': {description: Authentication required.}
+        '404': {$ref: '#/components/responses/RecipientNotFound'}
+  /project-invitations/{id}/accept:
+    parameters:
+      - $ref: '#/components/parameters/InvitationId'
+    post:
+      summary: Accept an invitation and grant its project role atomically
+      responses:
+        '200': {$ref: '#/components/responses/Invitation'}
+        '401': {description: Authentication required.}
+        '404': {$ref: '#/components/responses/RecipientNotFound'}
+        '409': {description: Invitation already resolved or project ineligible.}
+        '410': {description: Invitation expired.}
+  /project-invitations/{id}/decline:
+    parameters:
+      - $ref: '#/components/parameters/InvitationId'
+    post:
+      summary: Decline a pending invitation as its verified recipient
+      responses:
+        '200': {$ref: '#/components/responses/Invitation'}
+        '401': {description: Authentication required.}
+        '404': {$ref: '#/components/responses/RecipientNotFound'}
+        '409': {description: Invitation already resolved.}
+        '410': {description: Invitation expired.}
+components:
+  securitySchemes:
+    bearer: {type: http, scheme: bearer, bearerFormat: JWT}
+  parameters:
+    Workspace: {name: workspaceId, in: path, required: true, schema: {type: string, format: uuid}}
+    Project: {name: projectId, in: path, required: true, schema: {type: string, format: uuid}}
+    InvitationId:
+      name: id
+      in: path
+      required: true
+      description: An invitation locator. Authorization requires the current verified recipient or project manager.
+      schema: {type: string, format: uuid}
+  responses:
+    Invitation:
+      description: Current invitation and email delivery state.
+      headers:
+        Cache-Control: {schema: {type: string, const: no-store}}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Invitation'}
+    RateLimited:
+      description: Resend cooldown or rolling hourly send limit reached.
+      headers:
+        Retry-After: {schema: {type: integer, minimum: 1}}
+    RecipientNotFound:
+      description: The invitation is unavailable for this account.
+  schemas:
+    Role: {type: string, enum: [DEVELOPER, CLIENT, VIEWER]}
+    Invitation:
+      type: object
+      required: [id, workspaceId, workspaceSlug, projectId, projectName, email, role, status, deliveryStatus, expiresAt, resendAt]
+      properties:
+        id: {type: string, format: uuid}
+        workspaceId: {type: string, format: uuid}
+        workspaceSlug: {type: string}
+        projectId: {type: string, format: uuid}
+        projectName: {type: string}
+        email: {type: string, format: email}
+        role: {$ref: '#/components/schemas/Role'}
+        status: {type: string, enum: [PENDING, ACCEPTED, DECLINED, EXPIRED, REVOKED]}
+        deliveryStatus:
+          type: string
+          enum: [QUEUED, SENT, FAILED, CANCELLED]
+          description: SENT records SMTP acceptance.
+        expiresAt: {type: string, format: date-time}
+        resendAt: {type: string, format: date-time}
