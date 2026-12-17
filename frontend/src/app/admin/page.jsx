@@ -5,5 +5,5 @@ import Administration from "../../features/governance/Administration";
 export const metadata = { title: "Administration | DevSphere" };
 
 export default function AdministrationPage() {
-    return <RequireSession signInHref={loginHref("/admin")}><Administration /></RequireSession>;
+    return <RequireSession allowAdmin signInHref={loginHref("/admin")}><Administration /></RequireSession>;
 }

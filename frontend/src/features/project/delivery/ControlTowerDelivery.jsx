@@ -91,6 +91,15 @@ export default function ControlTowerDelivery({ api, access, slug }) {
     );
 }
 
+function ScheduleCell({ label, children }) {
+    return (
+        <td>
+            <span className={styles.columnLabel} aria-hidden="true">{label}</span>
+            {children}
+        </td>
+    );
+}
+
 function CriticalPath({ graph, criticalOnly, slug }) {
     const { t, formatNumber } = useLocale();
     const nodes = graph.nodes.filter(({ critical }) => !criticalOnly || critical);
@@ -121,10 +130,13 @@ function CriticalPath({ graph, criticalOnly, slug }) {
                                     <Link href={projectHref(slug, "backlog", { task: node.workItemId })}>{node.title}</Link>
                                     {node.critical && <span className={styles.identity}>{t("Critical")}</span>}
                                 </th>
-                                <td><Status value={node.isBlocked ? "BLOCKED" : node.status} /></td>
-                                <td>{formatNumber(node.earlyStartMinutes)} min</td><td>{formatNumber(node.totalSlackMinutes)} min</td>
-                                <td>{predecessors.get(node.workItemId)?.map((edge) => keyed.get(edge.predecessorId)).filter(Boolean).join(", ") || t("None")}</td>
-                                <td>
+                                <ScheduleCell label={t("Status")}><Status value={node.isBlocked ? "BLOCKED" : node.status} /></ScheduleCell>
+                                <ScheduleCell label={t("Early start")}>{formatNumber(node.earlyStartMinutes)} min</ScheduleCell>
+                                <ScheduleCell label={t("Total slack")}>{formatNumber(node.totalSlackMinutes)} min</ScheduleCell>
+                                <ScheduleCell label={t("Predecessors")}>
+                                    {predecessors.get(node.workItemId)?.map((edge) => keyed.get(edge.predecessorId)).filter(Boolean).join(", ") || t("None")}
+                                </ScheduleCell>
+                                <ScheduleCell label={t("Modeled schedule")}>
                                     <div aria-hidden="true" className={styles.scheduleTrack}>
                                         <span className={styles.scheduleBar} data-critical={node.critical} style={{
                                             insetInlineStart: `${node.earlyStartMinutes * 100 / Math.max(1, graph.projectMakespanMinutes)}%`,
@@ -132,7 +144,7 @@ function CriticalPath({ graph, criticalOnly, slug }) {
                                         }} />
                                     </div>
                                     <span className={styles.identity}>{formatNumber(node.earlyStartMinutes)}–{formatNumber(node.earlyFinishMinutes)} min</span>
-                                </td>
+                                </ScheduleCell>
                             </tr>
                         ))}</tbody>
                     </table>
@@ -184,7 +196,9 @@ function ImpactAnalysis({ api, nodes }) {
                                 <tbody>{analysis.affectedTasks.map((task) => (
                                     <tr key={task.workItemId}>
                                         <th scope="row" data-critical={task.onCriticalPath}>{task.itemKey} {task.title}</th>
-                                        <td>{formatNumber(task.originalEarlyStart)} min</td><td>{formatNumber(task.delayedEarlyStart)} min</td><td>{formatNumber(task.delayMinutes)} min</td>
+                                        <ScheduleCell label={t("Current start")}>{formatNumber(task.originalEarlyStart)} min</ScheduleCell>
+                                        <ScheduleCell label={t("Modeled start")}>{formatNumber(task.delayedEarlyStart)} min</ScheduleCell>
+                                        <ScheduleCell label={t("Delay")}>{formatNumber(task.delayMinutes)} min</ScheduleCell>
                                     </tr>
                                 ))}</tbody>
                             </table>

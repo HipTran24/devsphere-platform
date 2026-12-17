@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { loginHref, safeSignInDestination, signedInDestination } from "../src/features/auth/sign-in-destination.js";
+import { isSystemAdminSession, loginHref, safeSignInDestination, signedInDestination } from "../src/features/auth/sign-in-destination.js";
 import { resolveProjectLink } from "../src/features/project/legacy-project-link.js";
 import { availableProjectLinks, projectHref } from "../src/features/project/project-routes.js";
 
@@ -12,10 +12,14 @@ const linked = "44444444-4444-4444-4444-444444444444";
 test("password sign-in and restored sessions use a role-aware default without losing a valid return link", () => {
     const admin = { isReal: true, user: { systemRole: "ADMIN" } };
     const user = { isReal: true, user: { systemRole: "USER" } };
+    assert.equal(isSystemAdminSession(admin), true);
+    assert.equal(isSystemAdminSession(user), false);
+    assert.equal(isSystemAdminSession({ ...admin, isReal: false }), false);
     assert.equal(signedInDestination(admin), "/admin");
     assert.equal(signedInDestination(user), "/workspace-home");
     assert.equal(signedInDestination({ ...admin, isReal: false }), "/workspace-home");
-    assert.equal(signedInDestination(admin, "/w/core/projects?section=chat"), "/w/core/projects?section=chat");
+    assert.equal(signedInDestination(admin, "/w/core/projects?section=chat"), "/admin");
+    assert.equal(signedInDestination(user, "/w/core/projects?section=chat"), "/w/core/projects?section=chat");
     assert.equal(signedInDestination(admin, "//outside.example"), "/admin");
     assert.equal(signedInDestination(user, "/admin"), "/admin");
     assert.equal(safeSignInDestination("/admin"), undefined);

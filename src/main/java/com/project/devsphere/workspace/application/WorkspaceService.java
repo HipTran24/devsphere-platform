@@ -42,6 +42,17 @@ public class WorkspaceService {
         if (principal == null || principal.userId() == null) {
             throw WorkspaceProjectException.accessDenied("Authentication required");
         }
+        if ("ADMIN".equalsIgnoreCase(principal.systemRole())) {
+            throw WorkspaceProjectException.accessDenied("System administrators do not belong to user workspaces");
+        }
+        try {
+            accessPolicy.requireStandardUser(principal);
+        } catch (org.springframework.security.access.AccessDeniedException ex) {
+            throw WorkspaceProjectException.accessDenied("System administrators do not belong to user workspaces");
+        }
+        if (accessPolicy.isClientOnlyAccount(principal.userId())) {
+            throw WorkspaceProjectException.accessDenied("Client stakeholder accounts cannot create engineering workspaces");
+        }
 
         // Check duplicate slug
         Integer count = jdbcTemplate.queryForObject(
@@ -107,6 +118,9 @@ public class WorkspaceService {
 
         int boundedPage = Math.max(0, Math.min(page, 10000));
         int boundedSize = Math.max(1, Math.min(size, 100));
+        if ("ADMIN".equalsIgnoreCase(principal.systemRole())) {
+            return new WorkspacePageResponse<>(List.of(), boundedPage, boundedSize, 0L, 0);
+        }
 
         Long totalElements = jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM workspaces w " +

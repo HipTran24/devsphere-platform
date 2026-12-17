@@ -3,7 +3,7 @@
 import { useCallback, useMemo, useState } from "react";
 import Link from "next/link";
 import { projectHref } from "../project-routes";
-import { CalendarRange, RefreshCw } from "lucide-react";
+import { CalendarRange, CircleAlert, ClipboardList, LoaderCircle, LockKeyhole, RefreshCw, Search } from "lucide-react";
 import { useLocale } from "../../appearance/LocaleProvider";
 import { apiFetch } from "../../../lib/api-client";
 import useRefreshableResource from "../../../hooks/useRefreshableResource";
@@ -78,10 +78,10 @@ function ActiveSchedule({ path, role, planningHref, slug }) {
             </header>
             {hasVersion && result.data.entries.length > 0 && (
                 <section className={styles.summaryRow} aria-label={t("Schedule metrics")}>
-                    <article className={styles.summaryCard}><span>{t("Scheduled tasks")}</span><strong>{formatNumber(summary.total)}</strong></article>
-                    <article className={styles.summaryCard}><span>{t("In progress")}</span><strong>{formatNumber(summary.inProgress)}</strong></article>
-                    <article className={styles.summaryCard}><span>{t("Frozen dates")}</span><strong>{formatNumber(summary.frozen)}</strong></article>
-                    <article className={styles.summaryCard} data-alert={summary.overdue > 0}><span>{t("Overdue")}</span><strong>{formatNumber(summary.overdue)}</strong></article>
+                    <article className={styles.summaryCard}><ClipboardList size={18} aria-hidden="true" /><span>{t("Scheduled tasks")}</span><strong>{formatNumber(summary.total)}</strong></article>
+                    <article className={styles.summaryCard}><LoaderCircle size={18} aria-hidden="true" /><span>{t("In progress")}</span><strong>{formatNumber(summary.inProgress)}</strong></article>
+                    <article className={styles.summaryCard}><LockKeyhole size={18} aria-hidden="true" /><span>{t("Frozen dates")}</span><strong>{formatNumber(summary.frozen)}</strong></article>
+                    <article className={styles.summaryCard} data-alert={summary.overdue > 0}><CircleAlert size={18} aria-hidden="true" /><span>{t("Overdue")}</span><strong>{formatNumber(summary.overdue)}</strong></article>
                 </section>
             )}
             {result.loading ? <LoadingState variant="list" label={t("Loading schedule…")} /> : result.error ? (
@@ -112,6 +112,8 @@ function ScheduleTable({ entries, timeZone, locale, nowMs, search, setSearch, fi
     const axis = useMemo(() => activeScheduleAxis(entries), [entries]);
     const langTag = locale === "vi" ? "vi-VN" : "en-GB";
     const formatter = useMemo(() => new Intl.DateTimeFormat(langTag, { dateStyle: "medium", timeStyle: "short", timeZone }), [langTag, timeZone]);
+    const dayFormat = useMemo(() => new Intl.DateTimeFormat(langTag, { dateStyle: "medium", timeZone }), [langTag, timeZone]);
+    const clockFormat = useMemo(() => new Intl.DateTimeFormat(langTag, { timeStyle: "short", timeZone }), [langTag, timeZone]);
     const tickFormatter = useMemo(() => axis && new Intl.DateTimeFormat(langTag, {
         timeZone, month: "short", day: "numeric",
         ...(axis.showYear && { year: "numeric" }),
@@ -128,7 +130,12 @@ function ScheduleTable({ entries, timeZone, locale, nowMs, search, setSearch, fi
     return (
         <div className={styles.panel}>
             <div className={styles.filters}>
-                <label>{t("Find a work item")}<input type="search" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
+                <label>{t("Find a work item")}
+                    <span className={styles.search}>
+                        <Search size={16} aria-hidden="true" />
+                        <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} />
+                    </span>
+                </label>
                 <label>{t("Status and dates")}
                     <select value={filter} onChange={(event) => setFilter(event.target.value)}>
                         <option value="">{t("All tasks")}</option>
@@ -158,7 +165,7 @@ function ScheduleTable({ entries, timeZone, locale, nowMs, search, setSearch, fi
                                 <th scope="col">{t("Scheduled finish")}</th>
                                 <th scope="col" className={styles.axisHead}>
                                     <span className={styles.srOnly}>{t("Timeline")}</span>
-                                    {axis && <div className={styles.ticks} aria-hidden="true">
+                                    {axis && <div className={styles.ticks} data-detailed={axis.showTime || axis.showYear} aria-hidden="true">
                                         {axis.ticks.map((tick, index) => <span key={index}>{scheduleDate(tick, tickFormatter)}</span>)}
                                     </div>}
                                 </th>
@@ -170,9 +177,16 @@ function ScheduleTable({ entries, timeZone, locale, nowMs, search, setSearch, fi
                                     <th scope="row"><small>{entry.itemKey}</small><strong>{slug
                                         ? <Link href={projectHref(slug, "backlog", { task: entry.workItemId })}>{entry.title}</Link>
                                         : entry.title}</strong></th>
-                                    <td>{t(scheduleStatus(entry.status))}{entry.frozen && <small className={styles.frozen}>{t("Dates frozen")}</small>}</td>
-                                    <td><time dateTime={entry.startAt}>{scheduleDate(entry.startAt, formatter)}</time></td>
-                                    <td><time dateTime={entry.finishAt}>{scheduleDate(entry.finishAt, formatter)}</time></td>
+                                    <td><span className={styles.taskState}>{t(scheduleStatus(entry.status))}</span>{entry.frozen && <small className={styles.frozen}>{t("Dates frozen")}</small>}</td>
+                                    {[[entry.startAt, "Scheduled start"], [entry.finishAt, "Scheduled finish"]].map(([value, label]) => (
+                                        <td key={label}>
+                                            <span className={styles.mobileLabel} aria-hidden="true">{t(label)}</span>
+                                            <time dateTime={value}>
+                                                {scheduleDate(value, dayFormat)}
+                                                {Number.isFinite(Date.parse(value)) && <span> {scheduleDate(value, clockFormat)}</span>}
+                                            </time>
+                                        </td>
+                                    ))}
                                     <td className={styles.timeline}>
                                         <ScheduleBar entry={entry} axis={axis} todayPercent={todayPercent} formatter={formatter} statusText={t(scheduleStatus(entry.status))} />
                                     </td>

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { FolderPlus } from "lucide-react";
 import { useAuth } from "./AuthProvider";
 import { isAuthMock } from "../api";
+import { isSystemAdminSession } from "../sign-in-destination";
 import LoadingState from "../../../components/ui/LoadingState";
 import ErrorState from "../../../components/ui/ErrorState";
 import EmptyState from "../../../components/ui/EmptyState";
@@ -19,11 +20,12 @@ import styles from "../styles/Workspace.module.css";
 export default function WorkspaceHome() {
     const auth = useAuth();
     const router = useRouter();
+    const isAdmin = isSystemAdminSession(auth.session);
     useEffect(() => {
-        if (auth.session?.isReal) router.replace("/workspace-home");
-    }, [auth.session?.isReal, router]);
+        if (auth.session?.isReal) router.replace(isAdmin ? "/admin" : "/workspace-home");
+    }, [auth.session?.isReal, isAdmin, router]);
 
-    if (auth.session?.isReal) return <LoadingState variant="page" label="Opening Workspace Home…" />;
+    if (auth.session?.isReal) return <LoadingState variant="page" label={isAdmin ? "Opening Administration…" : "Opening Workspace Home…"} />;
     return <LegacyWorkspaceHome />;
 }
 

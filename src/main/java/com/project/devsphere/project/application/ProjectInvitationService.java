@@ -146,7 +146,14 @@ public class ProjectInvitationService {
     }
 
     public Invitation respond(Principal principal, UUID id, boolean accept) {
-        access.requireAuthenticatedUser(principal);
+        if (accept) {
+            if (principal != null && "ADMIN".equalsIgnoreCase(principal.systemRole())) {
+                throw new AccessDeniedException("Access denied");
+            }
+            access.requireStandardUser(principal);
+        } else {
+            access.requireAuthenticatedUser(principal);
+        }
         Invitation authorized = recipient(principal, id, false).invitation();
         lockProject(authorized.workspaceId(), authorized.projectId(), accept);
         Row row = recipient(principal, id, true);

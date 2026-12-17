@@ -333,6 +333,8 @@ public class ClientPortalIntegrationTest {
                     .andExpect(jsonPath("$.milestones[0].id").value(publishedM.toString()))
                     .andExpect(jsonPath("$.milestones[0].code").value("M1"))
                     .andExpect(jsonPath("$.reports[0].id").value(pubReport.toString()))
+                    .andExpect(jsonPath("$.deliveryProgress.milestoneBreakdowns.length()").value(1))
+                    .andExpect(jsonPath("$.deliveryProgress.milestoneBreakdowns[0].code").value("M1"))
                     .andReturn();
 
             String responseBody = result.getResponse().getContentAsString();
@@ -373,6 +375,28 @@ public class ClientPortalIntegrationTest {
             assertThat(responseBody).doesNotContain("Confidential salary discussion");
             assertThat(responseBody).doesNotContain("minutesPerWorkday");
             assertThat(responseBody).doesNotContain("weeklySlots");
+
+            // 4. Portfolio endpoint classifies pure CLIENT user vs PM user and blocks pure CLIENT workspace creation
+            mvc.perform(get("/api/v1/client-portal/portfolio")
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + clientToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.clientOnlyAccount").value(true))
+                    .andExpect(jsonPath("$.contracts.length()").value(1))
+                    .andExpect(jsonPath("$.contracts[0].workspaceSlug").value("ws-leak"))
+                    .andExpect(jsonPath("$.contracts[0].projectKey").value("LEAK"))
+                    .andExpect(jsonPath("$.contracts[0].publishedMilestonesCount").value(1));
+
+            mvc.perform(get("/api/v1/client-portal/portfolio")
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + issueAccessToken(pm)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.clientOnlyAccount").value(false))
+                    .andExpect(jsonPath("$.contracts.length()").value(0));
+
+            mvc.perform(post("/api/v1/workspaces")
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + clientToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"name\":\"Client Illegal WS\",\"slug\":\"client-illegal-ws\"}"))
+                    .andExpect(status().isForbidden());
         }
 
         @Test

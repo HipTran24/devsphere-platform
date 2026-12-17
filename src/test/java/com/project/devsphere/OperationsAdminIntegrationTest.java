@@ -195,13 +195,33 @@ class OperationsAdminIntegrationTest {
 
         @Test
         void administratorCanReadResourceInventoryAndOrdinaryUserCannot() throws Exception {
+            Project seeded = createProject();
             mvc.perform(get("/api/v1/admin/resources").header(HttpHeaders.AUTHORIZATION, bearer(userToken)))
                     .andExpect(status().isForbidden());
             mvc.perform(get("/api/v1/admin/resources").header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
                     .andExpect(status().isOk())
                     .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
                     .andExpect(jsonPath("$.counts.length()").value(12))
-                    .andExpect(jsonPath("$.workspaces").isArray());
+                    .andExpect(jsonPath("$.workspaces").isArray())
+                    .andExpect(jsonPath("$.workItemsByStatus").isMap())
+                    .andExpect(jsonPath("$.sprintsByStatus").isMap())
+                    .andExpect(jsonPath("$.totalStorageBytes").isNumber());
+
+            mvc.perform(get("/api/v1/admin/resources/workspaces/" + seeded.workspace())
+                            .header(HttpHeaders.AUTHORIZATION, bearer(userToken)))
+                    .andExpect(status().isForbidden());
+            mvc.perform(get("/api/v1/admin/resources/workspaces/" + seeded.workspace())
+                            .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                    .andExpect(status().isOk())
+                    .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                    .andExpect(jsonPath("$.id").value(seeded.workspace().toString()))
+                    .andExpect(jsonPath("$.members").isArray());
+
+            mvc.perform(post("/api/v1/workspaces")
+                            .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                            .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                            .content("{\"name\":\"Admin Illegal WS\",\"slug\":\"admin-illegal-ws\"}"))
+                    .andExpect(status().isForbidden());
         }
 
         @Test

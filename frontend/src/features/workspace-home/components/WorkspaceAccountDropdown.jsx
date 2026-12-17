@@ -21,14 +21,17 @@ const previewUser = {
     email: "antuan@example.com",
 };
 
-export default function WorkspaceAccountDropdown({ notificationsHref = "#notifications" }) {
+export default function WorkspaceAccountDropdown({ notificationsHref = "#notifications", hideWorkspaceItems = false }) {
     const { session, logout } = useAuth();
     const { t } = useLocale();
     const router = useRouter();
     const user = session?.user ?? previewUser;
-    const items = !session?.isReal ? pendingItems : [
-        ...pendingItems,
-        { label: "Workspace invitation", Icon: UserRound, href: "/workspace-invitations" },
+    const baseItems = hideWorkspaceItems
+        ? pendingItems.filter((item) => item.href !== "/account/github")
+        : pendingItems;
+    const items = !session?.isReal ? baseItems : [
+        ...baseItems,
+        ...(!hideWorkspaceItems ? [{ label: "Workspace invitation", Icon: UserRound, href: "/workspace-invitations" }] : []),
         ...(user.systemRole === "ADMIN" ? [{ label: "Administration", Icon: Shield, href: "/admin" }] : []),
     ];
     const itemCount = items.length + 2;

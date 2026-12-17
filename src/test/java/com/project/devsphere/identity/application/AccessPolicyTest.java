@@ -91,6 +91,24 @@ class AccessPolicyTest {
     }
 
     @Test
+    void requireStandardUser_successWhenUserIsStandardUser() {
+        SessionService.Principal principal = new SessionService.Principal(userId, sessionId, "User", "USER");
+        mockActiveUserAndSession("USER");
+
+        accessPolicy.requireStandardUser(principal);
+    }
+
+    @Test
+    void requireStandardUser_throwsAccessDeniedWhenUserIsAdmin() {
+        SessionService.Principal principal = new SessionService.Principal(userId, sessionId, "Admin", "ADMIN");
+        mockActiveUserAndSession("ADMIN");
+
+        assertThatThrownBy(() -> accessPolicy.requireStandardUser(principal))
+                .isInstanceOf(AccessDeniedException.class)
+                .hasMessage("Access denied");
+    }
+
+    @Test
     void requireSystemAdmin_throwsAccessDeniedWhenUserIsLocked() {
         SessionService.Principal principal = new SessionService.Principal(userId, sessionId, "Admin", "ADMIN");
         when(jdbcTemplate.query(

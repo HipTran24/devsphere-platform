@@ -27,13 +27,17 @@ export function safeSignInDestination(path) {
     return params.size ? `${pathname}?${params}` : pathname;
 }
 
+export function isSystemAdminSession(session) {
+    return Boolean(session?.isReal && session.user?.systemRole === "ADMIN");
+}
+
 export function safePasswordSignInDestination(path) {
     return path === "/admin" ? path : safeSignInDestination(path);
 }
 
 export function signedInDestination(session, returnTo) {
-    return safePasswordSignInDestination(returnTo) ??
-        (session?.isReal && session.user?.systemRole === "ADMIN" ? "/admin" : "/workspace-home");
+    if (isSystemAdminSession(session)) return "/admin";
+    return safePasswordSignInDestination(returnTo) ?? "/workspace-home";
 }
 
 export function loginHref(returnTo) {

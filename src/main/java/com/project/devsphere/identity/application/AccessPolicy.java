@@ -49,6 +49,17 @@ public class AccessPolicy {
     }
 
     /**
+     * Enforces that the caller is a standard workspace-eligible user (not a system administrator),
+     * since ADMIN accounts operate exclusively in the platform control plane without workspaces.
+     */
+    public void requireStandardUser(SessionService.Principal principal) {
+        CallerRecord caller = validateCaller(principal);
+        if ("ADMIN".equalsIgnoreCase(caller.systemRole())) {
+            throw new AccessDeniedException(ACCESS_DENIED_MESSAGE);
+        }
+    }
+
+    /**
      * Enforces that the caller is an active member of the designated workspace.
      */
     public WorkspaceScope requireWorkspaceMember(SessionService.Principal principal, UUID workspaceId) {
@@ -92,6 +103,57 @@ public class AccessPolicy {
                 WHERE p.workspace_id = ? AND m.user_id = ? AND m.status = 'ACTIVE' AND r.revoked_at IS NULL
                 """, String.class, scope.workspaceId(), scope.userId());
         return !roles.isEmpty() && roles.stream().allMatch(ProjectRole.CLIENT.name()::equals);
+    }
+
+    /**
+     * Returns true when the user holds active CLIENT role(s) on one or more projects and holds
+     * zero workspace ownerships or internal project memberships across the platform.
+     */
+    public boolean isClientOnlyAccount(UUID userId) {
+        if (userId == null) {
+            return false;
+        }
+        Boolean result = jdbcTemplate.queryForObject("""
+                SELECT EXISTS (
+                    SELECT 1
+                    FROM workspace_members wm
+                    JOIN workspaces w ON w.id = wm.workspace_id AND w.status IN ('ACTIVE', 'SETUP_INCOMPLETE')
+                    JOIN projects p ON p.workspace_id = w.id
+                    JOIN project_members pm ON pm.project_id = p.id AND pm.workspace_id = w.id
+                        AND pm.user_id = wm.user_id AND pm.status = 'ACTIVE'
+                    JOIN project_member_roles r ON r.project_id = p.id AND r.project_member_id = pm.id
+                        AND r.revoked_at IS NULL AND r.role = 'CLIENT'
+                    WHERE wm.user_id = ? AND wm.status = 'ACTIVE'
+                ) AND NOT EXISTS (
+                    SELECT 1
+                    FROM workspace_members wm
+                    JOIN workspaces w ON w.id = wm.workspace_id AND w.status IN ('ACTIVE', 'SETUP_INCOMPLETE')
+                    WHERE wm.user_id = ? AND wm.status = 'ACTIVE'
+                      AND (
+                          wm.role = 'OWNER'
+                          OR w.owner_id = ?
+                          OR NOT EXISTS (
+                              SELECT 1
+                              FROM projects p
+                              JOIN project_members pm ON pm.project_id = p.id AND pm.workspace_id = w.id
+                                  AND pm.user_id = wm.user_id AND pm.status = 'ACTIVE'
+                              JOIN project_member_roles r ON r.project_id = p.id AND r.project_member_id = pm.id
+                                  AND r.revoked_at IS NULL AND r.role = 'CLIENT'
+                              WHERE p.workspace_id = w.id
+                          )
+                          OR EXISTS (
+                              SELECT 1
+                              FROM projects p
+                              JOIN project_members pm ON pm.project_id = p.id AND pm.workspace_id = w.id
+                                  AND pm.user_id = wm.user_id AND pm.status = 'ACTIVE'
+                              JOIN project_member_roles r ON r.project_id = p.id AND r.project_member_id = pm.id
+                                  AND r.revoked_at IS NULL AND r.role <> 'CLIENT'
+                              WHERE p.workspace_id = w.id
+                          )
+                      )
+                )
+                """, Boolean.class, userId, userId, userId);
+        return Boolean.TRUE.equals(result);
     }
 
     /**

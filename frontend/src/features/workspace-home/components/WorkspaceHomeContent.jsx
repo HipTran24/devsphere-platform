@@ -198,30 +198,32 @@ function RealWorkspaceNotifications({
                         const unread = !item.readAt;
                         const link = safeNotificationLink(item.deeplink);
                         return (
-                            <li key={item.id} className={styles.notificationItem} data-unread={unread}>
-                                <span className={styles.notificationIcon} aria-hidden="true">
-                                    <Bell size={17} />
-                                </span>
-                                <div className={styles.notificationText}>
-                                    <h3>{item.title}</h3>
-                                    <p>{item.body}</p>
-                                    {link && (
-                                        <Link href={link} className={styles.notificationTaskLink}>
-                                            {t("Open link")}
-                                        </Link>
-                                    )}
-                                </div>
-                                <div className={styles.notificationMeta}>
-                                    <time dateTime={item.createdAt}>{formatDateTime(item.createdAt)}</time>
-                                    {unread && (
-                                        <button type="button" className="devsphere-button" disabled={busy}
-                                            aria-label={`${t("Mark as read")}: ${item.title}`}
-                                            title={t("Mark as read")}
-                                            onClick={() => handleSingleRead(item.id)}>
-                                            <Check size={15} aria-hidden="true" />
-                                        </button>
-                                    )}
-                                </div>
+                            <li key={item.id}>
+                                <article className={styles.notificationItem} data-unread={unread}>
+                                    <span className={styles.notificationIcon} aria-hidden="true">
+                                        <Bell size={17} />
+                                    </span>
+                                    <div className={styles.notificationText}>
+                                        <h3>{item.title}</h3>
+                                        <p>{item.body}</p>
+                                        {link && (
+                                            <Link href={link} className={styles.notificationTaskLink}>
+                                                {t("View update")}
+                                            </Link>
+                                        )}
+                                    </div>
+                                    <div className={styles.notificationMeta}>
+                                        <time dateTime={item.createdAt}>{formatDateTime(item.createdAt)}</time>
+                                        {unread && (
+                                            <button type="button" className="devsphere-button" disabled={busy}
+                                                aria-label={`${t("Mark as read")}: ${item.title}`}
+                                                title={t("Mark as read")}
+                                                onClick={() => handleSingleRead(item.id)}>
+                                                <Check size={15} aria-hidden="true" />
+                                            </button>
+                                        )}
+                                    </div>
+                                </article>
                             </li>
                         );
                     })}

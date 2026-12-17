@@ -1,5 +1,7 @@
 package com.project.devsphere.clientportal.application;
 
+import com.project.devsphere.clientportal.api.dto.ClientDeliveryProgressResponse;
+import com.project.devsphere.clientportal.api.dto.ClientPortfolioResponse;
 import com.project.devsphere.clientportal.api.dto.ClientProjectOverviewResponse;
 import com.project.devsphere.clientportal.api.dto.CreateProjectMilestoneRequest;
 import com.project.devsphere.clientportal.api.dto.UpdateProjectMilestoneRequest;
@@ -77,7 +79,7 @@ public class ClientPortalService {
         String cacheKey = projectId.toString();
         if (summaryCache != null) {
             ClientProjectOverviewResponse cached = summaryCache.get(cacheKey, ClientProjectOverviewResponse.class);
-            if (cached != null && cached.description() == null && cached.plannedStart() == null) {
+            if (cached != null && cached.description() == null && cached.plannedStart() == null && cached.deliveryProgress() != null) {
                 return cached;
             }
         }
@@ -147,6 +149,12 @@ public class ClientPortalService {
                 projectId
         );
 
+        ClientDeliveryProgressResponse deliveryProgress = computeDeliveryProgress(
+                projectId,
+                publishedMilestones,
+                acceptedMilestonesCount
+        );
+
         ClientProjectOverviewResponse overview = new ClientProjectOverviewResponse(
                 projectId,
                 projectName,
@@ -160,12 +168,188 @@ public class ClientPortalService {
                 acceptedMilestonesCount,
                 publishedReports.size(),
                 publishedMilestones,
-                publishedReports
+                publishedReports,
+                deliveryProgress
         );
         if (summaryCache != null) {
             summaryCache.put(cacheKey, overview);
         }
         return overview;
+    }
+
+    @Transactional(readOnly = true)
+    public ClientPortfolioResponse getClientPortfolio(SessionService.Principal principal) {
+        accessPolicy.requireStandardUser(principal);
+        boolean clientOnly = accessPolicy.isClientOnlyAccount(principal.userId());
+        List<ClientPortfolioResponse.ClientContractSummary> contracts = jdbcTemplate.query("""
+                SELECT w.id AS workspace_id,
+                       w.slug AS workspace_slug,
+                       w.name AS workspace_name,
+                       p.id AS project_id,
+                       p.project_key,
+                       p.name AS project_name,
+                       p.objective,
+                       p.status,
+                       p.committed_deadline,
+                       (SELECT COUNT(*) FROM milestones m WHERE m.project_id = p.id AND m.published_to_client = true) AS published_milestones,
+                       (SELECT COUNT(*) FROM milestones m WHERE m.project_id = p.id AND m.published_to_client = true AND m.acceptance_status = 'ACCEPTED') AS accepted_milestones,
+                       (SELECT COUNT(*) FROM milestones m WHERE m.project_id = p.id AND m.published_to_client = true AND m.acceptance_status = 'PENDING_REVIEW') AS pending_review,
+                       (SELECT COUNT(*) FROM reports rep WHERE rep.project_id = p.id AND rep.visible_to_client = true AND rep.status = 'PUBLISHED') AS published_reports
+                FROM projects p
+                JOIN workspaces w ON w.id = p.workspace_id AND w.status IN ('ACTIVE', 'SETUP_INCOMPLETE')
+                JOIN workspace_members wm ON wm.workspace_id = w.id AND wm.user_id = ? AND wm.status = 'ACTIVE'
+                JOIN project_members pm ON pm.project_id = p.id AND pm.workspace_id = w.id AND pm.user_id = wm.user_id AND pm.status = 'ACTIVE'
+                JOIN project_member_roles r ON r.project_id = p.id AND r.project_member_id = pm.id AND r.revoked_at IS NULL AND r.role = 'CLIENT'
+                ORDER BY p.committed_deadline ASC NULLS LAST, p.name ASC
+                """,
+                (rs, rowNum) -> {
+                    int published = rs.getInt("published_milestones");
+                    int accepted = rs.getInt("accepted_milestones");
+                    int completionPct = published > 0 ? (int) Math.round(accepted * 100.0 / published) : 0;
+                    return new ClientPortfolioResponse.ClientContractSummary(
+                            UUID.fromString(rs.getString("workspace_id")),
+                            rs.getString("workspace_slug"),
+                            rs.getString("workspace_name"),
+                            UUID.fromString(rs.getString("project_id")),
+                            rs.getString("project_key"),
+                            rs.getString("project_name"),
+                            rs.getString("objective"),
+                            rs.getString("status"),
+                            rs.getDate("committed_deadline") != null ? rs.getDate("committed_deadline").toLocalDate() : null,
+                            published,
+                            accepted,
+                            rs.getInt("pending_review"),
+                            rs.getInt("published_reports"),
+                            completionPct
+                    );
+                },
+                principal.userId()
+        );
+        return new ClientPortfolioResponse(clientOnly, contracts);
+    }
+
+    private ClientDeliveryProgressResponse computeDeliveryProgress(
+            UUID projectId,
+            List<PublishedMilestoneResponse> publishedMilestones,
+            int acceptedMilestonesCount) {
+
+        record Counts(int completed, int inVerification, int inProgress, int planned) {}
+
+        Map<UUID, Counts> countsByMilestone = new HashMap<>();
+        List<Map.Entry<UUID, Counts>> rows = jdbcTemplate.query("""
+                SELECT m.id AS milestone_id,
+                       COUNT(*) FILTER (WHERE wi.status = 'DONE') AS completed_count,
+                       COUNT(*) FILTER (WHERE wi.status = 'IN_REVIEW') AS verification_count,
+                       COUNT(*) FILTER (WHERE wi.status = 'IN_PROGRESS') AS in_progress_count,
+                       COUNT(*) FILTER (WHERE wi.status = 'TO_DO') AS planned_count
+                FROM work_items wi
+                JOIN milestones m ON wi.project_id = m.project_id AND wi.milestone_id = m.id
+                WHERE wi.project_id = ? AND wi.deleted_at IS NULL AND m.published_to_client = true
+                GROUP BY m.id
+                """,
+                (rs, rowNum) -> Map.entry(
+                        UUID.fromString(rs.getString("milestone_id")),
+                        new Counts(
+                                rs.getInt("completed_count"),
+                                rs.getInt("verification_count"),
+                                rs.getInt("in_progress_count"),
+                                rs.getInt("planned_count")
+                        )
+                ),
+                projectId
+        );
+        if (rows != null) {
+            for (var entry : rows) {
+                countsByMilestone.put(entry.getKey(), entry.getValue());
+            }
+        }
+
+        int totalDeliverables = 0;
+        int completedDeliverables = 0;
+        int inVerificationDeliverables = 0;
+        int inProgressDeliverables = 0;
+        int plannedDeliverables = 0;
+        int milestoneProgressSum = 0;
+
+        List<ClientDeliveryProgressResponse.MilestoneDeliveryBreakdown> breakdowns = new ArrayList<>(publishedMilestones.size());
+        for (PublishedMilestoneResponse m : publishedMilestones) {
+            Counts c = countsByMilestone.getOrDefault(m.id(), new Counts(0, 0, 0, 0));
+            int total = c.completed() + c.inVerification() + c.inProgress() + c.planned();
+            boolean accepted = "ACCEPTED".equalsIgnoreCase(m.acceptanceStatus()) || "ACCEPTED".equalsIgnoreCase(m.status());
+            int progressPct;
+            if (accepted) {
+                progressPct = 100;
+            } else if (total > 0) {
+                progressPct = (int) Math.min(99, Math.round(
+                        (c.completed() * 100.0 + c.inVerification() * 75.0 + c.inProgress() * 45.0) / total
+                ));
+            } else {
+                progressPct = fallbackMilestoneProgress(m.status(), m.acceptanceStatus());
+            }
+
+            totalDeliverables += total;
+            completedDeliverables += c.completed();
+            inVerificationDeliverables += c.inVerification();
+            inProgressDeliverables += c.inProgress();
+            plannedDeliverables += c.planned();
+            milestoneProgressSum += progressPct;
+
+            breakdowns.add(new ClientDeliveryProgressResponse.MilestoneDeliveryBreakdown(
+                    m.id(),
+                    m.code(),
+                    m.name(),
+                    m.status(),
+                    m.acceptanceStatus(),
+                    total,
+                    c.completed(),
+                    c.inVerification(),
+                    c.inProgress(),
+                    c.planned(),
+                    progressPct
+            ));
+        }
+
+        int contractAcceptancePct = publishedMilestones.isEmpty()
+                ? 0
+                : (int) Math.round(acceptedMilestonesCount * 100.0 / publishedMilestones.size());
+        int deliveryCompletionPct;
+        if (totalDeliverables > 0) {
+            deliveryCompletionPct = (int) Math.round(
+                    (completedDeliverables * 100.0 + inVerificationDeliverables * 75.0 + inProgressDeliverables * 45.0)
+                            / totalDeliverables
+            );
+        } else if (!publishedMilestones.isEmpty()) {
+            deliveryCompletionPct = (int) Math.round((double) milestoneProgressSum / publishedMilestones.size());
+        } else {
+            deliveryCompletionPct = 0;
+        }
+
+        return new ClientDeliveryProgressResponse(
+                totalDeliverables,
+                completedDeliverables,
+                inVerificationDeliverables,
+                inProgressDeliverables,
+                plannedDeliverables,
+                deliveryCompletionPct,
+                contractAcceptancePct,
+                List.copyOf(breakdowns)
+        );
+    }
+
+    private static int fallbackMilestoneProgress(String status, String acceptanceStatus) {
+        if ("PENDING_REVIEW".equalsIgnoreCase(acceptanceStatus) || "READY_FOR_ACCEPTANCE".equalsIgnoreCase(status)) {
+            return 85;
+        }
+        if ("CHANGES_REQUESTED".equalsIgnoreCase(acceptanceStatus)) {
+            return 70;
+        }
+        if ("IN_PROGRESS".equalsIgnoreCase(status)) {
+            return 50;
+        }
+        if ("AT_RISK".equalsIgnoreCase(status) || "DELAYED".equalsIgnoreCase(status)) {
+            return 45;
+        }
+        return 0;
     }
 
     @Transactional(readOnly = true)

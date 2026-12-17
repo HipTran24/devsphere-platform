@@ -215,7 +215,10 @@ public class WorkspaceMembershipService {
      */
     @Transactional
     public void acceptInvitation(SessionService.Principal principal, AcceptInvitationCommand command) {
-        accessPolicy.requireAuthenticatedUser(principal);
+        if (principal != null && "ADMIN".equalsIgnoreCase(principal.systemRole())) {
+            throw WorkspaceProjectException.accessDenied("System administrators cannot join user workspaces");
+        }
+        accessPolicy.requireStandardUser(principal);
 
         if (command == null || command.token() == null || command.token().isBlank()) {
             throw WorkspaceProjectException.validationFailed("Token must not be blank");

@@ -63,9 +63,10 @@ export default function useRefreshableResource(load, {
             }
         }
 
-        function refresh() {
+        function refresh(event) {
             if (document.hidden || !navigator.onLine || inFlight || signal.aborted) return;
-            if (isPaused() || Date.now() < Math.max(nextRequestAt, retryAfter)) {
+            const minTime = event?.type === "online" ? retryAfter : Math.max(nextRequestAt, retryAfter);
+            if (isPaused() || Date.now() < minTime) {
                 schedule();
                 return;
             }

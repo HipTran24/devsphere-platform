@@ -2,6 +2,7 @@
 
 import { useCallback, useState } from "react";
 import Link from "next/link";
+import { CalendarDays, ChevronRight, CircleCheck, Timer } from "lucide-react";
 import { useLocale } from "../../appearance/LocaleProvider";
 import { projectHref } from "../project-routes";
 import {
@@ -32,18 +33,23 @@ export default function SprintDelivery({ api, access, slug }) {
                         <div className={styles.columns}>
                             {sprints.length ? (
                                 <section className={styles.panel} aria-label={t("Project sprints")}>
-                                    <ul className={styles.list}>
-                                        {sprints.map((sprint) => (
-                                            <li key={sprint.id}>
+                                    <ul className={`${styles.list} ${styles.sprintList}`}>
+                                        {sprints.map((sprint) => {
+                                            const Icon = sprint.status === "ACTIVE" ? Timer : sprint.status === "CLOSED" ? CircleCheck : CalendarDays;
+                                            return <li key={sprint.id}>
                                                 <button type="button" className={styles.rowButton} aria-pressed={selectedId === sprint.id}
                                                     onClick={() => { setCreating(false); setSelectedId(sprint.id); }}>
-                                                    <span>{sprint.name}
-                                                        <span className={styles.identity}>{displayDate(sprint.startDate, locale)} – {displayDate(sprint.endDate, locale)}</span>
+                                                    <span className={styles.sprintIcon} data-state={sprint.status}><Icon size={20} aria-hidden="true" /></span>
+                                                    <span className={styles.sprintName}>{sprint.name}</span>
+                                                    <span className={styles.sprintDates}>
+                                                        <time dateTime={sprint.startDate}>{displayDate(sprint.startDate, locale)}</time>
+                                                        {" – "}<time dateTime={sprint.endDate}>{displayDate(sprint.endDate, locale)}</time>
                                                     </span>
                                                     <Status value={sprint.status} />
+                                                    <ChevronRight size={17} aria-hidden="true" />
                                                 </button>
-                                            </li>
-                                        ))}
+                                            </li>;
+                                        })}
                                     </ul>
                                 </section>
                             ) : <NoRecords title="No sprints yet" />}

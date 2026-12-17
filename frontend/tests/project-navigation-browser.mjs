@@ -117,6 +117,32 @@ try {
     await client.getByRole("button", { name: "Light appearance" }).click();
     assert.equal(await client.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
 
+    const desktopClient = await browser.newPage({ viewport: { width: 1420, height: 900 }, reducedMotion: "reduce" });
+    const clientPortfolioApi = fixtureApi("CLIENT");
+    clientPortfolioApi.set("/api/v1/client-portal/portfolio", {
+        clientOnlyAccount: true,
+        contracts: [{
+            workspaceId: workspace.id,
+            workspaceSlug: workspace.slug,
+            workspaceName: workspace.name,
+            projectId: project.id,
+            projectKey: project.projectKey,
+            projectName: project.name,
+            status: "ACTIVE",
+            publishedMilestonesCount: 1,
+            acceptedMilestonesCount: 0,
+            pendingReviewCount: 1,
+            publishedReportsCount: 1,
+            contractCompletionPercent: 0,
+        }],
+    });
+    await configure(desktopClient, clientPortfolioApi);
+    await desktopClient.goto(base + "/workspace-home");
+    await expect(desktopClient).toHaveURL(base + current + "?section=client");
+    await expect(desktopClient.getByRole("complementary", { name: "Client portal sidebar" })).toBeVisible();
+    await expect(desktopClient.getByRole("heading", { name: "Deliverable execution progress" })).toBeVisible();
+    await expect(desktopClient.getByRole("heading", { name: "Contract milestone gates" })).toBeVisible();
+
     const candidatePage = await browser.newPage({ viewport: { width: 1420, height: 900 } });
     const candidate = fixtureApi("PM");
     candidate.set("/api/v1/workspaces", { items: [{ ...workspace, ownerId: missing }], totalPages: 1 });

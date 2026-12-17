@@ -15,11 +15,44 @@
     box-shadow: 0 4px 16px rgb(0 0 0 / 13%);
 }
 
+.inlineControl {
+    position: static;
+    display: inline-grid;
+    flex-shrink: 0;
+    width: 36px;
+    height: 36px;
+    min-height: 36px;
+    place-items: center;
+    color: var(--text-muted);
+    background: var(--surface-inset, var(--surface-panel));
+    border: 1px solid var(--line-control, var(--line-subtle));
+    border-radius: 8px;
+    cursor: pointer;
+    box-shadow: none;
+    transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+
 :global(html[data-theme="light"]) .control {
     box-shadow: var(--shadow-control);
 }
 
-.control:hover {
+.control:hover,
+.inlineControl:hover {
     color: var(--action-accent);
     border-color: var(--action-accent);
+}
+
+/* Keep the theme toggle out of the project table and its scrollbars. */
+:global(body:has(#project-sidebar)) > .control {
+    top: 10px;
+    bottom: auto;
+    right: 16px;
+    width: 36px;
+    height: 36px;
+    z-index: 41;
+    box-shadow: none;
+}
+
+@media (max-width: 768px) {
+    :global(body:has(#project-sidebar)) > .control { right: 8px; }
 }

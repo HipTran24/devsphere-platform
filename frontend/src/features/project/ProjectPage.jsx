@@ -2,10 +2,8 @@
 
 import { ArrowLeft, ArrowRight, FolderOpen } from "lucide-react";
 import Link from "next/link";
-import BrandMark from "../../components/ui/BrandMark";
 import { useLocale } from "../appearance/LocaleProvider";
 import { useAuth } from "../auth/components/AuthProvider";
-import WorkspaceAccountDropdown from "../workspace-home/components/WorkspaceAccountDropdown";
 import { isProjectManager, pendingProjectManager, projectMemberRole, readProject, sampleProject, workspaceList } from "../workspace-home/demo-workspaces";
 import useWorkspaceUpdates from "../workspace-home/useWorkspaceUpdates";
 import WorkspaceHomeNavbar from "../workspace-home/components/WorkspaceHomeNavbar";
@@ -37,28 +35,10 @@ import ProjectSettings from "../governance/ProjectSettings";
 import WorkspaceGovernance from "../governance/WorkspaceGovernance";
 import ProjectCapacity from "../governance/ProjectCapacity";
 import ClientPortal from "../governance/ClientPortal";
-import governanceStyles from "../governance/Governance.module.css";
+import ClientPortalShell from "../governance/ClientPortalShell";
+import clientPortalStyles from "../governance/ClientPortal.module.css";
 import { availableProjectLinks, projectHref as routeToProject } from "./project-routes";
 import styles from "./ProjectPage.module.css";
-
-function ClientHeaderShell({ workspace, children }) {
-    const { t } = useLocale();
-    return (
-        <div>
-            <header className={governanceStyles.clientTopBar}>
-                <Link href="/workspace-home" className={governanceStyles.clientTopBrand} aria-label={t("DevSphere Workspace Home")}>
-                    <BrandMark size={26} />
-                    <span>DevSphere</span>
-                </Link>
-                <div className={governanceStyles.clientTopActions}>
-                    {workspace?.name && <span className={governanceStyles.chip}>{workspace.name}</span>}
-                    <WorkspaceAccountDropdown notificationsHref="/notifications" />
-                </div>
-            </header>
-            {children}
-        </div>
-    );
-}
 
 export default function ProjectPage(props) {
     const { session } = useAuth();
@@ -72,6 +52,7 @@ export default function ProjectPage(props) {
 }
 
 function RealProjectPage({ slug, section, user, projectSelection }) {
+    const { t } = useLocale();
     const { connection, loading, error, retry } = useWorkspaceProject(slug, user.id);
     const projectHref = routeToProject(slug);
     const setupHref = `/w/${encodeURIComponent(slug)}/setup`;
@@ -109,16 +90,45 @@ function RealProjectPage({ slug, section, user, projectSelection }) {
         userId: user.id, roles, project, members: activeMembers, slug };
     if (isClientOnly) {
         if (["Overview", "Client portal"].includes(section)) {
-            return <ClientHeaderShell workspace={workspace}><ClientPortal {...tools} chatHref={routeToProject(slug, "chat")} /></ClientHeaderShell>;
+            return (
+                <ClientPortalShell workspace={workspace} project={project} slug={slug} section="Client portal">
+                    <ClientPortal {...tools} chatHref={routeToProject(slug, "chat")} />
+                </ClientPortalShell>
+            );
         }
-        if (section === "Chat") return <ClientHeaderShell workspace={workspace}><main className={styles.page} id="main-content" tabIndex={-1}>
-            <Link className={`devsphere-button ${styles.workspaceHomeLink}`} href={`${projectHref}?section=client`}>Client portal</Link>
-            <ProjectChat workspaceId={workspace.id} projectId={project.id} userId={user.id}
-                roles={roles} requestedChannel={projectSelection?.channel} />
-        </main></ClientHeaderShell>;
-        return <ProjectLanding><EmptyState title="Project access required"
-            description="This page is reserved for internal project members."
-            actionLabel="Open client portal" actionHref={`${projectHref}?section=client`} /></ProjectLanding>;
+        if (section === "Chat") {
+            return (
+                <ClientPortalShell workspace={workspace} project={project} slug={slug} section="Chat">
+                    <main className={clientPortalStyles.chatShellBody} id="main-content" tabIndex={-1}>
+                        <div className={clientPortalStyles.chatBackBar}>
+                            <Link className={clientPortalStyles.secondaryAction} href={`${projectHref}?section=client`}>
+                                <ArrowLeft size={15} aria-hidden="true" />
+                                <span>{t("Client portal")}</span>
+                            </Link>
+                        </div>
+                        <ProjectChat
+                            workspaceId={workspace.id}
+                            projectId={project.id}
+                            userId={user.id}
+                            roles={roles}
+                            requestedChannel={projectSelection?.channel}
+                        />
+                    </main>
+                </ClientPortalShell>
+            );
+        }
+        return (
+            <ClientPortalShell workspace={workspace} project={project} slug={slug} section="Client portal">
+                <main className={clientPortalStyles.chatShellBody} id="main-content" tabIndex={-1}>
+                    <EmptyState
+                        title="Project access required"
+                        description="This page is reserved for internal project members."
+                        actionLabel="Open client portal"
+                        actionHref={`${projectHref}?section=client`}
+                    />
+                </main>
+            </ClientPortalShell>
+        );
     }
     const sectionLinks = availableProjectLinks(slug, roles);
     const currentMember = activeMembers.find((member) => (member.userId ?? member.id) === user.id);

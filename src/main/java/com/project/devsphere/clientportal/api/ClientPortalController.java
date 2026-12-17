@@ -30,6 +30,13 @@ public class ClientPortalController {
         this.clientPortalService = Objects.requireNonNull(clientPortalService, "clientPortalService must not be null");
     }
 
+    @GetMapping("/api/v1/client-portal/portfolio")
+    public ResponseEntity<ClientPortfolioResponse> getPortfolio(
+            @AuthenticationPrincipal SessionService.Principal principal) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(clientPortalService.getClientPortfolio(principal));
+    }
+
     @GetMapping("/api/v1/client-portal/workspaces/{workspaceId}/projects/{projectId}/overview")
     public ResponseEntity<ClientProjectOverviewResponse> getOverview(
             @AuthenticationPrincipal SessionService.Principal principal,

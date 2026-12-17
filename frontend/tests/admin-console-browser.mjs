@@ -181,6 +181,14 @@ try {
 
     await open("AI usage");
     await expect(page.getByRole("heading", { name: "Validation outcomes" })).toBeVisible();
+
+    const themeBox = await page.getByRole("button", { name: "Light appearance" }).boundingBox();
+    const avatarBox = await page.getByRole("link", { name: /Account settings/ }).boundingBox();
+    const signOutBox = await page.getByRole("button", { name: "Sign out" }).boundingBox();
+    const boxesOverlap = (a, b) =>
+        Boolean(a && b) && a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+    assert.equal(boxesOverlap(themeBox, avatarBox), false, "Theme toggle must not overlap Admin avatar");
+    assert.equal(boxesOverlap(themeBox, signOutBox), false, "Theme toggle must not overlap Sign out button");
     assert.deepEqual(errors, []);
 
     const denied = await browser.newPage();

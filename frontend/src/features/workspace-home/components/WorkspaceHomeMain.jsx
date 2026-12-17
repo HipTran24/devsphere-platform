@@ -1,19 +1,30 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { ArrowRight, CalendarCheck2, FileCheck2, ShieldCheck } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import BrandMark from "../../../components/ui/BrandMark";
+import LoadingState from "../../../components/ui/LoadingState";
+import ThemeControl from "../../appearance/ThemeControl";
 import { useLocale } from "../../appearance/LocaleProvider";
 import useRefreshableResource from "../../../hooks/useRefreshableResource";
 import WorkspaceHomeContent from "./WorkspaceHomeContent";
+import WorkspaceHomeNavbar from "./WorkspaceHomeNavbar";
+import WorkspaceHomeFooter from "./WorkspaceHomeFooter";
+import WorkspaceAccountDropdown from "./WorkspaceAccountDropdown";
 import { useAuth } from "../../auth/components/AuthProvider";
-import { fetchProjects } from "../../../lib/api-client";
+import { apiFetch, fetchProjects } from "../../../lib/api-client";
 import { getNotifications, markAllNotificationsRead, markNotificationRead } from "../../account/account-api";
 import { createWorkspace, listAccountWorkspaces } from "../workspace-project-api";
 import { createDemoWorkspace, workspaceList } from "../demo-workspaces";
 import { listPersonalProjectPreviews } from "../useWorkspaceProject";
 import useWorkspaceUpdates from "../useWorkspaceUpdates";
+import { displayStatus } from "../../governance/WorkflowState";
 import WorkspaceHomeHero from "./WorkspaceHomeHero";
+import navbarStyles from "../styles/WorkspaceHomeNavbar.module.css";
 import styles from "../styles/WorkspaceHomeContent.module.css";
+import clientStyles from "../../governance/ClientPortal.module.css";
 
 export default function WorkspaceHomeMain({ children }) {
     const { session } = useAuth();
@@ -25,12 +36,111 @@ function loadRealNotifications(signal) {
     return getNotifications({ page: 0, unreadOnly: false, signal });
 }
 
+async function loadClientPortfolio(signal) {
+    try {
+        return await apiFetch("/api/v1/client-portal/portfolio", { signal, cache: "no-store" });
+    } catch {
+        return { clientOnlyAccount: false, contracts: [] };
+    }
+}
+
+function ClientContractPortfolio({ contracts }) {
+    const { locale, setLocale, t, formatDate, formatNumber, formatPercent } = useLocale();
+    return (
+        <div className={clientStyles.portfolioShell}>
+            <header className={clientStyles.topbar}>
+                <div className={clientStyles.topbarLeft}>
+                    <span className={clientStyles.brandLink}>
+                        <BrandMark size={26} />
+                        <span>DevSphere</span>
+                    </span>
+                    <span className={clientStyles.portalBadge}>
+                        <ShieldCheck size={13} aria-hidden="true" />
+                        {t("Client Delivery Portal")}
+                    </span>
+                </div>
+                <div className={clientStyles.topbarRight}>
+                    <div className={clientStyles.localeSwitch} role="group" aria-label={t("Display language")}>
+                        <button type="button" aria-pressed={locale === "en"} onClick={() => setLocale("en")}>EN</button>
+                        <button type="button" aria-pressed={locale === "vi"} onClick={() => setLocale("vi")}>VI</button>
+                    </div>
+                    <ThemeControl inline />
+                    <WorkspaceAccountDropdown notificationsHref="/notifications" hideWorkspaceItems />
+                </div>
+            </header>
+
+            <main id="main-content" tabIndex={-1} className={clientStyles.portfolioMain}>
+                <div className={clientStyles.portfolioHeader}>
+                    <span className={clientStyles.eyebrow}>{t("External stakeholder view")}</span>
+                    <h1>{t("Contracted projects")}</h1>
+                    <p>{t("Select a contracted project to track delivery milestones, inspect progress charts, review deliverables, and communicate directly with your Project Manager.")}</p>
+                </div>
+
+                <div className={clientStyles.portfolioGrid}>
+                    {contracts.map((contract) => {
+                        const ratio = (contract.contractCompletionPercent || 0) / 100;
+                        const portalHref = `/w/${encodeURIComponent(contract.workspaceSlug)}/projects?section=client`;
+                        return (
+                            <article key={contract.projectId} className={clientStyles.portfolioCard}>
+                                <div className={clientStyles.portfolioCardTop}>
+                                    <div className={clientStyles.badgeRow}>
+                                        <span className={clientStyles.keyPill}>{contract.projectKey}</span>
+                                        <span className={clientStyles.statusPill}>{t(displayStatus(contract.status))}</span>
+                                    </div>
+                                    <span className={clientStyles.workspaceTag}>{contract.workspaceName}</span>
+                                </div>
+                                <h2>{contract.projectName}</h2>
+                                {contract.objective && <p className={clientStyles.portfolioObjective}>{contract.objective}</p>}
+                                <div className={clientStyles.portfolioProgressBlock}>
+                                    <div className={clientStyles.portfolioProgressLabel}>
+                                        <span>{t("Accepted milestones")}</span>
+                                        <strong>{formatPercent(ratio, 0)}</strong>
+                                    </div>
+                                    <div className={clientStyles.barTrack} aria-hidden="true">
+                                        <div className={clientStyles.barFillTeal} style={{ width: `${Math.round(ratio * 100)}%` }} />
+                                    </div>
+                                </div>
+                                <dl className={clientStyles.portfolioMetaGrid}>
+                                    <div>
+                                        <dt><FileCheck2 size={13} aria-hidden="true" /> {t("Accepted milestones")}</dt>
+                                        <dd>{formatNumber(contract.acceptedMilestonesCount)} / {formatNumber(contract.publishedMilestonesCount)}</dd>
+                                    </div>
+                                    <div>
+                                        <dt><CalendarCheck2 size={13} aria-hidden="true" /> {t("Committed deadline")}</dt>
+                                        <dd>{contract.committedDeadline ? formatDate(contract.committedDeadline) : "—"}</dd>
+                                    </div>
+                                </dl>
+                                <Link href={portalHref} className={clientStyles.primaryAction}>
+                                    <span>{t("Open client portal")}</span>
+                                    <ArrowRight size={15} aria-hidden="true" />
+                                </Link>
+                            </article>
+                        );
+                    })}
+                </div>
+            </main>
+        </div>
+    );
+}
+
 function RealWorkspaceHome({ children, user }) {
     const { t } = useLocale();
+    const router = useRouter();
+    const portfolio = useRefreshableResource(loadClientPortfolio, { interval: 0 });
     const resource = useRefreshableResource(loadWorkspaces);
     const notifResource = useRefreshableResource(loadRealNotifications);
     const [announcement, setAnnouncement] = useState("");
     const [projectSummaries, setProjectSummaries] = useState({});
+
+    const isClientOnlyAccount = Boolean(portfolio.data?.clientOnlyAccount);
+    const clientContracts = useMemo(() => portfolio.data?.contracts ?? [], [portfolio.data]);
+    const singleClientContract = isClientOnlyAccount && clientContracts.length === 1 ? clientContracts[0] : null;
+
+    useEffect(() => {
+        if (!singleClientContract) return;
+        router.replace(`/w/${encodeURIComponent(singleClientContract.workspaceSlug)}/projects?section=client`);
+    }, [router, singleClientContract]);
+
     const workspaces = useMemo(
         () => (resource.data ?? []).map((row) => ({
             ...row,
@@ -41,8 +151,8 @@ function RealWorkspaceHome({ children, user }) {
     );
 
     const workspaceIdsKey = useMemo(
-        () => workspaces.map((ws) => ws.id).filter(Boolean).slice(0, 8).join(","),
-        [workspaces],
+        () => (isClientOnlyAccount ? "" : workspaces.map((ws) => ws.id).filter(Boolean).slice(0, 8).join(",")),
+        [isClientOnlyAccount, workspaces],
     );
 
     useEffect(() => {
@@ -79,24 +189,48 @@ function RealWorkspaceHome({ children, user }) {
         resource.reload();
     }
 
+    if (portfolio.loading && !portfolio.data) {
+        return (
+            <main id="main-content" tabIndex={-1} className={clientStyles.redirectScreen}>
+                <LoadingState label="Loading workspace access…" />
+            </main>
+        );
+    }
+
+    if (singleClientContract) {
+        return (
+            <main id="main-content" tabIndex={-1} className={clientStyles.redirectScreen}>
+                <LoadingState label="Opening Client Delivery Portal…" />
+            </main>
+        );
+    }
+
+    if (isClientOnlyAccount) {
+        return <ClientContractPortfolio contracts={clientContracts} />;
+    }
+
     return (
-        <main id="main-content" tabIndex={-1}>
-            <WorkspaceHomeHero workspaces={workspaces} onCreate={saveWorkspace} demo={false} />
-            <div className={styles.creationAnnouncement} role="status">{announcement}</div>
-            {children}
-            <WorkspaceHomeContent workspaces={workspaces} currentUser={user} demo={false}
-                loading={resource.loading} error={resource.error} onRetry={resource.reload}
-                onCreateWorkspace={undefined}
-                projectSummaries={projectSummaries}
-                realNotifications={notifResource.data ?? []}
-                notificationsLoading={notifResource.loading}
-                notificationsError={notifResource.error}
-                onRetryNotifications={notifResource.reload}
-                onMarkNotificationRead={handleMarkNotificationRead}
-                onMarkAllNotificationsRead={handleMarkAllNotificationsRead}>
-                <PersonalPreviews user={user} />
-            </WorkspaceHomeContent>
-        </main>
+        <div className={navbarStyles.workspaceHome}>
+            <WorkspaceHomeNavbar />
+            <main id="main-content" tabIndex={-1}>
+                <WorkspaceHomeHero workspaces={workspaces} onCreate={saveWorkspace} demo={false} />
+                <div className={styles.creationAnnouncement} role="status">{announcement}</div>
+                {children}
+                <WorkspaceHomeContent workspaces={workspaces} currentUser={user} demo={false}
+                    loading={resource.loading} error={resource.error} onRetry={resource.reload}
+                    onCreateWorkspace={undefined}
+                    projectSummaries={projectSummaries}
+                    realNotifications={notifResource.data ?? []}
+                    notificationsLoading={notifResource.loading}
+                    notificationsError={notifResource.error}
+                    onRetryNotifications={notifResource.reload}
+                    onMarkNotificationRead={handleMarkNotificationRead}
+                    onMarkAllNotificationsRead={handleMarkAllNotificationsRead}>
+                    <PersonalPreviews user={user} />
+                </WorkspaceHomeContent>
+            </main>
+            <WorkspaceHomeFooter />
+        </div>
     );
 }
 
@@ -137,11 +271,15 @@ function DemoWorkspaceHome({ children, user }) {
     }
 
     return (
-        <main id="main-content" tabIndex={-1}>
-            <WorkspaceHomeHero workspaces={workspaces} onCreate={saveWorkspace} />
-            <div className={styles.creationAnnouncement} role="status">{announcement}</div>
-            {children}
-            <WorkspaceHomeContent workspaces={workspaces} currentUser={user} />
-        </main>
+        <div className={navbarStyles.workspaceHome}>
+            <WorkspaceHomeNavbar />
+            <main id="main-content" tabIndex={-1}>
+                <WorkspaceHomeHero workspaces={workspaces} onCreate={saveWorkspace} />
+                <div className={styles.creationAnnouncement} role="status">{announcement}</div>
+                {children}
+                <WorkspaceHomeContent workspaces={workspaces} currentUser={user} />
+            </main>
+            <WorkspaceHomeFooter />
+        </div>
     );
 }
