@@ -60,9 +60,17 @@ public class OperationsScanService {
             data.put("itemKey", row.get("item_key"));
             data.put("assigneeId", row.get("assignee_id") == null ? null : row.get("assignee_id").toString());
             data.put("dueAt", ((Timestamp) row.get("due_at")).toInstant().toString());
-            created += count(outboxService.enqueueOutboxEvent(
-                    (UUID) row.get("workspace_id"), (UUID) row.get("project_id"), null,
-                    "WORK_ITEM_OVERDUE", "work_item", (UUID) row.get("id"), day, data));
+            try {
+                created += count(outboxService.enqueueOutboxEvent(
+                        (UUID) row.get("workspace_id"), (UUID) row.get("project_id"), null,
+                        "WORK_ITEM_OVERDUE", "work_item", (UUID) row.get("id"), day, data));
+            } catch (OperationsException ex) {
+                if ("IDEMPOTENCY_CONFLICT".equals(ex.getCode())) {
+                    log.debug("Overdue outbox event already enqueued for work item {} on {}", row.get("id"), day);
+                    continue;
+                }
+                throw ex;
+            }
         }
         return created;
     }

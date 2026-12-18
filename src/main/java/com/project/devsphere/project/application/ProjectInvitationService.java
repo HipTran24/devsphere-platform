@@ -64,6 +64,10 @@ public class ProjectInvitationService {
                              String email, ProjectRole role, String position, String status, String deliveryStatus,
                              Instant expiresAt, Instant resendAt) {}
 
+    public record ReceivedInvitation(UUID id, UUID workspaceId, String workspaceSlug, String workspaceName,
+                                     UUID projectId, String projectName, String inviterName, String email,
+                                     ProjectRole role, String position, String status, Instant expiresAt) {}
+
     private record Row(Invitation invitation, UUID invitedBy, int generation) {}
 
     public static final class ResendLimited extends RuntimeException {
@@ -82,6 +86,39 @@ public class ProjectInvitationService {
                 where i.workspace_id=? and i.project_id=? and (? or (i.invited_by=? and i.position_name is not null))
                 order by i.created_at desc,i.id
                 """, this::row, workspaceId, projectId, all, principal.userId()).stream().map(Row::invitation).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<ReceivedInvitation> listReceived(Principal principal) {
+        access.requireAuthenticatedUser(principal);
+        return jdbc.query("""
+                select i.id, i.workspace_id, w.slug as workspace_slug, w.name as workspace_name,
+                    i.project_id, p.name as project_name, coalesce(inviter.display_name, 'Project Manager') as inviter_name,
+                    i.email, i.role, i.position_name,
+                    case when i.status='PENDING' and i.expires_at<=clock_timestamp()
+                        then 'EXPIRED' else i.status end as effective_status,
+                    i.expires_at
+                from project_invitations i
+                join projects p on p.id=i.project_id and p.workspace_id=i.workspace_id
+                join workspaces w on w.id=i.workspace_id
+                join users u on u.id=? and u.email=i.email and u.status='ACTIVE' and u.email_verified_at is not null
+                left join users inviter on inviter.id=i.invited_by
+                where p.status in ('PLANNING','ACTIVE','ON_HOLD')
+                order by (i.status='PENDING' and i.expires_at>clock_timestamp()) desc, i.created_at desc, i.id
+                """, (rs, n) -> new ReceivedInvitation(
+                rs.getObject("id", UUID.class),
+                rs.getObject("workspace_id", UUID.class),
+                rs.getString("workspace_slug"),
+                rs.getString("workspace_name"),
+                rs.getObject("project_id", UUID.class),
+                rs.getString("project_name"),
+                rs.getString("inviter_name"),
+                rs.getString("email"),
+                ProjectRole.valueOf(rs.getString("role")),
+                rs.getString("position_name"),
+                rs.getString("effective_status"),
+                rs.getObject("expires_at", OffsetDateTime.class).toInstant()
+        ), principal.userId());
     }
 
     public Invitation create(Principal principal, UUID workspaceId, UUID projectId, String email, ProjectRole role, String position) {

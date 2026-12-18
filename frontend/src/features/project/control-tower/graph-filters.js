@@ -1,5 +1,6 @@
 import { taskStatuses, usesTaskReview } from "../backlog/task-review";
 import { dateDay, dayLabel } from "../gantt/gantt-schedule";
+import { alertSeverities } from "./alert-lifecycle";
 
 export function workItemAncestors(item, byId) {
     const parents = new Map();
@@ -39,13 +40,20 @@ export function graphFilterOptions(items, assignees, keyFor) {
 export function matchingGraphItems(items, alerts, alertFilter, filters, assignees) {
     if (!alertFilter && !Object.values(filters).some(Boolean)) return null;
     const byId = new Map(items.map((item) => [item.id, item]));
+    const alertTypeKeys = alertFilter ? [alertFilter] : Object.keys(alertSeverities);
     return new Set(items.filter(usesTaskReview).filter((item) => {
         const parents = filters.epic || filters.story ? workItemAncestors(item, byId) : null;
-        return (!alertFilter || alerts.get(item.id)?.[alertFilter])
+        const flags = alerts.get(item.id);
+        const matchesAlert = (!alertFilter && !filters.severity) || alertTypeKeys.some((type) =>
+            flags?.[type] && (!filters.severity || alertSeverities[type] === filters.severity));
+        const due = dateDay(item.dueDate);
+        return matchesAlert
             && (!filters.assignee || assigneeFilterValue(item, assignees) === filters.assignee)
             && (!filters.status || (item.status || "To do") === filters.status)
             && (!filters.epic || parents.get("Epic") === filters.epic)
             && (!filters.story || parents.get("Story") === filters.story)
-            && (!filters.due || (filters.due === "none" ? !Number.isFinite(dateDay(item.dueDate)) : item.dueDate === filters.due));
+            && (!filters.due || (filters.due === "none" ? !Number.isFinite(due) : item.dueDate === filters.due))
+            && (!filters.dueFrom || due >= dateDay(filters.dueFrom))
+            && (!filters.dueTo || due <= dateDay(filters.dueTo));
     }).map(({ id }) => id));
 }

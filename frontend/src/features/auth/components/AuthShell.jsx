@@ -83,6 +83,7 @@ export default function AuthShell({ mode = "register", children, returnTo }) {
                 <aside className={styles.introPanel} onTransitionEnd={(event) => {
                     if (event.target === event.currentTarget && event.propertyName === "transform") finishNavigation();
                 }}>
+                    <span className={`${styles.borderBeam} ${transitioning ? styles.borderBeamPaused : ""}`} aria-hidden="true" />
                     <div className={styles.brand}>
                         <BrandMark />
                         <span>DevSphere</span>

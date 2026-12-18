@@ -127,7 +127,7 @@ public class AlertRuleEngine {
 
     private List<AlertResponse> evaluateBlockedTasks(UUID projectId) {
         List<Map<String, Object>> rows = jdbcTemplate.queryForList("""
-                SELECT id, item_key, title, blocked_reason, blocked_at, status
+                SELECT id, item_key, title, blocked_reason, updated_at AS blocked_at, status
                 FROM work_items
                 WHERE project_id = ? AND is_blocked = true AND status <> 'DONE' AND deleted_at IS NULL
                 """, projectId);
@@ -138,14 +138,14 @@ public class AlertRuleEngine {
             String itemKey = (String) row.get("item_key");
             String title = (String) row.get("title");
             String reason = (String) row.get("blocked_reason");
-            Timestamp blockedAt = (Timestamp) row.get("blocked_at");
+            Instant blockedAt = toInstant(row.get("blocked_at"));
 
             Map<String, Object> evidence = new LinkedHashMap<>();
             evidence.put("schemaVersion", 1);
             evidence.put("workItemId", workItemId.toString());
             evidence.put("itemKey", itemKey);
             evidence.put("blockedReason", reason != null ? reason : "");
-            evidence.put("blockedAt", blockedAt != null ? blockedAt.toInstant().toString() : null);
+            evidence.put("blockedAt", blockedAt != null ? blockedAt.toString() : null);
 
             Map<String, Object> impact = new LinkedHashMap<>();
             impact.put("schemaVersion", 1);
@@ -156,7 +156,7 @@ public class AlertRuleEngine {
                     workItemId,
                     "TASK_BLOCKED",
                     Alert.Severity.HIGH,
-                    "Task " + itemKey + " is blocked: " + (reason != null && !reason.isBlank() ? reason : title),
+                    capAlertTitle("Task " + itemKey + " is blocked: " + (reason != null && !reason.isBlank() ? reason : title)),
                     evidence,
                     impact
             );
@@ -181,13 +181,13 @@ public class AlertRuleEngine {
             String itemKey = (String) row.get("item_key");
             String title = (String) row.get("title");
             String status = (String) row.get("status");
-            Timestamp finishAt = (Timestamp) row.get("finish_at");
+            Instant finishAt = toInstant(row.get("finish_at"));
 
             Map<String, Object> evidence = new LinkedHashMap<>();
             evidence.put("schemaVersion", 1);
             evidence.put("workItemId", workItemId.toString());
             evidence.put("itemKey", itemKey);
-            evidence.put("scheduledFinishAt", finishAt != null ? finishAt.toInstant().toString() : null);
+            evidence.put("scheduledFinishAt", finishAt != null ? finishAt.toString() : null);
             evidence.put("taskStatus", status);
 
             Map<String, Object> impact = new LinkedHashMap<>();
@@ -199,7 +199,7 @@ public class AlertRuleEngine {
                     workItemId,
                     "SCHEDULE_OVERDUE",
                     Alert.Severity.HIGH,
-                    "Task " + itemKey + " (" + title + ") is overdue",
+                    capAlertTitle("Task " + itemKey + " (" + title + ") is overdue"),
                     evidence,
                     impact
             );
@@ -221,13 +221,11 @@ public class AlertRuleEngine {
         }
 
         Map<String, Object> row = rows.get(0);
-        Date committedDate = (Date) row.get("committed_deadline");
-        Date forecastDate = (Date) row.get("forecast_finish");
-        Date plannedDate = (Date) row.get("planned_finish");
+        LocalDate committedDeadline = toLocalDate(row.get("committed_deadline"));
+        LocalDate forecastDate = toLocalDate(row.get("forecast_finish"));
+        LocalDate plannedDate = toLocalDate(row.get("planned_finish"));
 
-        LocalDate committedDeadline = committedDate != null ? committedDate.toLocalDate() : null;
-        LocalDate forecastFinish = forecastDate != null ? forecastDate.toLocalDate()
-                : (plannedDate != null ? plannedDate.toLocalDate() : null);
+        LocalDate forecastFinish = forecastDate != null ? forecastDate : plannedDate;
 
         if (committedDeadline != null && forecastFinish != null) {
             boolean isBreached = forecastFinish.isAfter(committedDeadline);
@@ -298,7 +296,7 @@ public class AlertRuleEngine {
                     workItemId,
                     "PROGRESS_EVIDENCE_MISSING",
                     Alert.Severity.MEDIUM,
-                    "Task " + itemKey + " (" + title + ") has status " + status + " but lacks acceptance criteria",
+                    capAlertTitle("Task " + itemKey + " (" + title + ") has status " + status + " but lacks acceptance criteria"),
                     evidence,
                     impact
             );
@@ -375,5 +373,45 @@ public class AlertRuleEngine {
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("Failed to serialize project settings", e);
         }
+    }
+
+    private static String capAlertTitle(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String normalized = raw.replaceAll("\\s+", " ").trim();
+        return normalized.length() <= 255 ? normalized : normalized.substring(0, 252) + "...";
+    }
+
+    private static Instant toInstant(Object value) {
+        if (value == null) {
+            return null;
+        }
+        if (value instanceof Timestamp ts) {
+            return ts.toInstant();
+        }
+        if (value instanceof Instant instant) {
+            return instant;
+        }
+        if (value instanceof java.time.OffsetDateTime odt) {
+            return odt.toInstant();
+        }
+        return null;
+    }
+
+    private static LocalDate toLocalDate(Object value) {
+        if (value == null) {
+            return null;
+        }
+        if (value instanceof Date sqlDate) {
+            return sqlDate.toLocalDate();
+        }
+        if (value instanceof LocalDate ld) {
+            return ld;
+        }
+        if (value instanceof Timestamp ts) {
+            return ts.toLocalDateTime().toLocalDate();
+        }
+        return null;
     }
 }

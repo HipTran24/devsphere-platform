@@ -296,7 +296,8 @@
 }
 
 .panel input:not([type="radio"]),
-.panel textarea {
+.panel textarea,
+.panel select {
     --setup-field-border: light-dark(var(--line-control, #6d8880), color-mix(in srgb, var(--color-white) 20%, transparent));
     width: 100%;
     min-width: 0;
@@ -314,8 +315,30 @@
 }
 
 .panel input:not([type="radio"]):focus,
-.panel textarea:focus {
+.panel textarea:focus,
+.panel select:focus {
     border-color: var(--color-primary);
+}
+
+.pmHintRow {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 8px;
+    font-size: 12px;
+    color: var(--color-text-secondary);
+}
+
+.pmHintLink {
+    color: var(--color-primary);
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.pmHintLink:hover {
+    text-decoration: underline;
 }
 
 .pmCard:has(.pmEmailDetails) > .pmOption {

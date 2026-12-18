@@ -52,15 +52,18 @@ function RelatedTasks({ title, ids, graph, keyFor, onSelect, downstream }) {
     );
 }
 
-function InspectorForm({ item, alerts, graph, keyFor, sprints, assignees, members, slug, titleId, onSelect, onSave, onClose }) {
+function InspectorForm({ item, alerts, graph, keyFor, sprints, assignees, members, slug, allowEdit = true, live = false, titleId, onSelect, onSave, onClose }) {
     const { t, formatDate } = useLocale();
-    const [original, setOriginal] = useState(() => inspectorValues(item, assignees));
+    const [original, setOriginal] = useState(() => ({
+        ...inspectorValues(item, assignees),
+        ...(live ? { status: displayStatus(item) } : {}),
+    }));
     const [draft, setDraft] = useState(original);
     const [submitting, setSubmitting] = useState(false);
     const [saved, setSaved] = useState(false);
     const [error, setError] = useState("");
-    const canEdit = isInspectorEditable(item, sprints);
-    const status = item.status || "To do";
+    const canEdit = Boolean(allowEdit) && isInspectorEditable(item, sprints);
+    const status = live ? (draft.status || displayStatus(item)) : (item.status || "To do");
     const displayedStatuses = taskStatuses.filter((value) => value !== "In review" || value === status);
     const due = draft.dueDate ? new Date(draft.dueDate) : null;
     const changes = Object.fromEntries(Object.entries({ ...draft, title: draft.title.trim() })
@@ -117,7 +120,9 @@ function InspectorForm({ item, alerts, graph, keyFor, sprints, assignees, member
                             {[...displayedStatuses, "Blocked"].map((value) => (
                                 <li key={value} data-current={status === value}
                                     data-warning={value === "Blocked" && alerts?.blocked}
-                                    aria-current={status === value ? "true" : undefined}>
+                                    aria-current={status === value ? "true" : undefined}
+                                    style={live && canEdit ? { cursor: "pointer" } : undefined}
+                                    onClick={live && canEdit ? () => change("status", value) : undefined}>
                                     {value === "To do" && <Circle size={12} aria-hidden="true" />}
                                     {value === "In progress" && <LoaderCircle size={12} aria-hidden="true" />}
                                     {value === "Done" && <CheckCircle2 size={12} aria-hidden="true" />}

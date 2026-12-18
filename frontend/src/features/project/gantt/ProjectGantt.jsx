@@ -1,8 +1,11 @@
 "use client";
 
-import { Calendar, CalendarCheck2, Check, ChevronDown, ChevronLeft, ChevronRight, GripVertical, History, Lock, TriangleAlert, UserRound } from "lucide-react";
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { Calendar, CalendarCheck2, Check, ChevronDown, ChevronLeft, ChevronRight, GripVertical, History, Lock, Sparkles, TriangleAlert, UserRound } from "lucide-react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import useRefreshableResource from "../../../hooks/useRefreshableResource";
 import { avatarInitials, avatarStyle } from "../../../lib/avatar";
+import { useLocale } from "../../appearance/LocaleProvider";
 import { isProjectManager, readProject, sampleProject, workspaceList } from "../../workspace-home/demo-workspaces";
 import ProjectToast from "../ProjectToast";
 import { backlogStorageKey, legacySprintStorageKey, readBacklogState, writeBacklogState } from "../backlog/sample-backlog";
@@ -20,6 +23,7 @@ import GanttMoveDialog from "./GanttMoveDialog";
 import GanttScheduleHeader from "./GanttScheduleHeader";
 import GanttScheduleReview from "./GanttScheduleReview";
 import GanttHistoryPanel from "./GanttHistoryPanel";
+import GanttScheduleProposals from "./GanttScheduleProposals";
 import { GanttMilestoneDialog, GanttMilestoneHeading, GanttMilestoneTrack } from "./GanttMilestones";
 import { appendScheduleVersion, initialScheduleHistory, scheduleEntries } from "./gantt-history";
 import { applyGanttSchedule, requestGanttCriticalPath, requestGanttSchedule, usesGanttBackend } from "./gantt-backend";
@@ -28,9 +32,22 @@ import { actualLateDays, canScheduleItem, canToggleScheduleFreeze, dateDay, dayL
 import { projectPlannedFinish, reviewScheduleChange } from "./gantt-schedule-review";
 import { useCriticalPathImpact } from "./use-critical-path-impact";
 import { ganttDependencyIds, ganttWorkItems, refreshGanttWorkItems } from "./gantt-work-items";
+import { createLiveGanttApi, normalizeLiveGanttProject, normalizeLiveMembers, resolveLiveCurrentUser } from "./live-gantt-adapter";
 import styles from "./ProjectGantt.module.css";
 
 const outsideSprint = Symbol("Outside sprint");
+const EMPTY_LIVE_BACKLOG = { items: [], sprints: [], deletedItems: [], milestones: [], scheduleHistory: null };
+
+function groupByMap(items, getKey) {
+    const map = new Map();
+    for (const entry of items) {
+        const key = getKey(entry);
+        const list = map.get(key);
+        if (list) list.push(entry);
+        else map.set(key, [entry]);
+    }
+    return map;
+}
 
 function getCriticalPathScope(items) {
     return items.filter(usesTaskReview).map((item) => ({
@@ -88,7 +105,7 @@ function GanttAssigneeAvatar({ name, person }) {
 }
 
 function Timeline({ rows, start, scale, timelineWidth, today, todayJump, selectedId, hoveredId, move, comparison, criticalAnalysis,
-    milestones, milestoneTasks, keyFor, onEditMilestone, reviewSlug, onHover, onSelect, onMove, onShift }) {
+    milestones, milestoneTasks, keyFor, onEditMilestone, onPublishMilestone, live = false, reviewSlug, onHover, onSelect, onMove, onShift }) {
     const arrow = useId();
     const [selectedColumn, setSelectedColumn] = useState(null);
     const [dragPreview, setDragPreview] = useState(null);
@@ -359,7 +376,8 @@ function Timeline({ rows, start, scale, timelineWidth, today, todayJump, selecte
                     <span className={styles.columnMarker} aria-hidden="true" />
                 </>}
                 {milestones && <GanttMilestoneTrack milestones={milestones} items={milestoneTasks} keyFor={keyFor}
-                    onTask={onSelect} onEdit={onEditMilestone} reviewSlug={reviewSlug} start={start} days={days} step={step} />}
+                    onTask={onSelect} onEdit={onEditMilestone} onPublish={onPublishMilestone} live={live}
+                    reviewSlug={reviewSlug} start={start} days={days} step={step} />}
                 {rows.map((row, index) => {
                     const { item, label, range, blocked, sprintRange } = row;
                     const bar = bars[index];
@@ -684,20 +702,73 @@ function ScheduleDialog({ item, keyFor, backlog, assignees, impactConfig, onClos
     );
 }
 
-export default function ProjectGantt({ currentUser, storageEmail, shared, slug, project, members, developerId, canEdit, isSampleProject,
-    scheduleTaskId, localBackend, openScheduleProposals }) {
+export default function ProjectGantt({
+    workspaceId,
+    projectId,
+    userId,
+    roles = [],
+    planningHref,
+    initialMilestonesOpen = false,
+    currentUser: propCurrentUser,
+    storageEmail,
+    shared,
+    slug,
+    project: propProject,
+    members: propMembers,
+    developerId: propDeveloperId,
+    canEdit: propCanEdit,
+    isSampleProject,
+    scheduleTaskId,
+    localBackend,
+    openScheduleProposals,
+}) {
+    const { t } = useLocale();
+    const live = Boolean(workspaceId && projectId);
+    const isLivePm = live && roles.includes("PM");
+    const isLiveDev = live && roles.includes("DEVELOPER");
+    const canEdit = live ? Boolean(propCanEdit ?? isLivePm) : propCanEdit;
+    const developerId = live ? (propDeveloperId ?? (isLiveDev ? userId : null)) : propDeveloperId;
+    const project = useMemo(
+        () => (live ? normalizeLiveGanttProject(propProject, projectId, slug) : propProject),
+        [live, propProject, projectId, slug],
+    );
+    const members = useMemo(
+        () => (live ? normalizeLiveMembers(propMembers) : propMembers),
+        [live, propMembers],
+    );
+    const currentUser = useMemo(
+        () => (live ? resolveLiveCurrentUser(propCurrentUser, userId, members) : propCurrentUser),
+        [live, propCurrentUser, userId, members],
+    );
+    const liveApi = useMemo(
+        () => (live ? createLiveGanttApi(workspaceId, projectId) : null),
+        [live, workspaceId, projectId],
+    );
+    const loadLiveGantt = useCallback(
+        (signal) => {
+            if (!liveApi) return Promise.resolve(null);
+            return liveApi.loadState({ members, projectKey: project.projectKey, signal });
+        },
+        [liveApi, members, project.projectKey],
+    );
+    const liveResource = useRefreshableResource(loadLiveGantt);
+
     const storageKey = backlogStorageKey(storageEmail, slug);
-    const [localBacklog, setBacklog] = useState(() => readBacklogState(storageEmail, slug, isSampleProject, shared));
-    const backend = localBackend || usesGanttBackend(slug);
+    const [localBacklog, setBacklog] = useState(() => (live
+        ? EMPTY_LIVE_BACKLOG
+        : readBacklogState(storageEmail, slug, isSampleProject, shared)));
+    const backend = !live && (localBackend || usesGanttBackend(slug));
     const readOnlyBackend = backend && !canEdit;
     const [remoteSchedule, setRemoteSchedule] = useState(null);
     const [remoteFailure, setRemoteFailure] = useState(null);
-    const remoteError = remoteFailure?.message ?? "";
+    const remoteError = live ? (liveResource.error?.message ?? "") : (remoteFailure?.message ?? "");
     const syncGantt = backend && canEdit && !openScheduleProposals;
     const ganttWorkItemSignature = useMemo(() => syncGantt
         ? JSON.stringify(ganttWorkItems(localBacklog, project, members, isSampleProject)) : null,
     [syncGantt, localBacklog, project, members, isSampleProject]);
-    const backlog = backend ? applyGanttSchedule(localBacklog, remoteSchedule) : localBacklog;
+    const backlog = live
+        ? (liveResource.data?.backlog ?? EMPTY_LIVE_BACKLOG)
+        : (backend ? applyGanttSchedule(localBacklog, remoteSchedule) : localBacklog);
     const remoteTasks = new Map(remoteSchedule?.tasks.map((task) => [task.id, task]));
     const today = todayDay();
     const [start, setStart] = useState(() => {
@@ -705,6 +776,25 @@ export default function ProjectGantt({ currentUser, storageEmail, shared, slug, 
         const sprintStart = dateDay(activeSprint?.start?.slice(0, 10));
         return startOfWeek(Number.isFinite(sprintStart) ? sprintStart : today);
     });
+    const centeredLiveOnce = useRef(false);
+    useEffect(() => {
+        if (!live || centeredLiveOnce.current || !liveResource.data?.backlog) return;
+        centeredLiveOnce.current = true;
+        const loaded = liveResource.data.backlog;
+        const activeSprint = loaded.sprints.find((sprint) => sprintStatus(sprint) === "ACTIVE");
+        const sprintStart = dateDay(activeSprint?.start?.slice(0, 10));
+        if (Number.isFinite(sprintStart)) {
+            setStart(startOfWeek(sprintStart));
+            return;
+        }
+        const scheduledDays = loaded.items
+            .map((item) => dateDay(item.plannedStart))
+            .filter(Number.isFinite);
+        if (scheduledDays.length > 0) {
+            setStart(startOfWeek(Math.min(...scheduledDays)));
+        }
+    }, [live, liveResource.data]);
+
     const [scale, setScale] = useState("day");
     const [todayJump, setTodayJump] = useState(0);
     const [sprintFilter, setSprintFilter] = useState("");
@@ -723,24 +813,30 @@ export default function ProjectGantt({ currentUser, storageEmail, shared, slug, 
     });
     const [notice, setNotice] = useState(null);
     const [historyOpen, setHistoryOpen] = useState(false);
+    const [proposalDialogOpen, setProposalDialogOpen] = useState(null);
+    const proposalsOpen = canEdit && (backend || live) && (proposalDialogOpen ?? Boolean(openScheduleProposals));
     const [historyPending, setHistoryPending] = useState(false);
     const [historyError, setHistoryError] = useState("");
     const [comparisonNumber, setComparisonNumber] = useState(null);
     const [showCriticalPath, setShowCriticalPath] = useState(false);
     const [criticalPathResponse, setCriticalPathResponse] = useState(null);
-    const criticalPathScope = useMemo(() => getCriticalPathScope(localBacklog.items), [localBacklog.items]);
+    const criticalPathScope = useMemo(() => getCriticalPathScope(backlog.items), [backlog.items]);
     const scopeKey = JSON.stringify(criticalPathScope);
-    const hasCriticalPath = canEdit && Boolean(remoteSchedule?.dependencies);
-    const criticalPathReady = hasCriticalPath && criticalPathScope.every(({ id, dependencyIds }) =>
-        remoteTasks.has(id) && JSON.stringify(remoteSchedule.dependencies[id] ?? []) === JSON.stringify(dependencyIds));
-    const criticalRevision = remoteSchedule?.revision;
-    const impactConfig = canEdit && remoteSchedule?.criticalPathImpact ? {
+    const hasCriticalPath = canEdit && (live ? Boolean(liveResource.data?.criticalPathResult) : Boolean(remoteSchedule?.dependencies));
+    const criticalPathReady = live
+        ? !liveResource.loading
+        : (hasCriticalPath && criticalPathScope.every(({ id, dependencyIds }) =>
+            remoteTasks.has(id) && JSON.stringify(remoteSchedule.dependencies[id] ?? []) === JSON.stringify(dependencyIds)));
+    const criticalRevision = live ? (liveResource.data?.revision ?? 1) : remoteSchedule?.revision;
+    const impactConfig = !live && canEdit && remoteSchedule?.criticalPathImpact ? {
         slug, scopeKey, revision: criticalRevision, ready: criticalPathReady, updateSnapshot: setRemoteSchedule, error: remoteError,
     } : null;
-    const activeCriticalPath = showCriticalPath && criticalPathReady
-        && criticalPathResponse?.revision === criticalRevision && criticalPathResponse.scopeKey === scopeKey
-        ? criticalPathResponse : null;
-    const [milestonesVisible, setMilestonesVisible] = useState(null);
+    const activeCriticalPath = live
+        ? (showCriticalPath && liveResource.data?.criticalPathResult ? { result: liveResource.data.criticalPathResult } : null)
+        : (showCriticalPath && criticalPathReady
+            && criticalPathResponse?.revision === criticalRevision && criticalPathResponse.scopeKey === scopeKey
+            ? criticalPathResponse : null);
+    const [milestonesVisible, setMilestonesVisible] = useState(() => (initialMilestonesOpen ? true : null));
     const [milestoneEditor, setMilestoneEditor] = useState(null);
     const historyPopoverId = useId();
     const milestoneHeadingId = useId();
@@ -751,14 +847,18 @@ export default function ProjectGantt({ currentUser, storageEmail, shared, slug, 
     const scheduleFeedback = useRef(null);
 
     useEffect(() => {
-        if (canEdit && openScheduleProposals && !historyPopover.current?.matches(":popover-open")) {
+        if (initialMilestonesOpen) setMilestonesVisible(true);
+    }, [initialMilestonesOpen]);
+
+    useEffect(() => {
+        if (canEdit && openScheduleProposals && !backend && !live && !historyPopover.current?.matches(":popover-open")) {
             // Open through the trigger so the browser uses it as the popover anchor.
             historyTrigger.current?.click();
         }
-    }, [canEdit, openScheduleProposals]);
+    }, [backend, live, canEdit, openScheduleProposals]);
 
     useEffect(() => {
-        if (!showCriticalPath || !criticalPathReady) return;
+        if (live || !showCriticalPath || !criticalPathReady) return;
         const controller = new AbortController();
         const itemIds = JSON.parse(scopeKey).map(({ id }) => id);
         requestGanttCriticalPath(slug, criticalRevision, itemIds, controller.signal).then((response) => {
@@ -773,7 +873,7 @@ export default function ProjectGantt({ currentUser, storageEmail, shared, slug, 
                 revision: criticalRevision, scopeKey });
         });
         return () => controller.abort();
-    }, [showCriticalPath, criticalPathReady, criticalRevision, scopeKey, slug]);
+    }, [live, showCriticalPath, criticalPathReady, criticalRevision, scopeKey, slug]);
 
     useLayoutEffect(() => {
         const area = scrollArea.current;
@@ -826,6 +926,7 @@ export default function ProjectGantt({ currentUser, storageEmail, shared, slug, 
     }, [notice, selectedId]);
 
     useEffect(() => {
+        if (live) return undefined;
         const sprintKey = legacySprintStorageKey(storageEmail, slug);
         function sync(event) {
             if (event.storageArea !== (shared ? window.localStorage : window.sessionStorage)
@@ -834,32 +935,42 @@ export default function ProjectGantt({ currentUser, storageEmail, shared, slug, 
         }
         window.addEventListener("storage", sync);
         return () => window.removeEventListener("storage", sync);
-    }, [storageEmail, slug, isSampleProject, shared, storageKey]);
+    }, [live, storageEmail, slug, isSampleProject, shared, storageKey]);
 
     const { items, sprints, deletedItems } = backlog;
-    const milestones = backlog.milestones ?? [];
+    const milestones = useMemo(() => backlog.milestones ?? [], [backlog.milestones]);
     const backendMilestones = Array.isArray(remoteSchedule?.milestones);
     const milestonePickerItems = backendMilestones ? remoteSchedule.tasks.map((task) => ({ ...task, type: "Task" })) : items;
     const history = backlog.scheduleHistory;
     const comparison = canEdit ? history?.versions.find(({ number }) => number === comparisonNumber) : undefined;
     const tasks = items.filter(usesTaskReview);
-    const canEditSchedule = (item) => canEdit && canScheduleItem(item, sprints)
-        && (!backend || (remoteTasks.has(item.id) && !remoteTasks.get(item.id).closed));
     const assignees = workItemAssignees(project, members);
-    const keyFor = (item) => `${isSampleProject ? "SCRUM" : project.projectKey}-${item.sequence}`;
+    const canEditSchedule = (item) => {
+        if (live) {
+            return (isLivePm || (isLiveDev && assignees.idFor(item) === userId)) && canScheduleItem(item, sprints);
+        }
+        return canEdit && canScheduleItem(item, sprints)
+            && (!backend || (remoteTasks.has(item.id) && !remoteTasks.get(item.id).closed));
+    };
+    const keyFor = (item) => (live && (item?.itemKey || item?.key))
+        ? (item.itemKey || item.key)
+        : `${isSampleProject ? "SCRUM" : project.projectKey}-${item.sequence}`;
     const legacyAssignees = new Set(tasks.filter((item) => item.assignee && !assignees.idFor(item)).map(({ assignee }) => assignee));
     const assigneeKey = (item) => {
         const id = assignees.idFor(item);
         return id ? `member:${id}` : item.assignee ? `legacy:${item.assignee}` : "unassigned";
     };
-    const primary = tasks.filter((item) => (canEdit
-        ? !assigneeFilter || assigneeKey(item) === assigneeFilter
-        : readOnlyBackend ? remoteTasks.has(item.id) : developerId && assignees.idFor(item) === developerId)
+    const showFullLiveTree = live;
+    const primary = tasks.filter((item) => (live
+        ? (!assigneeFilter || assigneeKey(item) === assigneeFilter)
+        : (canEdit
+            ? !assigneeFilter || assigneeKey(item) === assigneeFilter
+            : readOnlyBackend ? remoteTasks.has(item.id) : developerId && assignees.idFor(item) === developerId))
         && (!sprintFilter || (sprintFilter === "outside" ? !item.sprint : `sprint:${item.sprint}` === sprintFilter)));
     const primaryIds = new Set(primary.map(({ id }) => id));
-    const prerequisiteIds = new Set(canEdit ? [] : primary.flatMap(({ dependencyIds }) => dependencyIds ?? [])
+    const prerequisiteIds = new Set((canEdit || showFullLiveTree) ? [] : primary.flatMap(({ dependencyIds }) => dependencyIds ?? [])
         .filter((id) => !readOnlyBackend || remoteTasks.has(id)));
-    const parentIds = new Set(canEdit ? primary.filter(({ type }) => type === "Subtask").map(({ parentId }) => parentId) : []);
+    const parentIds = new Set((canEdit || showFullLiveTree) ? primary.filter(({ type }) => type === "Subtask").map(({ parentId }) => parentId) : []);
     const visible = tasks.filter(({ id, type }) => primaryIds.has(id) || prerequisiteIds.has(id)
         || (type === "Task" && parentIds.has(id)));
     const summaries = visible.map((item) => {
@@ -881,10 +992,10 @@ export default function ProjectGantt({ currentUser, storageEmail, shared, slug, 
             movable: Boolean(range && canEditSchedule(item)),
         };
     });
-    const subtasksByParent = Map.groupBy(summaries.filter(({ item }) => item.type === "Subtask"), ({ item }) => item.parentId);
-    const rootRows = canEdit ? summaries.filter(({ item }) => item.type !== "Subtask") : summaries;
-    const groups = Map.groupBy(rootRows, ({ item, range }) => {
-        if (canEdit && !primaryIds.has(item.id) && sprintFilter) {
+    const subtasksByParent = groupByMap(summaries.filter(({ item }) => item.type === "Subtask"), ({ item }) => item.parentId);
+    const rootRows = (canEdit || showFullLiveTree) ? summaries.filter(({ item }) => item.type !== "Subtask") : summaries;
+    const groups = groupByMap(rootRows, ({ item, range }) => {
+        if ((canEdit || showFullLiveTree) && !primaryIds.has(item.id) && sprintFilter) {
             return sprintFilter === "outside" ? outsideSprint : sprintFilter.slice("sprint:".length);
         }
         return item.sprint || (range ? outsideSprint : unscheduled);
@@ -900,7 +1011,7 @@ export default function ProjectGantt({ currentUser, storageEmail, shared, slug, 
         const sprint = sprintsByName.get(group);
         const sprintRange = sprint && scheduleRange({ plannedStart: sprint.start?.slice(0, 10), plannedEnd: sprint.end?.slice(0, 10) });
         const taskRows = groupRows.flatMap((row) => {
-            const children = canEdit && row.item.type === "Task" ? subtasksByParent.get(row.item.id) ?? [] : [];
+            const children = (canEdit || showFullLiveTree) && row.item.type === "Task" ? subtasksByParent.get(row.item.id) ?? [] : [];
             const expanded = children.length > 0 && expandedTasks.has(row.item.id);
             return [
                 { ...row, collapsed, hasSubtasks: children.length > 0, expanded },
@@ -1001,6 +1112,7 @@ export default function ProjectGantt({ currentUser, storageEmail, shared, slug, 
     }
 
     function canManageSchedule() {
+        if (live) return isLivePm;
         const workspace = workspaceList(currentUser.email).find((entry) => entry.slug === slug && entry.status === "ACTIVE");
         const latestProject = workspace && (readProject(currentUser.email, slug) ?? sampleProject(slug));
         return Boolean(canEdit && workspace && isProjectManager(latestProject, workspace, currentUser));
@@ -1010,8 +1122,34 @@ export default function ProjectGantt({ currentUser, storageEmail, shared, slug, 
         return shared && navigator.locks ? navigator.locks.request(storageKey, commit) : commit();
     }
 
+    async function publishLiveMilestone(milestone) {
+        if (!live || !liveApi || !isLivePm) return "Only the PM can publish milestones.";
+        try {
+            await liveApi.publishMilestone(milestone);
+            liveResource.reload();
+            setNotice({ title: `Milestone ${milestone.code} published to Client Portal.`, compact: true });
+            return "";
+        } catch (err) {
+            return err?.message || "Could not publish the milestone.";
+        }
+    }
+
     async function saveMilestone(original, values) {
         try {
+            if (live) {
+                if (!isLivePm || !liveApi) return "Only the PM can manage milestones.";
+                const result = await liveApi.saveMilestone(original, values, milestones);
+                if (result.error) return result.error;
+                liveResource.reload();
+                setMilestonesVisible(true);
+                const due = dateDay(values.dueDate);
+                if (Number.isFinite(due) && (due < range.start || due > range.end)) navigate(startOfWeek(due));
+                setNotice({
+                    title: result.milestone?.code ? `Milestone ${result.milestone.code} saved.` : "Milestone saved.",
+                    compact: true,
+                });
+                return "";
+            }
             if (backendMilestones) {
                 if (!canManageSchedule() || !remoteSchedule) return "The server schedule is not available for editing milestones.";
                 const { name, description, dueDate, taskIds, acknowledgedTransfers } = values;
@@ -1054,6 +1192,14 @@ export default function ProjectGantt({ currentUser, storageEmail, shared, slug, 
 
     async function toggleScheduleFreeze(id, frozen) {
         try {
+            if (live) {
+                const item = items.find((entry) => entry.id === id);
+                if (!isLivePm || !liveApi || !item) return "Only the PM can freeze or unfreeze schedules.";
+                liveApi.toggleFreeze(id, frozen);
+                liveResource.reload();
+                setNotice({ title: `Schedule ${frozen ? "frozen" : "unfrozen"} for ${keyFor(item)}.`, compact: true });
+                return "";
+            }
             if (backend) {
                 const item = items.find((entry) => entry.id === id);
                 if (!canManageSchedule() || !item || !remoteTasks.has(id)) return "This task’s schedule cannot be frozen or unfrozen.";
@@ -1087,6 +1233,21 @@ export default function ProjectGantt({ currentUser, storageEmail, shared, slug, 
         setHistoryPending(true);
         setHistoryError("");
         try {
+            if (live) {
+                if (baselineNumber != null) {
+                    if (!isLivePm || !liveApi) {
+                        setHistoryError("Only the PM can manage schedule history.");
+                        return false;
+                    }
+                    const problem = liveApi.setBaseline(baselineNumber);
+                    if (problem) {
+                        setHistoryError(problem);
+                        return false;
+                    }
+                    liveResource.reload();
+                }
+                return true;
+            }
             if (backend) {
                 if (baselineNumber != null && (!remoteSchedule || !canManageSchedule())) {
                     setHistoryError("The server schedule is not available to set a baseline.");
@@ -1136,6 +1297,23 @@ export default function ProjectGantt({ currentUser, storageEmail, shared, slug, 
     }
 
     async function saveSchedule(original, dates, { review, acknowledgedKey, impactRevision }, { keepViewport = false, compactNotice = false } = {}) {
+        if (live) {
+            if (!liveApi || !canEditSchedule(original)) return "Only the PM or assigned developer can update task dates.";
+            if (original.scheduleFrozen) return "This schedule is frozen.";
+            const nextRange = scheduleRange(dates);
+            if (!nextRange) return "Enter valid planned dates.";
+            if (review?.requiresAcknowledgement && acknowledgedKey !== review.key) return "Confirm the warnings before saving.";
+            if (original.plannedStart === dates.plannedStart && original.plannedEnd === dates.plannedEnd) return "";
+            try {
+                await liveApi.updateTaskDates(original, dates);
+                liveResource.reload();
+                if (!keepViewport) navigate(startOfWeek(nextRange.start));
+                setNotice({ title: `Schedule saved for ${keyFor(original)}.`, compact: compactNotice });
+                return "";
+            } catch (err) {
+                return err?.message || "The schedule could not be saved. Try again.";
+            }
+        }
         const commit = async () => {
             if (!canManageSchedule()) return "Only the PM can edit the schedule.";
             const latestLocal = readBacklogState(storageEmail, slug, isSampleProject, shared);
@@ -1216,10 +1394,24 @@ export default function ProjectGantt({ currentUser, storageEmail, shared, slug, 
         return withScheduleLock(commit);
     }
 
-    const canBrowseMilestones = canEdit || (backendMilestones && milestones.length > 0);
-    const reviewSlug = canEdit && remoteSchedule?.milestoneReviews ? slug : undefined;
-    const showMilestones = canBrowseMilestones && (milestonesVisible ?? (milestones.length > 0));
-    const editMilestone = canEdit && (!backend || remoteSchedule)
+    const handleLiveProposalRequest = useCallback(
+        (action, payload) => {
+            if (!liveApi) return Promise.resolve({ error: "Live Gantt adapter unavailable." });
+            return liveApi.handleProposalRequest(action, payload, {
+                items,
+                milestones,
+                keyFor: (item) => (item?.itemKey || item?.key || `${project.projectKey}-${item?.sequence}`),
+                versionNumber: liveResource.data?.scheduleVersionNumber ?? 1,
+                onApplied: () => liveResource.reload(),
+            });
+        },
+        [liveApi, items, milestones, project.projectKey, liveResource],
+    );
+
+    const canBrowseMilestones = canEdit || live || (backendMilestones && milestones.length > 0);
+    const reviewSlug = !live && canEdit && remoteSchedule?.milestoneReviews ? slug : undefined;
+    const showMilestones = canBrowseMilestones && (milestonesVisible ?? (Boolean(initialMilestonesOpen) || milestones.length > 0));
+    const editMilestone = canEdit && (live || !backend || remoteSchedule)
         ? (milestone) => setMilestoneEditor({ milestone, revision: remoteSchedule?.revision }) : undefined;
 
     function toggleMilestones(event) {
@@ -1237,13 +1429,19 @@ export default function ProjectGantt({ currentUser, storageEmail, shared, slug, 
                 if (!control.matches(":focus-within")) control.removeAttribute("data-pointer-focus");
             });
         }} onBlurCapture={(event) => event.target.removeAttribute("data-pointer-focus")}>
-            <section className={styles.schedule} aria-label={canEdit ? "Project schedule" : "My Tasks"}>
-                {remoteError && !remoteFailure.validationBlocked && <p className={styles.error} role="alert">{remoteError}</p>}
+            <section className={styles.schedule} aria-label={canEdit || live ? "Project schedule" : "My Tasks"}>
+                {remoteError && !remoteFailure?.validationBlocked && <p className={styles.error} role="alert">{remoteError}</p>}
                 <div className={styles.toolbar}>
                     <div className={styles.toolbarLayout}>
                         <GanttCalendarControls range={range} today={today} todayStart={startOfWeek(today)} onNavigate={navigate} onToday={goToToday} />
                         <div className={styles.filters}>
-                            {!canEdit && <span className={styles.roleBadge}>My Tasks</span>}
+                            {!canEdit && !live && <span className={styles.roleBadge}>My Tasks</span>}
+                            {live && !canEdit && <span className={styles.roleBadge}>{t(isLiveDev ? "Developer schedule" : "Read-only schedule")}</span>}
+                            {live && isLivePm && planningHref && (
+                                <Link href={planningHref} className={`devsphere-button ${backlogStyles.filterTrigger} ${styles.planningLink}`}>
+                                    <Sparkles size={15} aria-hidden="true" /> {t("AI Planning")}
+                                </Link>
+                            )}
                             {canEdit && <>
                                 <button type="button" ref={historyTrigger} className={`devsphere-button ${backlogStyles.filterTrigger} ${styles.historyTrigger}`}
                                     popoverTarget={historyPopoverId} aria-haspopup="dialog" aria-expanded={historyOpen}>
@@ -1257,23 +1455,16 @@ export default function ProjectGantt({ currentUser, storageEmail, shared, slug, 
                                     className={styles.historyPanel} onToggle={(event) => {
                                         const opened = event.currentTarget.matches(":popover-open");
                                         setHistoryOpen(opened);
-                                        if (opened && (backend || !openScheduleProposals)) void updateHistory();
+                                        if (opened && (live || backend || !openScheduleProposals)) void updateHistory();
                                     }}>
                                     {historyOpen && <GanttHistoryPanel history={history} currentEntries={scheduleEntries(items, keyFor)}
-                                        openProposals={openScheduleProposals} proposalLoading={backend && !remoteSchedule && !remoteError && !historyError}
+                                        proposalsUnavailable={openScheduleProposals && !backend && !live}
                                         committedDeadline={project.committedDeadline}
-                                        projectFinish={!backend || remoteSchedule ? projectPlannedFinish(items) : null}
-                                        forecast={remoteSchedule?.forecast}
-                                        proposal={canEdit && remoteSchedule?.scheduleProposals ? {
-                                            slug, revision: criticalRevision, ready: criticalPathReady,
-                                            allowApply: remoteSchedule.applyScheduleProposal,
-                                            itemIds: criticalPathScope.map(({ id }) => id), onSnapshot: receiveRemoteSchedule,
-                                            onNotice: (title) => setNotice({ title, compact: true }),
-                                            tasks: items.filter(usesTaskReview).map((item) => ({
-                                                id: item.id, key: keyFor(item), title: item.title,
-                                                start: item.plannedStart ?? null, end: item.plannedEnd ?? null,
-                                                locked: !canEditSchedule(item),
-                                            })),
+                                        projectFinish={live || !backend || remoteSchedule ? projectPlannedFinish(items) : null}
+                                        forecast={live ? liveResource.data?.forecast : remoteSchedule?.forecast}
+                                        onOpenProposals={(live || remoteSchedule?.scheduleProposals) ? () => {
+                                            historyPopover.current?.hidePopover();
+                                            setProposalDialogOpen(true);
                                         } : null}
                                         criticalPath={{ shown: showCriticalPath, result: activeCriticalPath?.result,
                                             error: activeCriticalPath?.error ?? (!criticalPathReady ? remoteError : "") }}
@@ -1295,7 +1486,7 @@ export default function ProjectGantt({ currentUser, storageEmail, shared, slug, 
                                         ...sprints.map(({ name }) => ({ value: `sprint:${name}`, label: name })),
                                         { value: "outside", label: "Outside sprint" },
                                     ] }}
-                                assignee={canEdit ? { label: "Assignee", value: assigneeFilter, onChange: setAssigneeFilter,
+                                assignee={(canEdit || live) ? { label: "Assignee", value: assigneeFilter, onChange: setAssigneeFilter,
                                     options: [
                                         ...assignees.choices.map((person) => ({
                                             value: `member:${person.id}`, label: person.displayName || person.email, person,
@@ -1319,7 +1510,9 @@ export default function ProjectGantt({ currentUser, storageEmail, shared, slug, 
                                         onClick={toggleMilestones}>Milestones</button>}
                                 </div>
                                 {showMilestones && <GanttMilestoneHeading milestones={milestones} items={tasks} keyFor={keyFor}
-                                    id={milestoneHeadingId} onTask={openDetails} onEdit={editMilestone} reviewSlug={reviewSlug}
+                                    id={milestoneHeadingId} onTask={openDetails} onEdit={editMilestone}
+                                    onPublish={live && isLivePm ? publishLiveMilestone : undefined}
+                                    live={live} autoOpen={Boolean(initialMilestonesOpen)} reviewSlug={reviewSlug}
                                     onCreate={editMilestone && (() => editMilestone(null))} />}
                                 {rows.map((row) => {
                                     if (row.group) return (
@@ -1332,7 +1525,7 @@ export default function ProjectGantt({ currentUser, storageEmail, shared, slug, 
                                     );
                                     const remoteTask = remoteTasks.get(row.item.id);
                                     const canToggleFreeze = canEdit && canToggleScheduleFreeze(row.item, sprints)
-                                        && (!backend || (remoteTask && !remoteTask.closed));
+                                        && (live || !backend || (remoteTask && !remoteTask.closed));
                                     return <div key={row.item.id} className={styles.taskRow} data-selected={row.item.id === selectedId}
                                         data-collapsed={row.collapsed} data-type={row.item.type} data-status={row.item.status} inert={row.collapsed}
                                         data-highlighted={row.item.id === hoveredId} data-nested={Boolean(row.nested)}
@@ -1380,32 +1573,54 @@ export default function ProjectGantt({ currentUser, storageEmail, shared, slug, 
                                 hoveredId={hoveredId} move={selection?.move} onHover={setHoveredId} onSelect={openDetails}
                                 onMove={openMoveConfirmation} onShift={setStart} comparison={comparison} criticalAnalysis={activeCriticalPath?.result?.analysis}
                                 milestones={showMilestones ? milestones : null}
-                                milestoneTasks={tasks} keyFor={keyFor} onEditMilestone={editMilestone} reviewSlug={reviewSlug} />
+                                milestoneTasks={tasks} keyFor={keyFor} onEditMilestone={editMilestone}
+                                onPublishMilestone={live && isLivePm ? publishLiveMilestone : undefined} live={live} reviewSlug={reviewSlug} />
                         </div>
                     </div> : <div className={styles.empty}><div>
-                        {readOnlyBackend && !remoteSchedule
+                        {(live && liveResource.loading) || (readOnlyBackend && !remoteSchedule)
                             ? !remoteError && <p role="status">Loading your schedule…</p>
-                            : <p>{tasks.length && (canEdit || sprintFilter) ? "No tasks match these filters."
-                                : canEdit ? "Add a task in Backlog to start scheduling." : "No tasks are assigned to you yet."}</p>}
-                        {canEdit && <button type="button" className={`devsphere-button ${styles.milestoneButton}`}
+                            : <p>{tasks.length && (canEdit || live || sprintFilter || assigneeFilter) ? "No tasks match these filters."
+                                : (canEdit || live) ? "Add a task in Backlog to start scheduling." : "No tasks are assigned to you yet."}</p>}
+                        {canBrowseMilestones && <button type="button" className={`devsphere-button ${styles.milestoneButton}`}
                             aria-expanded={false} onClick={toggleMilestones}>Milestones</button>}
                     </div></div>}
                 </div>
             </section>
             {notice && !selectedId && <ProjectToast title={notice.title} compact={notice.compact}
                 tone={notice.tone ?? "success"} onDismiss={() => setNotice(null)} />}
+            {proposalsOpen && <GanttScheduleProposals slug={slug} revision={criticalRevision} ready={criticalPathReady}
+                available={live ? Boolean(liveResource.data) : Boolean(remoteSchedule?.scheduleProposals)}
+                loading={live ? liveResource.loading : (!remoteSchedule && !remoteError)}
+                scheduleError={remoteError} allowApply={live ? isLivePm : remoteSchedule?.applyScheduleProposal}
+                committedDeadline={project.committedDeadline}
+                liveRequest={live ? handleLiveProposalRequest : undefined}
+                itemIds={criticalPathScope.map(({ id }) => id)} onSnapshot={receiveRemoteSchedule}
+                onNotice={(title) => setNotice({ title, compact: true })}
+                tasks={items.filter(usesTaskReview).map((item) => ({
+                    id: item.id, key: keyFor(item), title: item.title, start: item.plannedStart ?? null,
+                    end: item.plannedEnd ?? null, locked: !canEditSchedule(item),
+                }))}
+                onClose={() => {
+                    setProposalDialogOpen(false);
+                    requestAnimationFrame(() => historyTrigger.current?.focus());
+                }} />}
             {canEdit && milestoneEditor && <GanttMilestoneDialog milestone={milestoneEditor.milestone}
                 milestones={milestones} items={milestonePickerItems} keyFor={(item) => item.key ?? keyFor(item)} onSave={saveMilestone}
                 onClose={() => setMilestoneEditor(null)} />}
             {selectedItem && !selection.edit && !selection.move && <ProjectBacklog key={selectedItem.id}
+                workspaceId={workspaceId} projectId={projectId} userId={userId} roles={roles}
                 currentUser={currentUser} storageEmail={storageEmail} shared={shared} slug={slug} project={project}
                 members={members} canEdit={canEdit} isSampleProject={isSampleProject} linkedTaskId={selectedItem.id}
-                focusLinkedComments={false} onDrawerClose={closeDetails} onBacklogChange={setBacklog} localGantt={localBackend} />}
-            {selectedItem && selection.edit && canEdit && (canEditSchedule(selectedItem) || selectedItem.scheduleFrozen) &&
+                focusLinkedComments={false} onDrawerClose={closeDetails}
+                onBacklogChange={live ? () => liveResource.reload() : setBacklog} localGantt={localBackend} />}
+            {selectedItem && selection.edit && (canEdit || (live && canEditSchedule(selectedItem)))
+                && (canEditSchedule(selectedItem) || selectedItem.scheduleFrozen) &&
                 <ScheduleDialog key={selectedItem.id} item={selectedItem} keyFor={keyFor} backlog={backlog} assignees={assignees}
                     impactConfig={impactConfig} onClose={closeDetails} onSave={saveSchedule} />}
             {selection?.move && <GanttMoveDialog key={selection.id} move={selection.move} item={selectedItem}
-                backlog={backlog} keyFor={keyFor} assignees={assignees} canEdit={canEdit} impactConfig={impactConfig} onClose={closeDetails}
+                backlog={backlog} keyFor={keyFor} assignees={assignees}
+                canEdit={canEdit || (live && Boolean(selectedItem && canEditSchedule(selectedItem)))}
+                impactConfig={impactConfig} onClose={closeDetails}
                 onSave={(original, dates, confirmation) => saveSchedule(original, dates, confirmation,
                     { keepViewport: true, compactNotice: true })} />}
         </main>

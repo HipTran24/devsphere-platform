@@ -50,6 +50,50 @@
     margin-bottom: 20px;
 }
 
+.toolbarStart {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    flex: 1 1 320px;
+}
+
+.viewSwitch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 3px;
+    border: 1px solid var(--requirement-border);
+    border-radius: 9px;
+    background: light-dark(var(--surface-canvas), #1a1a1c);
+}
+
+.viewSwitch button {
+    min-height: 30px;
+    padding: 4px 11px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--color-text-secondary);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background-color 140ms ease, color 140ms ease;
+}
+
+.viewSwitch button:hover {
+    color: var(--color-text);
+}
+
+.viewSwitch button[aria-pressed="true"] {
+    background: light-dark(var(--surface-panel, #fff), #2c2c30);
+    color: var(--color-text);
+    font-weight: 600;
+    box-shadow: 0 1px 2px rgb(0 0 0 / 14%);
+}
+
 .header h2 {
     display: flex;
     align-items: center;
@@ -234,9 +278,60 @@
     min-width: 0;
 }
 
+.rowTitleLine {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
 .rowCopy strong {
     font-size: 14px;
     font-weight: 600;
+}
+
+.codeBadge,
+.statusBadge {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 7px;
+    border: 1px solid var(--requirement-border);
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.3;
+    letter-spacing: 0.01em;
+}
+
+.codeBadge {
+    color: var(--color-text-secondary);
+    background: light-dark(var(--surface-canvas), #1d1d1f);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.statusBadge {
+    color: var(--color-text-secondary);
+    background: light-dark(var(--surface-hover), #252528);
+}
+
+.statusBadge[data-status="APPROVED"] {
+    border-color: color-mix(in srgb, #10b981 38%, var(--requirement-border));
+    background: light-dark(rgb(16 185 129 / 12%), rgb(16 185 129 / 16%));
+    color: light-dark(#047857, #6ee7b7);
+}
+
+.statusBadge[data-status="DRAFT"],
+.statusBadge[data-status="PENDING"] {
+    border-color: color-mix(in srgb, #f59e0b 36%, var(--requirement-border));
+    background: light-dark(rgb(245 158 11 / 12%), rgb(245 158 11 / 15%));
+    color: light-dark(#b45309, #fcd34d);
+}
+
+.statusBadge[data-status="REJECTED"] {
+    border-color: color-mix(in srgb, #ef4444 38%, var(--requirement-border));
+    background: light-dark(rgb(239 68 68 / 12%), rgb(239 68 68 / 16%));
+    color: light-dark(#b91c1c, #fca5a5);
 }
 
 .rowDescription {
@@ -405,20 +500,19 @@
 }
 
 .form input,
-.form textarea {
+.form textarea,
+.form select {
     width: 100%;
     padding: 8px 10px;
-    border: 1px solid var(--requirement-border);
+    border: 1px solid light-dark(var(--line-subtle), #30302e);
     border-radius: 8px;
-    background: var(--color-background);
+    background: light-dark(var(--surface-canvas), #1e1e1f);
     color: var(--color-text);
     font: inherit;
 }
 
-.form input,
-.form textarea {
-    border-color: light-dark(var(--line-subtle), #30302e);
-    background: light-dark(var(--surface-canvas), #1e1e1f);
+.form select {
+    min-height: 38px;
 }
 
 .form label {
@@ -449,10 +543,81 @@
 }
 
 .form input:focus,
-.form textarea:focus {
+.form textarea:focus,
+.form select:focus {
     border-color: var(--color-primary);
     outline: none;
     box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-primary) 14%, transparent);
+}
+
+.aiPlanningBox {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 12px;
+    border: 1px solid light-dark(var(--line-subtle), #30302e);
+    border-radius: 10px;
+    background: light-dark(var(--surface-canvas), #1a1a1d);
+}
+
+.aiPlanningCopy {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+}
+
+.aiPlanningCopy strong {
+    font-size: 13px;
+    color: var(--color-text);
+}
+
+.aiPlanningCopy span {
+    font-size: 12px;
+    color: var(--color-text-secondary);
+}
+
+.errorAlert {
+    padding: 10px 12px;
+    border: 1px solid color-mix(in srgb, var(--color-error, #ef4444) 45%, var(--requirement-border));
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--color-error, #ef4444) 12%, var(--color-card));
+    color: var(--color-text);
+    font-size: 12px;
+}
+
+.decisionSection {
+    display: grid;
+    gap: 10px;
+    padding: 12px;
+    border: 1px solid light-dark(var(--line-subtle), #30302e);
+    border-radius: 10px;
+    background: light-dark(var(--surface-canvas), #1a1a1d);
+}
+
+.decisionSection label {
+    display: grid;
+    gap: 6px;
+}
+
+.decisionSection textarea {
+    width: 100%;
+    min-height: 70px;
+    padding: 8px 10px;
+    border: 1px solid light-dark(var(--line-subtle), #30302e);
+    border-radius: 8px;
+    background: var(--color-card);
+    color: var(--color-text);
+    font: inherit;
+    resize: vertical;
+}
+
+.decisionActions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
 }
 
 .details,

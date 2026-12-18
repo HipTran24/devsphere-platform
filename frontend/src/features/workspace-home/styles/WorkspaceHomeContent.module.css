@@ -660,6 +660,40 @@
     min-height: var(--workspace-search-height);
 }
 
+.adminToolbarLink,
+.inviteCodeLink {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 32px;
+    padding: 4px 10px;
+    border: 1px solid light-dark(var(--line-subtle), #30302e);
+    border-radius: 8px;
+    background: transparent;
+    color: var(--color-text-secondary);
+    font-size: 13px;
+    font-weight: 500;
+    text-decoration: none;
+    transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+}
+
+.adminToolbarLink:hover,
+.inviteCodeLink:hover {
+    border-color: var(--color-primary);
+    background-color: light-dark(var(--surface-hover), #222223);
+    color: var(--color-white);
+}
+
+.inviteCodeLink {
+    justify-content: center;
+    width: 100%;
+    font-size: 12px;
+}
+
+a.markAllReadButton {
+    text-decoration: none;
+}
+
 .workspaceSearch {
     position: relative;
     display: flex;

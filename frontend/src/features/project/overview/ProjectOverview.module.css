@@ -1,13 +1,13 @@
 .page {
-    --ov-surface: var(--surface-panel, var(--color-card, #141517));
-    --ov-raised: var(--surface-raised, #1c1e21);
-    --ov-inset: var(--surface-inset, #111315);
-    --ov-border: color-mix(in srgb, var(--color-text, #e5e7e5) 11%, transparent);
-    --ov-border-strong: color-mix(in srgb, var(--color-text, #e5e7e5) 20%, transparent);
-    --ov-ink: var(--text-main, var(--color-text, #eef2f1));
-    --ov-muted: var(--text-muted, var(--color-text-secondary, #9ea7a5));
-    --ov-accent: var(--action-accent, var(--color-primary, #2bcdbb));
-    --ov-teal: #2dd4bf;
+    --ov-surface: var(--color-card, #171716);
+    --ov-raised: #222221;
+    --ov-inset: #131312;
+    --ov-border: #30302e;
+    --ov-border-strong: #42423f;
+    --ov-ink: var(--color-text, #ededec);
+    --ov-muted: var(--color-text-secondary, #9c9c98);
+    --ov-accent: var(--color-primary, #2bcdbb);
+    --ov-teal: #2bcdbb;
     --ov-blue: #38bdf8;
     --ov-violet: #a78bfa;
     --ov-amber: #f59e0b;

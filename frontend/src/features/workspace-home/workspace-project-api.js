@@ -76,3 +76,57 @@ export function createPlanningProject(workspaceId, { name, projectKey, descripti
         name, projectKey, description, objective, timezone, plannedStart, sprintLengthDays, selfAssignPm: true,
     });
 }
+
+export function createSetupProject(workspaceId, {
+    name, projectKey, description, objective, timezone, plannedStart, committedDeadline, sprintLengthDays, selfAssignPm = false,
+}) {
+    return createProject(workspaceId, {
+        name,
+        projectKey,
+        description: description || undefined,
+        objective: objective || undefined,
+        timezone: timezone || undefined,
+        plannedStart: plannedStart || undefined,
+        committedDeadline: committedDeadline || undefined,
+        sprintLengthDays,
+        selfAssignPm,
+    });
+}
+
+export function listWorkspaceMembers(workspaceId, { signal } = {}) {
+    return apiFetch(`/api/v1/workspaces/${workspaceId}/members`, { signal, cache: "no-store" });
+}
+
+export function getCurrentProjectPmAssignment(workspaceId, projectId, { signal } = {}) {
+    return apiFetch(`${projectPath(workspaceId, projectId)}/pm-assignments/current`, { signal, cache: "no-store" });
+}
+
+export function proposeProjectPm(workspaceId, projectId, { candidateUserId, expectedVersion }) {
+    return apiFetch(`${projectPath(workspaceId, projectId)}/pm-assignments`, {
+        method: "POST",
+        body: { candidateUserId, expectedVersion },
+    });
+}
+
+export function acceptProjectPm(workspaceId, projectId, assignmentId, { expectedVersion }) {
+    return apiFetch(`${projectPath(workspaceId, projectId)}/pm-assignments/${assignmentId}/accept`, {
+        method: "POST",
+        body: { expectedVersion },
+    });
+}
+
+export function declineProjectPm(workspaceId, projectId, assignmentId) {
+    return apiFetch(`${projectPath(workspaceId, projectId)}/pm-assignments/${assignmentId}/decline`, {
+        method: "POST",
+    });
+}
+
+export function listReceivedProjectInvitations({ signal } = {}) {
+    return apiFetch("/api/v1/project-invitations/received", { signal, cache: "no-store" });
+}
+
+export function respondReceivedProjectInvitation(id, accept) {
+    return apiFetch(`/api/v1/project-invitations/${encodeURIComponent(id)}/${accept ? "accept" : "decline"}`, {
+        method: "POST",
+    });
+}

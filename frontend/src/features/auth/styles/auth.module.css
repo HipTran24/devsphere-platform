@@ -34,6 +34,12 @@
     box-shadow: 0 24px 80px color-mix(in srgb, var(--color-black) 85%, transparent);
 }
 
+@property --welcome-border-angle {
+    syntax: "<angle>";
+    inherits: false;
+    initial-value: 0deg;
+}
+
 .introPanel, .formPanel {
     transition: transform var(--auth-switch-duration) cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -67,6 +73,52 @@
             transparent 65%,
             rgba(46, 229, 193, 0.04) 100%
         );
+}
+
+.borderBeam {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    padding: 1.5px;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: 0;
+    background: conic-gradient(
+        from var(--welcome-border-angle),
+        transparent 0deg,
+        transparent 285deg,
+        color-mix(in srgb, var(--color-primary) 25%, transparent) 315deg,
+        var(--color-primary) 350deg,
+        transparent 360deg
+    );
+    -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    mask-composite: exclude;
+    filter: drop-shadow(0 0 3px var(--color-primary));
+    animation: welcomeBorderLap 1.8s linear 1 both;
+}
+
+.borderBeamPaused {
+    animation: none;
+    opacity: 0;
+}
+
+@keyframes welcomeBorderLap {
+    0% {
+        --welcome-border-angle: 0deg;
+        opacity: 0;
+    }
+    6% {
+        opacity: 1;
+    }
+    92% {
+        opacity: 1;
+    }
+    100% {
+        --welcome-border-angle: 360deg;
+        opacity: 0;
+    }
 }
 
 .brand {
@@ -171,6 +223,7 @@
 
 @media (prefers-reduced-motion: reduce) {
     .introPanel, .formPanel, .welcomeView, .formView { transition: none; }
+    .borderBeam { animation: none; }
 }
 
 :global(html[data-theme="light"]) .page::before {

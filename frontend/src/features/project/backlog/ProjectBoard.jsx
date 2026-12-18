@@ -1,6 +1,7 @@
 import { IterationCw } from "lucide-react";
 import Link from "next/link";
 import { useRef, useState } from "react";
+import { useLocale } from "../../appearance/LocaleProvider";
 import ProjectToast from "../ProjectToast";
 import BoardWorkItemCard from "./BoardWorkItemCard";
 import QuickCreate from "./QuickCreate";
@@ -9,9 +10,20 @@ import styles from "./ProjectBoard.module.css";
 
 const dragType = "application/x-devsphere-board-card";
 
-export default function ProjectBoard({ sprint, items, sprintItems, sprintNames, keyFor, personForItem, permissionsFor, today,
-    backlogHref, toolbar, message, dropNotice, onDismissDropNotice, canManageItem, assigneeChoices, forecastFor, blockedReasonFor, onUpdate, onOpen, onMoveTo, onReorder,
+function groupByStatus(list = []) {
+    const map = new Map();
+    for (const item of list) {
+        const bucket = map.get(item.status) ?? [];
+        bucket.push(item);
+        map.set(item.status, bucket);
+    }
+    return map;
+}
+
+export default function ProjectBoard({ live = false, sprint, items, sprintItems, sprintNames, keyFor, personForItem, permissionsFor, today,
+    backlogHref, sprintsHref, sprintHeader, toolbar, message, dropNotice, onDismissDropNotice, canManageItem, assigneeChoices, forecastFor, blockedReasonFor, onUpdate, onOpen, onMoveTo, onReorder,
     subtaskAlertsFor, onTransition, onCreateItem, createTypes }) {
+    const { t } = useLocale();
     const [draggedId, setDraggedId] = useState(null);
     const [highlighted, setHighlighted] = useState(null);
     const [draft, setDraft] = useState({ title: "", type: "Task", expanded: false });
@@ -21,8 +33,8 @@ export default function ProjectBoard({ sprint, items, sprintItems, sprintNames, 
     const scrollerRef = useRef(null);
     const todoCards = useRef(null);
     const dragged = items.find(({ id }) => id === draggedId);
-    const grouped = Map.groupBy(items, ({ status }) => status);
-    const sprintColumns = Map.groupBy(sprintItems, ({ status }) => status);
+    const grouped = groupByStatus(items);
+    const sprintColumns = groupByStatus(sprintItems);
     const draftSprintEnded = Boolean(draftSprint && sprint?.name !== draftSprint && (draft.expanded || draft.title.trim()));
 
     function clearDrag() {
@@ -64,21 +76,36 @@ export default function ProjectBoard({ sprint, items, sprintItems, sprintNames, 
             {dropNotice && <ProjectToast {...dropNotice} onDismiss={onDismissDropNotice} />}
             {!sprint ? <section className={styles.empty} aria-labelledby="empty-board-title">
                 <span className={styles.emptyIcon} aria-hidden="true"><IterationCw size={22} /></span>
-                <h2 id="empty-board-title">No active sprint</h2>
-                <p>Plan and start a sprint in Backlog to see work items here.</p>
-                <Link className="devsphere-button devsphere-button-primary" href={backlogHref}>Go to Backlog</Link>
+                <h2 id="empty-board-title">{t("No active sprint")}</h2>
+                <p>{t("Plan and start a sprint in Backlog to see work items here.")}</p>
+                {sprintsHref ? (
+                    <div className={styles.emptyActions}>
+                        <Link className="devsphere-button devsphere-button-primary" href={backlogHref}>{t("Go to Backlog")}</Link>
+                        <Link className="devsphere-button" href={sprintsHref}>{t("Open Sprints")}</Link>
+                    </div>
+                ) : (
+                    <Link className="devsphere-button devsphere-button-primary" href={backlogHref}>{t("Go to Backlog")}</Link>
+                )}
                 {draftSprintEnded && quickCreate}
             </section> : <>
+                {sprintHeader}
                 {message && <p className={styles.message} role="alert">{message}</p>}
-                <div ref={scrollerRef} className={styles.scroller} tabIndex={0} role="region" aria-label="Sprint board">
+                <div ref={scrollerRef} className={styles.scroller} tabIndex={0} role="region" aria-label={t("Sprint board")}>
                     <div className={styles.columns}>
                         {taskStatuses.map((status, index) => {
                             const cards = grouped.get(status) ?? [];
-                            const canDrop = Boolean(dragged && boardDropAction(dragged, status, permissionsFor(dragged)));
+                            const draggedPermissions = dragged ? permissionsFor(dragged) : null;
+                            const canDrop = Boolean(dragged && (live
+                                ? (dragged.status !== status && (
+                                    draggedPermissions?.isManager
+                                    || (draggedPermissions?.isAssignedDeveloper && status !== "Done" && dragged.status !== "Done")
+                                ))
+                                : boardDropAction(dragged, status, draggedPermissions)));
                             const headingId = `board-column-${index}`;
 
                             return (
                                 <section key={status} className={styles.column} data-status={status} aria-labelledby={headingId}
+                                    data-drop-ready={canDrop || undefined}
                                     data-drop-target={canDrop && highlighted === status} onDragOver={(event) => {
                                         if (!draggedId || !event.dataTransfer.types.includes(dragType)) return;
                                         event.preventDefault();
@@ -94,15 +121,17 @@ export default function ProjectBoard({ sprint, items, sprintItems, sprintNames, 
                                         clearDrag();
                                         onTransition(event, draggedId, status, source);
                                     }}>
-                                    <h2 id={headingId}><span className={styles.dot} aria-hidden="true" />{status}
+                                    <h2 id={headingId}><span className={styles.dot} aria-hidden="true" />{t(status)}
                                         <span className={styles.count} aria-label={`${cards.length} work items`}>{cards.length}</span>
                                     </h2>
                                     <div ref={status === "To do" ? todoCards : undefined} className={styles.cards}
                                         role="group" aria-label={`${status} cards`}>
                                         {cards.map((item) => {
                                             const permissions = permissionsFor(item);
-                                            const canDrag = usesTaskReview(item) && item.status !== "Done"
-                                                && (permissions.isManager || permissions.isAssignedDeveloper);
+                                            const canDrag = live
+                                                ? Boolean(permissions.isManager || (permissions.isAssignedDeveloper && item.status !== "Done"))
+                                                : (usesTaskReview(item) && item.status !== "Done"
+                                                    && (permissions.isManager || permissions.isAssignedDeveloper));
                                             return <BoardWorkItemCard key={item.id} item={item} blockedReason={blockedReasonFor(item)}
                                                 subtaskAlerts={subtaskAlertsFor(item)}
                                                 boundsRef={scrollerRef}

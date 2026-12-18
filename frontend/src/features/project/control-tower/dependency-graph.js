@@ -6,6 +6,17 @@ const columnGap = 64;
 const rowGap = 22;
 const inset = 36;
 
+function groupByMap(items, getKey) {
+    const map = new Map();
+    for (const entry of items) {
+        const key = getKey(entry);
+        const list = map.get(key);
+        if (list) list.push(entry);
+        else map.set(key, [entry]);
+    }
+    return map;
+}
+
 export function connectedWorkItems(edges, startId) {
     if (!startId) return new Set();
     const links = new Map();
@@ -43,8 +54,8 @@ export function dependencyGraph(items, sprint, matchingIds) {
         visible.add(to);
     }
 
-    const incoming = Map.groupBy(edges, ({ to }) => to);
-    const outgoing = Map.groupBy(edges, ({ from }) => from);
+    const incoming = groupByMap(edges, ({ to }) => to);
+    const outgoing = groupByMap(edges, ({ from }) => from);
     const remaining = new Map([...visible].map((id) => [id, incoming.get(id)?.length ?? 0]));
     const queue = [...visible].filter((id) => remaining.get(id) === 0);
     const ranks = new Map(queue.map((id) => [id, 0]));
@@ -60,7 +71,7 @@ export function dependencyGraph(items, sprint, matchingIds) {
     }
     const connected = tasks.filter(({ id }) => visible.has(id) && (incoming.has(id) || outgoing.has(id)));
     const standalone = tasks.filter(({ id }) => visible.has(id) && !incoming.has(id) && !outgoing.has(id));
-    const columns = Map.groupBy(connected, ({ id }) => ordered.has(id) ? ranks.get(id) : 0);
+    const columns = groupByMap(connected, ({ id }) => ordered.has(id) ? ranks.get(id) : 0);
     const columnCount = Math.max(1, ...[...columns.keys()].map((rank) => rank + 1), Math.min(3, standalone.length));
     const positions = new Map();
     let rowCount = 0;
@@ -84,7 +95,7 @@ export function dependencyGraph(items, sprint, matchingIds) {
         x: inset + rank * (nodeWidth + columnGap), y: inset + row * (nodeHeight + rowGap),
     }));
     return {
-        nodes, edges, byId, dependents: Map.groupBy(links, ({ from }) => from),
+        nodes, edges, byId, dependents: groupByMap(links, ({ from }) => from),
         width: inset * 2 + columnCount * nodeWidth + (columnCount - 1) * columnGap,
         height: inset * 2 + Math.max(1, rowCount + Math.ceil(standalone.length / columnCount)) * (nodeHeight + rowGap) - rowGap,
     };

@@ -3165,4 +3165,308 @@ dialog.sprintCreateDrawer {
     border: 1px solid var(--work-detail-border);
 }
 
+.liveSprintsHeadingRow {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 14px;
+}
+
+.liveSprintsHeadingRow h1 {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 700;
+    color: var(--color-text);
+}
+
+.liveSprintsFilterPills {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px;
+    padding: 3px;
+    border: 1px solid var(--requirement-border);
+    border-radius: 9px;
+    background: light-dark(var(--surface-canvas), #1a1a1c);
+}
+
+.liveSprintsFilterPills button {
+    min-height: 28px;
+    padding: 3px 10px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--color-text-secondary);
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.liveSprintsFilterPills button[aria-pressed="true"] {
+    background: light-dark(var(--surface-panel, #fff), #2c2c30);
+    color: var(--color-text);
+    font-weight: 600;
+}
+
+.liveSprintCardButton {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 14px;
+    width: 100%;
+    padding: 16px 18px;
+    border: 0;
+    background: transparent;
+    color: var(--color-text);
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+}
+
+.liveSprintCardButton:hover,
+.liveSprintCardButton:focus-visible {
+    background: color-mix(in srgb, var(--color-white) 3%, var(--color-card));
+}
+
+.liveSprintCardButton[aria-pressed="true"] {
+    background: color-mix(in srgb, var(--color-primary) 8%, var(--color-card));
+}
+
+.liveSprintIcon {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 9px;
+    border: 1px solid var(--requirement-border);
+    background: light-dark(var(--surface-canvas), #1b1c1f);
+    color: var(--color-text-secondary);
+}
+
+.liveSprintIcon[data-sprint-status="ACTIVE"] {
+    border-color: color-mix(in srgb, var(--color-primary) 45%, transparent);
+    background: color-mix(in srgb, var(--color-primary) 14%, transparent);
+    color: var(--color-primary);
+}
+
+.liveSprintCardInfo {
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+}
+
+.liveSprintCardTitle {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.liveSprintCardTitle strong {
+    font-size: 15px;
+    font-weight: 600;
+}
+
+.liveSprintGoalLine {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--color-text-secondary);
+    font-size: 12px;
+}
+
+.liveSprintCardMeta {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    color: var(--color-text-secondary);
+}
+
+.liveSprintBackdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 48;
+    background: var(--scrim-backdrop, light-dark(rgb(15 23 42 / 0.36), rgb(0 0 0 / 45%)));
+}
+
+.liveSprintDrawer {
+    position: fixed;
+    inset: 0 0 0 auto;
+    z-index: 49;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    width: min(100%, 512px);
+    height: 100dvh;
+    border-inline-start: 1px solid light-dark(var(--line-subtle), #2a2b2f);
+    background: light-dark(var(--surface-panel, var(--color-card)), #141518);
+    color: var(--color-text);
+    box-shadow: -20px 0 48px rgb(0 0 0 / 38%);
+}
+
+.liveSprintDrawerBody {
+    display: grid;
+    align-content: start;
+    gap: 16px;
+    padding: 18px 20px 24px;
+    overflow-y: auto;
+}
+
+.liveSprintToolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.liveSprintMetrics {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin: 0;
+}
+
+.liveSprintMetrics > div {
+    display: grid;
+    gap: 4px;
+    padding: 12px;
+    border: 1px solid light-dark(var(--line-subtle), #2a2b2f);
+    border-radius: 10px;
+    background: light-dark(var(--surface-canvas), #1b1c20);
+}
+
+.liveSprintMetrics dt {
+    font-size: 11px;
+    color: var(--color-text-secondary);
+}
+
+.liveSprintMetrics dd {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+.liveSprintCardSection {
+    display: grid;
+    gap: 10px;
+    padding: 14px;
+    border: 1px solid light-dark(var(--line-subtle), #2a2b2f);
+    border-radius: 10px;
+    background: light-dark(var(--surface-canvas), #1b1c20);
+}
+
+.liveSprintCardSection h3 {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.liveSprintCardSection p {
+    margin: 0;
+    color: var(--color-text-secondary);
+    font-size: 13px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.liveSprintItemsList {
+    display: grid;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.liveSprintItemRow {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 10px;
+    border: 1px solid light-dark(var(--line-subtle), #2a2b2f);
+    border-radius: 8px;
+    background: var(--color-card);
+}
+
+.liveSprintItemLink {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    color: var(--color-text);
+    text-decoration: none;
+    font-size: 13px;
+}
+
+.liveSprintItemLink:hover {
+    text-decoration: underline;
+}
+
+.liveSprintItemLink span:last-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.liveSprintItemActions {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+}
+
+.liveSprintAddForm {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+    margin-top: 4px;
+}
+
+.liveSprintAddForm select,
+.liveSprintFormField input,
+.liveSprintFormField textarea {
+    width: 100%;
+    min-height: 36px;
+    padding: 6px 10px;
+    border: 1px solid light-dark(var(--line-subtle), #2a2b2f);
+    border-radius: 8px;
+    background: var(--color-card);
+    color: var(--color-text);
+    font: inherit;
+    font-size: 13px;
+}
+
+.liveSprintFormField {
+    display: grid;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--color-text-secondary);
+}
+
+.liveQualityGate {
+    display: grid;
+    gap: 8px;
+    font-size: 12px;
+}
+
+.liveQualityGate dl {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin: 0;
+}
+
+.liveQualityGate dt {
+    color: var(--color-text-secondary);
+    font-size: 11px;
+}
+
+.liveQualityGate dd {
+    margin: 2px 0 0;
+    font-weight: 600;
+}
+
 

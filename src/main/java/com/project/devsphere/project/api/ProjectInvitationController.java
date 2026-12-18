@@ -4,6 +4,7 @@ import com.project.devsphere.identity.application.SessionService.Principal;
 import com.project.devsphere.identity.domain.ProjectRole;
 import com.project.devsphere.project.application.ProjectInvitationService;
 import com.project.devsphere.project.application.ProjectInvitationService.Invitation;
+import com.project.devsphere.project.application.ProjectInvitationService.ReceivedInvitation;
 import com.project.devsphere.workspace.application.WorkspaceProjectException;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
@@ -62,6 +63,11 @@ public class ProjectInvitationController {
     public ResponseEntity<Invitation> resend(@AuthenticationPrincipal Principal caller, @PathVariable UUID workspaceId,
                                              @PathVariable UUID projectId, @PathVariable UUID id) {
         return response(HttpStatus.ACCEPTED, invitations.resend(caller, workspaceId, projectId, id));
+    }
+
+    @GetMapping("/project-invitations/received")
+    public ResponseEntity<List<ReceivedInvitation>> listReceived(@AuthenticationPrincipal Principal caller) {
+        return response(HttpStatus.OK, invitations.listReceived(caller));
     }
 
     @GetMapping(RECIPIENT)

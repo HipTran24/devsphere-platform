@@ -301,3 +301,106 @@ test("Workspace owner verifies DeepSeek settings and Vietnamese localization ren
     expect(aiRuns).toEqual([{ jobType: "PROGRESS_EXPLAIN", locale: "vi" }]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
+
+test("Active Board lets PM drag Story and Task cards back and forth across all 4 columns", async ({ page }, testInfo) => {
+    const api = await projectFixture(page, "PM");
+    wireOverviewDefaults(api);
+
+    let items = [
+        {
+            id: "10101010-1111-4111-8111-111111111111",
+            itemKey: "AI-1",
+            type: "TASK",
+            workKind: "CODE",
+            title: "Blocked code task",
+            status: "TO_DO",
+            isBlocked: true,
+            blockedReason: "Waiting on schema",
+            priority: "HIGH",
+            sprintId: sprint.id,
+            storyPoints: 5,
+            version: 0,
+        },
+        {
+            id: "20202020-2222-4222-8222-222222222222",
+            itemKey: "AI-2",
+            type: "USER_STORY",
+            workKind: "NON_CODE",
+            title: "Completed user story",
+            status: "DONE",
+            isBlocked: false,
+            priority: "MEDIUM",
+            sprintId: sprint.id,
+            storyPoints: 8,
+            version: 2,
+        },
+    ];
+    const moves = [];
+    api.set(scope + "/work-items", () => items);
+    api.set(scope + "/dependencies", []);
+    for (const row of items) {
+        api.set(`${scope}/work-items/${row.id}/board-status`, (request) => {
+            const body = request.postDataJSON();
+            moves.push({ id: row.itemKey, status: body.status, expectedVersion: body.expectedVersion });
+            items = items.map((entry) => (
+                entry.id === row.id
+                    ? { ...entry, status: body.status, version: entry.version + 1 }
+                    : entry
+            ));
+            return items.find((entry) => entry.id === row.id);
+        });
+    }
+
+    const col = (label) => page.getByRole("region", { name: new RegExp(`^${label}\\b`) });
+    async function dragCardTo(cardName, targetColumn) {
+        const card = page.getByRole("button", { name: cardName });
+        const target = col(targetColumn).getByRole("heading");
+        if (testInfo.project.name === "ai-desktop") {
+            await card.dragTo(target, {
+                sourcePosition: { x: 20, y: 16 },
+                targetPosition: { x: 12, y: 10 },
+            });
+        } else {
+            const dataTransfer = await page.evaluateHandle(() => new DataTransfer());
+            await card.dispatchEvent("dragstart", { dataTransfer });
+            await target.dispatchEvent("dragover", { dataTransfer });
+            await target.dispatchEvent("drop", { dataTransfer });
+            await card.dispatchEvent("dragend", { dataTransfer });
+        }
+    }
+
+    await page.goto(`${current}?section=board`);
+    await expect(col("To do").getByRole("button", { name: /Blocked code task/ })).toBeVisible();
+    await expect(col("Done").getByRole("button", { name: /Completed user story/ })).toBeVisible();
+    await expect(col("To do").getByRole("button", { name: /Blocked code task/ })).toHaveAttribute("draggable", "true");
+    await expect(col("Done").getByRole("button", { name: /Completed user story/ })).toHaveAttribute("draggable", "true");
+
+    // Drag Task directly To do -> Done -> In review -> To do
+    await dragCardTo(/Blocked code task/, "Done");
+    await expect(col("Done").getByRole("button", { name: /Blocked code task/ })).toBeVisible();
+
+    await dragCardTo(/Blocked code task/, "In review");
+    await expect(col("In review").getByRole("button", { name: /Blocked code task/ })).toBeVisible();
+
+    await dragCardTo(/Blocked code task/, "To do");
+    await expect(col("To do").getByRole("button", { name: /Blocked code task/ })).toBeVisible();
+
+    // Drag User Story out of Done -> In progress -> In review -> Done
+    await dragCardTo(/Completed user story/, "In progress");
+    await expect(col("In progress").getByRole("button", { name: /Completed user story/ })).toBeVisible();
+
+    await dragCardTo(/Completed user story/, "In review");
+    await expect(col("In review").getByRole("button", { name: /Completed user story/ })).toBeVisible();
+
+    await dragCardTo(/Completed user story/, "Done");
+    await expect(col("Done").getByRole("button", { name: /Completed user story/ })).toBeVisible();
+
+    expect(moves).toEqual([
+        { id: "AI-1", status: "DONE", expectedVersion: 0 },
+        { id: "AI-1", status: "IN_REVIEW", expectedVersion: 1 },
+        { id: "AI-1", status: "TO_DO", expectedVersion: 2 },
+        { id: "AI-2", status: "IN_PROGRESS", expectedVersion: 2 },
+        { id: "AI-2", status: "IN_REVIEW", expectedVersion: 3 },
+        { id: "AI-2", status: "DONE", expectedVersion: 4 },
+    ]);
+});

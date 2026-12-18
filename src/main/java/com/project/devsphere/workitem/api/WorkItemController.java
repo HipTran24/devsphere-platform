@@ -172,6 +172,24 @@ public class WorkItemController {
                 .body(response);
     }
 
+    @PatchMapping("/work-items/{workItemId}/board-status")
+    public ResponseEntity<WorkItemResponse> moveBoardStatus(
+            @AuthenticationPrincipal SessionService.Principal principal,
+            @PathVariable UUID workspaceId,
+            @PathVariable UUID projectId,
+            @PathVariable UUID workItemId,
+            @Valid @RequestBody TransitionStatusRequest request) {
+
+        if (principal == null) {
+            throw WorkspaceProjectException.accessDenied("Authentication required");
+        }
+
+        WorkItemResponse response = workItemService.moveBoardStatus(principal, workspaceId, projectId, workItemId, request);
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(response);
+    }
+
     @PostMapping("/work-items/{workItemId}/accept")
     public ResponseEntity<WorkItemResponse> acceptWorkItem(
             @AuthenticationPrincipal SessionService.Principal principal,

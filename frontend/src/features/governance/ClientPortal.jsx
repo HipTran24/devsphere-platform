@@ -1,22 +1,55 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
-    ArrowLeft, CalendarCheck2, CheckCircle2, Clock3, Download,
-    FileSpreadsheet, MessageSquare, ShieldCheck, TrendingUp, TriangleAlert,
+    ArrowLeft,
+    Calendar,
+    CalendarCheck2,
+    Check,
+    ChevronRight,
+    Clock,
+    Diamond,
+    Download,
+    MessageSquare,
+    MessageSquareText,
+    RefreshCw,
+    ShieldCheck,
+    TriangleAlert,
 } from "lucide-react";
+import { apiFetch } from "../../lib/api-client";
+import { useLocale } from "../appearance/LocaleProvider";
 import { downloadReport, projectToolsPath, saveReportDownload } from "../project/tools/tools-api";
 import { useToolsAction } from "../project/tools/tools-ui";
-import { useLocale } from "../appearance/LocaleProvider";
-import { apiFetch } from "../../lib/api-client";
 import { deadlineReviewHref } from "./deadline-review-api";
 import useResource from "./useResource";
 import { displayStatus, ResourceState } from "./WorkflowState";
 import styles from "./ClientPortal.module.css";
 
-const RING_RADIUS = 54;
+const RING_RADIUS = 50;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
+
+const REVIEW_FILTERS = [
+    ["PENDING_REVIEW", "Awaiting review"],
+    ["ACCEPTED", "Accepted"],
+    ["CHANGES_REQUESTED", "Changes requested"],
+    ["SCHEDULED", "Scheduled"],
+];
+
+function normalizeGateStatus(milestone) {
+    const raw = milestone?.acceptanceStatus || milestone?.status || "";
+    if (raw === "ACCEPTED") return "ACCEPTED";
+    if (raw === "CHANGES_REQUESTED" || raw === "REJECTED") return "CHANGES_REQUESTED";
+    if (raw === "PENDING_REVIEW" || raw === "READY_FOR_ACCEPTANCE") return "PENDING_REVIEW";
+    return "SCHEDULED";
+}
+
+function gateStatusLabel(gate) {
+    if (gate === "ACCEPTED") return "Accepted";
+    if (gate === "CHANGES_REQUESTED") return "Changes requested";
+    if (gate === "PENDING_REVIEW") return "Awaiting review";
+    return "Scheduled";
+}
 
 function dayDelta(dueDate, forecastDate) {
     const due = Date.parse(dueDate);
@@ -33,10 +66,10 @@ function statusTone(status) {
 }
 
 function fallbackPctForMilestone(milestone) {
-    const acc = milestone.acceptanceStatus || milestone.status;
-    if (acc === "ACCEPTED" || milestone.status === "ACCEPTED") return 100;
-    if (acc === "PENDING_REVIEW" || milestone.status === "READY_FOR_ACCEPTANCE") return 85;
-    if (acc === "CHANGES_REQUESTED") return 70;
+    const gate = normalizeGateStatus(milestone);
+    if (gate === "ACCEPTED") return 100;
+    if (gate === "PENDING_REVIEW") return 85;
+    if (gate === "CHANGES_REQUESTED") return 70;
     if (milestone.status === "IN_PROGRESS") return 50;
     if (milestone.status === "AT_RISK" || milestone.status === "DELAYED") return 45;
     return 15;
@@ -67,13 +100,13 @@ function DonutRing({ centerValue, centerLabel, segments, ariaLabel }) {
     return (
         <div className={styles.donutLayout}>
             <div className={styles.donutWrap} role="img" aria-label={ariaLabel}>
-                <svg className={styles.donutSvg} viewBox="0 0 140 140" aria-hidden="true">
-                    <circle className={styles.donutTrack} cx="70" cy="70" r={RING_RADIUS} />
+                <svg className={styles.donutSvg} viewBox="0 0 132 132" aria-hidden="true">
+                    <circle className={styles.donutTrack} cx="66" cy="66" r={RING_RADIUS} />
                     {arcs.map((arc) => (
                         <circle
                             key={arc.key}
-                            cx="70"
-                            cy="70"
+                            cx="66"
+                            cy="66"
                             r={RING_RADIUS}
                             fill="none"
                             stroke={arc.color}
@@ -111,30 +144,345 @@ function DonutRing({ centerValue, centerLabel, segments, ariaLabel }) {
     );
 }
 
-function Roadmap({ overview, base, scope, slug, canReview, reload, chatHref, projectHref }) {
-    const { t, formatDate, formatNumber, formatPercent, translateError } = useLocale();
-    const deadlines = useResource(canReview ? scope + "/plan-proposals/pending-deadline-reviews" : null);
-    const download = useToolsAction();
-    const [downloadNotice, setDownloadNotice] = useState("");
-    const [selection, setSelection] = useState(null);
-    const [pending, setPending] = useState(false);
-    const [message, setMessage] = useState("");
-    const [error, setError] = useState("");
+function PortalSummary({ awaitingCount, acceptedCount, changesRequestedCount }) {
+    const { formatNumber, t } = useLocale();
+    return (
+        <dl className={styles.clientSummary} aria-label={t("Published milestone status")}>
+            <div data-tone="amber">
+                <dt>
+                    <Clock size={15} aria-hidden="true" />
+                    {t("Awaiting review")}
+                </dt>
+                <dd>{formatNumber(awaitingCount)}</dd>
+            </div>
+            <div data-tone="emerald">
+                <dt>
+                    <Check size={15} aria-hidden="true" />
+                    {t("Accepted")}
+                </dt>
+                <dd>{formatNumber(acceptedCount)}</dd>
+            </div>
+            <div data-tone="rose">
+                <dt>
+                    <MessageSquareText size={15} aria-hidden="true" />
+                    {t("Changes requested")}
+                </dt>
+                <dd>{formatNumber(changesRequestedCount)}</dd>
+            </div>
+        </dl>
+    );
+}
+
+function ConfirmMilestoneReviewDialog({ milestone, decision, comment, pending, error, onCancel, onConfirm }) {
+    const { t } = useLocale();
     const dialog = useRef(null);
+    const titleId = useId();
+    const descriptionId = useId();
+    const requestingChanges = decision === "CHANGES_REQUESTED";
+
+    useLayoutEffect(() => {
+        const element = dialog.current;
+        element.showModal();
+        return () => element.close();
+    }, []);
+
+    return (
+        <dialog
+            ref={dialog}
+            className={styles.clientConfirm}
+            aria-labelledby={titleId}
+            aria-describedby={descriptionId}
+            onCancel={(event) => {
+                event.preventDefault();
+                if (!pending) onCancel();
+            }}
+        >
+            <form
+                onSubmit={(event) => {
+                    event.preventDefault();
+                    void onConfirm();
+                }}
+                aria-busy={pending}
+            >
+                <h3 id={titleId}>
+                    {t(requestingChanges ? "Confirm change request" : "Confirm acceptance")}
+                </h3>
+                <p id={descriptionId}>
+                    {t(requestingChanges
+                        ? "Your comment will be sent to the project manager."
+                        : "Confirm that the published deliverables are ready for acceptance.")}
+                </p>
+                <div className={styles.clientConfirmMilestone}>
+                    {milestone.code && <small>{milestone.code}</small>}
+                    <strong>{milestone.name}</strong>
+                </div>
+                {comment.trim() && (
+                    <div className={styles.clientConfirmComment}>
+                        <small>{t("Your comment")}</small>
+                        <p className={styles.publicText}>{comment.trim()}</p>
+                    </div>
+                )}
+                {error && <p className={styles.errorText} role="alert">{error}</p>}
+                <div className={styles.clientActions}>
+                    <button
+                        type="button"
+                        className={styles.secondaryAction}
+                        disabled={pending}
+                        onClick={onCancel}
+                    >
+                        {t("Cancel")}
+                    </button>
+                    <button
+                        type="submit"
+                        className={styles.primaryAction}
+                        disabled={pending}
+                    >
+                        {t(requestingChanges
+                            ? (pending ? "Sending…" : "Send request")
+                            : (pending ? "Confirming…" : "Confirm acceptance"))}
+                    </button>
+                </div>
+            </form>
+        </dialog>
+    );
+}
+
+function PublishedMilestoneCard({ row, base, canReview, onReviewed }) {
+    const { formatDate, formatNumber, formatPercent, t, translateError } = useLocale();
+    const { milestone, delta, progressPercent, totalDeliverables, donePct, verifyPct, activePct } = row;
+    const gate = normalizeGateStatus(milestone);
+    const varianceMode = delta === null || delta === 0 ? "on" : delta < 0 ? "ahead" : "late";
+    const commentId = useId();
+    const [comment, setComment] = useState("");
+    const [decisionToConfirm, setDecisionToConfirm] = useState(null);
+    const [pending, setPending] = useState(false);
+    const [error, setError] = useState("");
     const busy = useRef(false);
 
+    async function submitDecision() {
+        if (busy.current || !decisionToConfirm) return;
+        const trimmed = comment.trim();
+        if (decisionToConfirm === "CHANGES_REQUESTED" && !trimmed) {
+            setError(t("Describe the changes you need."));
+            return;
+        }
+        busy.current = true;
+        setPending(true);
+        setError("");
+        try {
+            await apiFetch(`${base}/milestones/${encodeURIComponent(milestone.id)}/review`, {
+                method: "POST",
+                body: { decision: decisionToConfirm, comments: trimmed || null },
+            });
+            const notice = decisionToConfirm === "ACCEPTED" ? "Milestone accepted." : "Changes requested.";
+            setDecisionToConfirm(null);
+            setComment("");
+            onReviewed(notice);
+        } catch (failure) {
+            setError(translateError(failure, failure.message));
+        } finally {
+            busy.current = false;
+            setPending(false);
+        }
+    }
+
+    return (
+        <article className={styles.clientCard} aria-label={milestone.name}>
+            <div className={styles.clientDetailHeader}>
+                <div>
+                    {milestone.code && <small>{milestone.code}</small>}
+                    <h2>{milestone.name}</h2>
+                </div>
+                <div className={styles.badgeRow}>
+                    <span role="status" className={styles.clientStatus} data-accepted={gate === "ACCEPTED"}>
+                        {gate === "ACCEPTED" && <Check size={14} aria-hidden="true" />}
+                        {t(gateStatusLabel(gate))}
+                    </span>
+                    {delta !== null && (
+                        <span className={styles.variancePill} data-variance={varianceMode}>
+                            <CalendarCheck2 size={12} aria-hidden="true" />
+                            {delta === 0
+                                ? t("On schedule")
+                                : delta > 0
+                                    ? t("+{days}d forecast", { days: formatNumber(delta) })
+                                    : t("{days}d ahead", { days: formatNumber(Math.abs(delta)) })}
+                        </span>
+                    )}
+                </div>
+            </div>
+
+            <dl className={styles.dates}>
+                <div>
+                    <dt><Calendar size={13} aria-hidden="true" /> {t("Due date")}</dt>
+                    <dd data-muted={!milestone.dueDate}>
+                        {milestone.dueDate ? formatDate(milestone.dueDate) : t("Not set")}
+                    </dd>
+                </div>
+                <div>
+                    <dt><Clock size={13} aria-hidden="true" /> {t("Forecast when sent")}</dt>
+                    <dd data-muted={!milestone.forecastDate && !milestone.dueDate}>
+                        {milestone.forecastDate
+                            ? formatDate(milestone.forecastDate)
+                            : milestone.dueDate
+                                ? formatDate(milestone.dueDate)
+                                : t("Not available")}
+                    </dd>
+                </div>
+                {milestone.acceptedAt && (
+                    <div>
+                        <dt><Check size={13} aria-hidden="true" /> {t("Accepted on")}</dt>
+                        <dd>{formatDate(milestone.acceptedAt)}</dd>
+                    </div>
+                )}
+            </dl>
+
+            <section className={styles.clientSection}>
+                <div className={styles.chartHeader}>
+                    <h3>{t("Delivery progress")}</h3>
+                    <strong>{formatPercent(progressPercent / 100, 0)}</strong>
+                </div>
+                <div className={styles.stackedTrack} aria-hidden="true">
+                    {donePct > 0 && <div className={styles.segmentDone} style={{ width: `${donePct}%` }} />}
+                    {verifyPct > 0 && <div className={styles.segmentVerify} style={{ width: `${verifyPct}%` }} />}
+                    {activePct > 0 && <div className={styles.segmentProgress} style={{ width: `${activePct}%` }} />}
+                </div>
+                {totalDeliverables > 0 && (
+                    <small className={styles.mutedText}>
+                        {t("{completed}/{total} completed · {active} in progress", {
+                            completed: formatNumber(row.completedDeliverables),
+                            total: formatNumber(totalDeliverables),
+                            active: formatNumber(row.inFlightDeliverables),
+                        })}
+                    </small>
+                )}
+            </section>
+
+            {milestone.description && (
+                <section className={styles.clientSection}>
+                    <h3>{t("Description")}</h3>
+                    <p className={styles.publicText}>{milestone.description}</p>
+                </section>
+            )}
+
+            {error && !decisionToConfirm && <p className={styles.errorText} role="alert">{error}</p>}
+
+            {canReview && milestone.acceptanceStatus !== "ACCEPTED" && (
+                <section className={`${styles.clientSection} ${styles.clientResponse}`} aria-busy={pending}>
+                    <label htmlFor={`${commentId}-input`}>{t("Your review")}</label>
+                    <textarea
+                        id={`${commentId}-input`}
+                        rows={3}
+                        value={comment}
+                        maxLength={1500}
+                        disabled={pending}
+                        aria-describedby={commentId}
+                        placeholder={t("Add a comment")}
+                        onChange={(event) => {
+                            setComment(event.target.value);
+                            if (error) setError("");
+                        }}
+                    />
+                    <small id={commentId}>{t("A comment is required to request changes.")}</small>
+                    <div className={styles.clientActions}>
+                        <button
+                            type="button"
+                            className={styles.secondaryAction}
+                            disabled={pending}
+                            onClick={() => {
+                                if (!comment.trim()) {
+                                    setError(t("Describe the changes you need."));
+                                    return;
+                                }
+                                setError("");
+                                setDecisionToConfirm("CHANGES_REQUESTED");
+                            }}
+                        >
+                            {t("Request changes")}
+                        </button>
+                        <button
+                            type="button"
+                            className={styles.primaryAction}
+                            disabled={pending}
+                            onClick={() => {
+                                setError("");
+                                setDecisionToConfirm("ACCEPTED");
+                            }}
+                        >
+                            <Check size={15} aria-hidden="true" />
+                            <span>{t("Accept")}</span>
+                        </button>
+                    </div>
+
+                    {decisionToConfirm && (
+                        <ConfirmMilestoneReviewDialog
+                            milestone={milestone}
+                            decision={decisionToConfirm}
+                            comment={comment}
+                            pending={pending}
+                            error={error}
+                            onCancel={() => {
+                                setDecisionToConfirm(null);
+                                setError("");
+                            }}
+                            onConfirm={submitDecision}
+                        />
+                    )}
+                </section>
+            )}
+
+            {milestone.acceptanceStatus === "ACCEPTED" && (
+                <section className={`${styles.clientSection} ${styles.clientResponse}`}>
+                    <h3>{t("Your review")}</h3>
+                    <div className={styles.clientReceipt}>
+                        <Check size={17} aria-hidden="true" />
+                        <div>
+                            <strong>{t("Milestone accepted")}</strong>
+                            {milestone.acceptedAt && (
+                                <time dateTime={milestone.acceptedAt}>{formatDate(milestone.acceptedAt)}</time>
+                            )}
+                        </div>
+                    </div>
+                </section>
+            )}
+        </article>
+    );
+}
+
+function Roadmap({ overview, base, scope, slug, canReview, reload, chatHref, projectHref }) {
+    const { formatDate, formatDateTime, formatNumber, formatPercent, t, translateError } = useLocale();
+    const deadlines = useResource(canReview ? `${scope}/plan-proposals/pending-deadline-reviews` : null);
+    const download = useToolsAction();
+    const [downloadNotice, setDownloadNotice] = useState("");
+    const [message, setMessage] = useState("");
+    const [activeSection, setActiveSection] = useState("milestones");
+    const [statusFilter, setStatusFilter] = useState("");
+    const [selection, setSelection] = useState({ id: null, showDetails: false });
+    const [refreshCount, setRefreshCount] = useState(0);
+    const filterSelectId = useId();
+    const listRef = useRef(null);
+
     useEffect(() => {
-        if (selection) dialog.current?.showModal();
-    }, [selection]);
+        function syncFromHash() {
+            if (window.location.hash === "#client-reports") {
+                setActiveSection("reports");
+            } else if (window.location.hash === "#client-roadmap" || window.location.hash === "#client-analytics") {
+                setActiveSection("milestones");
+            }
+        }
+        syncFromHash();
+        window.addEventListener("hashchange", syncFromHash);
+        return () => window.removeEventListener("hashchange", syncFromHash);
+    }, []);
 
     const analytics = useMemo(() => {
         const list = overview.milestones || [];
         const published = overview.publishedMilestonesCount ?? list.length;
-        const accepted = overview.acceptedMilestonesCount ?? 0;
+        const accepted = overview.acceptedMilestonesCount
+            ?? list.filter((m) => normalizeGateStatus(m) === "ACCEPTED").length;
         const contractRatio = published > 0 ? accepted / published : 0;
 
-        const pendingReview = list.filter((m) => (m.acceptanceStatus || m.status) === "PENDING_REVIEW").length;
-        const changesRequested = list.filter((m) => m.acceptanceStatus === "CHANGES_REQUESTED").length;
+        const pendingReview = list.filter((m) => normalizeGateStatus(m) === "PENDING_REVIEW").length;
+        const changesRequested = list.filter((m) => normalizeGateStatus(m) === "CHANGES_REQUESTED").length;
         const scheduledCount = Math.max(0, published - accepted - pendingReview - changesRequested);
 
         let aheadCount = 0;
@@ -189,6 +537,7 @@ function Roadmap({ overview, base, scope, slug, canReview, reload, chatHref, pro
 
             return {
                 milestone: m,
+                gate: normalizeGateStatus(m),
                 delta: dayDelta(m.dueDate, m.forecastDate),
                 progressPercent: pct,
                 totalDeliverables: total,
@@ -223,51 +572,41 @@ function Roadmap({ overview, base, scope, slug, canReview, reload, chatHref, pro
         };
     }, [overview]);
 
-    function start(milestone, decision) {
-        setSelection({ milestone, decision });
-        setError("");
-    }
+    const visibleRows = useMemo(() => {
+        return [...analytics.milestoneRows]
+            .filter((row) => !statusFilter || row.gate === statusFilter)
+            .sort((first, second) =>
+                (first.milestone.dueDate ?? "9999-12-31").localeCompare(second.milestone.dueDate ?? "9999-12-31")
+                || String(first.milestone.code ?? "").localeCompare(String(second.milestone.code ?? "")));
+    }, [analytics.milestoneRows, statusFilter]);
+
+    const activeRow = visibleRows.find((row) => row.milestone.id === selection.id)
+        ?? visibleRows.find((row) => row.gate === "PENDING_REVIEW")
+        ?? visibleRows[0]
+        ?? null;
+    const showMobileDetails = Boolean(selection.showDetails && activeRow && activeRow.milestone.id === selection.id);
 
     function downloadPublishedReport(report, format) {
-        setDownloadNotice(t("Downloading {format}…", { format }));
-        download.run((signal) => downloadReport(scope, report.id, format, signal, { clientView: true }), (file) => {
-            saveReportDownload(file);
-            setDownloadNotice(t("{format} download started.", { format }));
-        }, () => setDownloadNotice(""));
+        const label = format === "XLSX" ? t("Excel") : "PDF";
+        setDownloadNotice(t("Downloading {format}…", { format: label }));
+        download.run(
+            (signal) => downloadReport(scope, report.id, format, signal, { clientView: true }),
+            (file) => {
+                saveReportDownload(file);
+                setDownloadNotice(t("{format} download started.", { format: label }));
+            },
+            () => setDownloadNotice(""),
+        );
     }
-
-    async function send(event) {
-        event.preventDefault();
-        if (busy.current || !selection) return;
-        const comments = new FormData(event.currentTarget).get("comments").trim();
-        if (selection.decision === "CHANGES_REQUESTED" && !comments) {
-            setError(t("Describe the changes you need."));
-            return;
-        }
-        busy.current = true;
-        setPending(true);
-        setError("");
-        try {
-            await apiFetch(base + "/milestones/" + encodeURIComponent(selection.milestone.id) + "/review", {
-                method: "POST", body: { decision: selection.decision, comments: comments || null },
-            });
-            dialog.current?.close();
-            setMessage(selection.decision === "ACCEPTED" ? "Milestone accepted." : "Changes requested.");
-            reload();
-        } catch (failure) {
-            setError(translateError(failure, failure.message));
-        } finally {
-            busy.current = false;
-            setPending(false);
-        }
-    }
-
-    const pendingDeadlinesCount = deadlines.data?.length || 0;
 
     return (
         <>
             <header className={styles.heroBanner}>
                 <div className={styles.heroIdentity}>
+                    <span className={styles.clientBrandEyebrow}>
+                        <Diamond size={13} fill="currentColor" aria-hidden="true" />
+                        <span>DevSphere · {t("Client Delivery Portal")}</span>
+                    </span>
                     <div className={styles.badgeRow}>
                         {overview.projectKey && <span className={styles.keyPill}>{overview.projectKey}</span>}
                         {overview.status && (
@@ -277,25 +616,21 @@ function Roadmap({ overview, base, scope, slug, canReview, reload, chatHref, pro
                         )}
                         <span className={styles.healthPill} data-health={analytics.atRisk ? "at-risk" : "on-track"}>
                             {analytics.atRisk
-                                ? <TriangleAlert size={14} aria-hidden="true" />
-                                : <ShieldCheck size={14} aria-hidden="true" />}
+                                ? <TriangleAlert size={13} aria-hidden="true" />
+                                : <ShieldCheck size={13} aria-hidden="true" />}
                             {t(analytics.atRisk ? "Schedule attention needed" : "Contract on track")}
                         </span>
                     </div>
                     <h1 className={styles.heroTitle}>{overview.projectName}</h1>
                     {overview.objective && <p className={styles.heroObjective}>{overview.objective}</p>}
-                    <div className={styles.heroMeta}>
-                        <span>
-                            <ShieldCheck size={14} aria-hidden="true" />
-                            {t("Client Delivery Portal")}
-                        </span>
-                        {overview.committedDeadline && (
+                    {overview.committedDeadline && (
+                        <div className={styles.heroMeta}>
                             <span>
                                 <CalendarCheck2 size={14} aria-hidden="true" />
                                 {t("Committed deadline")}: <strong>{formatDate(overview.committedDeadline)}</strong>
                             </span>
-                        )}
-                    </div>
+                        </div>
+                    )}
                 </div>
 
                 <div className={styles.heroActions}>
@@ -306,494 +641,332 @@ function Roadmap({ overview, base, scope, slug, canReview, reload, chatHref, pro
                         </Link>
                     )}
                     {chatHref && (
-                        <Link className={styles.primaryAction} href={chatHref}>
+                        <Link className={styles.secondaryAction} href={chatHref}>
                             <MessageSquare size={15} aria-hidden="true" />
                             <span>{t("Project chat")}</span>
                         </Link>
                     )}
+                    <button
+                        type="button"
+                        className={`${styles.secondaryAction} ${styles.clientRefresh}`}
+                        onClick={() => {
+                            setRefreshCount((count) => count + 1);
+                            reload();
+                        }}
+                    >
+                        <RefreshCw
+                            key={refreshCount}
+                            className={refreshCount ? styles.clientSpinning : undefined}
+                            size={14}
+                            aria-hidden="true"
+                        />
+                        <span>{t("Refresh")}</span>
+                    </button>
                 </div>
             </header>
 
-            <dl className={styles.kpiGrid} aria-label={t("Contract summary")}>
-                <div className={styles.kpiCard}>
-                    <div className={styles.kpiTop}>
-                        <dt>{t(analytics.hasDeliverables ? "Estimated progress by status" : "Overall delivery progress")}</dt>
-                        <span className={styles.kpiIcon} data-tone="blue" aria-hidden="true">
-                            <TrendingUp size={16} />
-                        </span>
-                    </div>
-                    <dd className={styles.kpiValue}>{formatPercent(analytics.deliveryRatio, 0)}</dd>
-                    <div className={styles.barTrack} aria-hidden="true">
-                        <div className={styles.barFillBlue} style={{ width: `${Math.round(analytics.deliveryRatio * 100)}%` }} />
-                    </div>
-                    <p className={styles.kpiMeta}>
-                        {analytics.hasDeliverables
-                            ? t("{completed} of {total} deliverables completed", {
-                                completed: formatNumber(analytics.completedDeliverables),
-                                total: formatNumber(analytics.totalDeliverables),
-                            })
-                            : t("{accepted} of {published} published milestones accepted", {
-                                accepted: formatNumber(analytics.accepted),
-                                published: formatNumber(analytics.published),
-                            })}
-                    </p>
-                </div>
-
-                <div className={styles.kpiCard}>
-                    <div className={styles.kpiTop}>
-                        <dt>{t("Contract completion")}</dt>
-                        <span className={styles.kpiIcon} aria-hidden="true">
-                            <CheckCircle2 size={16} />
-                        </span>
-                    </div>
-                    <dd className={styles.kpiValue}>{formatPercent(analytics.contractRatio, 0)}</dd>
-                    <div className={styles.barTrack} aria-hidden="true">
-                        <div className={styles.barFillTeal} style={{ width: `${Math.round(analytics.contractRatio * 100)}%` }} />
-                    </div>
-                    <p className={styles.kpiMeta}>
-                        {t("Accepted milestones")}: {formatNumber(analytics.accepted)} / {formatNumber(analytics.published)}
-                    </p>
-                </div>
-
-                <div className={styles.kpiCard}>
-                    <div className={styles.kpiTop}>
-                        <dt>{t("Pending client review")}</dt>
-                        <span className={styles.kpiIcon} data-tone="amber" aria-hidden="true">
-                            <Clock3 size={16} />
-                        </span>
-                    </div>
-                    <dd className={styles.kpiValue}>{formatNumber(analytics.pendingReview + pendingDeadlinesCount)}</dd>
-                    <div className={styles.barTrack} aria-hidden="true">
-                        <div
-                            className={styles.barFillAmber}
-                            style={{ width: `${analytics.published > 0 ? Math.min(100, Math.round((analytics.pendingReview / analytics.published) * 100)) : 0}%` }}
-                        />
-                    </div>
-                    <p className={styles.kpiMeta}>
-                        {analytics.pendingReview > 0
-                            ? t("{count} milestones ready for acceptance", { count: formatNumber(analytics.pendingReview) })
-                            : t("All submitted milestones reviewed")}
-                    </p>
-                </div>
-
-                <div className={styles.kpiCard}>
-                    <div className={styles.kpiTop}>
-                        <dt>{t("Published reports")}</dt>
-                        <span className={styles.kpiIcon} data-tone="violet" aria-hidden="true">
-                            <FileSpreadsheet size={16} />
-                        </span>
-                    </div>
-                    <dd className={styles.kpiValue}>{formatNumber(analytics.reportsCount)}</dd>
-                    <div className={styles.barTrack} aria-hidden="true">
-                        <div className={styles.barFillTeal} style={{ width: analytics.reportsCount > 0 ? "100%" : "12%" }} />
-                    </div>
-                    <p className={styles.kpiMeta}>
-                        {overview.committedDeadline
-                            ? `${t("Committed deadline")}: ${formatDate(overview.committedDeadline)}`
-                            : t("PDF & XLSX executive exports")}
-                    </p>
-                </div>
-            </dl>
-
-            <section id="client-analytics" className={styles.analyticsSection} aria-label={t("Project progress analytics")}>
-                <div className={styles.sectionHeading}>
-                    <div>
-                        <h2>{t("Project progress analytics")}</h2>
-                        <p>{t("Visual breakdown of deliverable execution, milestone sign-off gates, and schedule adherence.")}</p>
-                    </div>
-                </div>
-
-                <div className={styles.chartsGrid}>
-                    <article className={styles.chartCard}>
-                        <div className={styles.chartHeader}>
-                            <div>
-                                <h3>{t("Deliverable execution progress")}</h3>
-                                <p>{t(analytics.hasDeliverables
-                                    ? "Each completed deliverable counts as 100%, in verification as 75%, in execution as 45% and planned as 0%."
-                                    : "Completion distribution across published contract deliverables")}</p>
-                            </div>
-                            <span className={styles.statusPill} data-tone="emerald">
-                                {formatNumber(analytics.totalDeliverables)} {t("deliverables")}
-                            </span>
-                        </div>
-                        <DonutRing
-                            centerValue={formatPercent(analytics.deliveryRatio, 0)}
-                            centerLabel={t("Execution")}
-                            ariaLabel={t("Deliverable execution progress")}
-                            segments={[
-                                { key: "done", label: t("Completed"), count: analytics.completedDeliverables, color: "var(--cp-emerald)" },
-                                { key: "verify", label: t("In verification"), count: analytics.inVerificationDeliverables, color: "var(--cp-cyan)" },
-                                { key: "active", label: t("In execution"), count: analytics.inProgressDeliverables, color: "var(--cp-blue)" },
-                                { key: "planned", label: t("Planned scope"), count: analytics.plannedDeliverables, color: "var(--cp-violet)" },
-                            ]}
-                        />
-                    </article>
-
-                    <article className={styles.chartCard}>
-                        <div className={styles.chartHeader}>
-                            <div>
-                                <h3>{t("Contract milestone gates")}</h3>
-                                <p>{t("Client acceptance status and forecast schedule health")}</p>
-                            </div>
-                            <span className={styles.statusPill}>
-                                {formatNumber(analytics.accepted)} / {formatNumber(analytics.published)} {t("Accepted").toLowerCase()}
-                            </span>
-                        </div>
-                        <DonutRing
-                            centerValue={formatPercent(analytics.contractRatio, 0)}
-                            centerLabel={t("Accepted")}
-                            ariaLabel={t("Contract milestone gates")}
-                            segments={[
-                                { key: "accepted", label: t("Accepted"), count: analytics.accepted, color: "var(--cp-emerald)" },
-                                { key: "review", label: t("Pending client review"), count: analytics.pendingReview, color: "var(--cp-amber)" },
-                                { key: "changes", label: t("Changes requested"), count: analytics.changesRequested, color: "var(--cp-rose)" },
-                                { key: "scheduled", label: t("Scheduled"), count: analytics.scheduledCount, color: "var(--cp-blue)" },
-                            ]}
-                        />
-                        <div className={styles.varianceSummaryStrip}>
-                            <div className={styles.varianceStat}>
-                                <span>{t("Ahead of schedule")}</span>
-                                <strong>{formatNumber(analytics.aheadCount)}</strong>
-                            </div>
-                            <div className={styles.varianceStat}>
-                                <span>{t("On schedule")}</span>
-                                <strong>{formatNumber(analytics.onScheduleCount)}</strong>
-                            </div>
-                            <div className={styles.varianceStat}>
-                                <span>{t("Forecast variance")}</span>
-                                <strong>{formatNumber(analytics.lateCount)}</strong>
-                            </div>
-                        </div>
-                    </article>
-
-                    {analytics.milestoneRows.length > 0 && (
-                        <article className={`${styles.chartCard} ${styles.chartCardWide}`}>
-                            <div className={styles.chartHeader}>
-                                <div>
-                                    <h3>{t("Phase & milestone delivery progress")}</h3>
-                                    <p>{t("Progress percentage and commitment-versus-forecast comparison for each published milestone")}</p>
-                                </div>
-                            </div>
-
-                            <div className={styles.milestoneBarList}>
-                                {analytics.milestoneRows.map((row) => {
-                                    const { milestone, delta, progressPercent, totalDeliverables } = row;
-                                    const gateStatus = milestone.acceptanceStatus || milestone.status;
-                                    const varianceMode = delta === null || delta === 0 ? "on" : delta < 0 ? "ahead" : "late";
-                                    return (
-                                        <div key={milestone.id} className={styles.milestoneBarRow}>
-                                            <div className={styles.milestoneBarTop}>
-                                                <div className={styles.milestoneBarTitle}>
-                                                    {milestone.code && <span className={styles.keyPill}>{milestone.code}</span>}
-                                                    <strong>{milestone.name}</strong>
-                                                    <span className={styles.statusPill} data-tone={statusTone(gateStatus)}>
-                                                        {t(displayStatus(gateStatus))}
-                                                    </span>
-                                                </div>
-                                                <div className={styles.milestoneBarRight}>
-                                                    {delta !== null && (
-                                                        <span className={styles.variancePill} data-variance={varianceMode}>
-                                                            <CalendarCheck2 size={12} aria-hidden="true" />
-                                                            {delta === 0
-                                                                ? t("On schedule")
-                                                                : delta > 0
-                                                                    ? t("+{days}d forecast", { days: formatNumber(delta) })
-                                                                    : t("{days}d ahead", { days: formatNumber(Math.abs(delta)) })}
-                                                        </span>
-                                                    )}
-                                                    <span className={styles.milestonePct}>{formatPercent(progressPercent / 100, 0)}</span>
-                                                </div>
-                                            </div>
-
-                                            <div className={styles.stackedTrack} aria-hidden="true">
-                                                {row.donePct > 0 && <div className={styles.segmentDone} style={{ width: `${row.donePct}%` }} />}
-                                                {row.verifyPct > 0 && <div className={styles.segmentVerify} style={{ width: `${row.verifyPct}%` }} />}
-                                                {row.activePct > 0 && <div className={styles.segmentProgress} style={{ width: `${row.activePct}%` }} />}
-                                            </div>
-
-                                            <div className={styles.milestoneBarMeta}>
-                                                <span>
-                                                    {totalDeliverables > 0
-                                                        ? t("{completed}/{total} completed · {active} in progress", {
-                                                            completed: formatNumber(row.completedDeliverables),
-                                                            total: formatNumber(totalDeliverables),
-                                                            active: formatNumber(row.inFlightDeliverables),
-                                                        })
-                                                        : t(displayStatus(milestone.status))}
-                                                </span>
-                                                <span>
-                                                    {t("Commitment")}: <strong>{milestone.dueDate ? formatDate(milestone.dueDate) : "—"}</strong>
-                                                    {" · "}
-                                                    {t("Forecast")}: <strong>{milestone.forecastDate ? formatDate(milestone.forecastDate) : (milestone.dueDate ? formatDate(milestone.dueDate) : "—")}</strong>
-                                                </span>
-                                            </div>
-                                        </div>
-                                    );
-                                })}
-                            </div>
-                        </article>
-                    )}
-                </div>
-            </section>
-
-            <div className={styles.workspaceSplit}>
-                <section id="client-roadmap" className={styles.roadmapSection} aria-label={t("Published roadmap")}>
-                    <div className={styles.sectionHeading}>
+            {(deadlines.error || deadlines.data?.length > 0) && (
+                <section className={`${styles.panelCard} ${styles.deadlineAlertCard}`} aria-label={t("Deadline confirmation")}>
+                    <div className={styles.requestHeader}>
                         <div>
-                            <h2>{t("Published roadmap")}</h2>
-                            <p>{t("Official contractual milestones published for stakeholder tracking and sign-off.")}</p>
-                        </div>
-                    </div>
-
-                    {overview.milestones?.length ? (
-                        <ol className={styles.timelineList}>
-                            {overview.milestones.map((milestone) => {
-                                const delta = dayDelta(milestone.dueDate, milestone.forecastDate);
-                                const milestoneStatus = milestone.acceptanceStatus || milestone.status;
-                                const tone = statusTone(milestoneStatus);
-                                const varianceMode = delta === null || delta === 0 ? "on" : delta < 0 ? "ahead" : "late";
-                                return (
-                                    <li key={milestone.id} className={styles.timelineItem}>
-                                        <span className={styles.timelineDot} data-tone={tone} aria-hidden="true" />
-                                        <article className={styles.milestoneCard}>
-                                            <div className={styles.milestoneCardHead}>
-                                                <div className={styles.badgeRow}>
-                                                    {milestone.code && <span className={styles.keyPill}>{milestone.code}</span>}
-                                                    <h3>{milestone.name}</h3>
-                                                </div>
-                                                <div className={styles.badgeRow}>
-                                                    <span className={styles.statusPill} data-tone={tone}>
-                                                        {t(displayStatus(milestoneStatus))}
-                                                    </span>
-                                                    {delta !== null && (
-                                                        <span className={styles.variancePill} data-variance={varianceMode}>
-                                                            <CalendarCheck2 size={12} aria-hidden="true" />
-                                                            {delta === 0
-                                                                ? t("On schedule")
-                                                                : delta > 0
-                                                                    ? t("+{days}d forecast", { days: formatNumber(delta) })
-                                                                    : t("{days}d ahead", { days: formatNumber(Math.abs(delta)) })}
-                                                        </span>
-                                                    )}
-                                                </div>
-                                            </div>
-
-                                            {milestone.description && (
-                                                <p className={styles.milestoneDesc}>{milestone.description}</p>
-                                            )}
-
-                                            <dl className={styles.dateGrid}>
-                                                <div>
-                                                    <dt>{t("Commitment")}</dt>
-                                                    <dd>{milestone.dueDate ? formatDate(milestone.dueDate) : "—"}</dd>
-                                                </div>
-                                                <div>
-                                                    <dt>{t("Forecast")}</dt>
-                                                    <dd>{milestone.forecastDate ? formatDate(milestone.forecastDate) : (milestone.dueDate ? formatDate(milestone.dueDate) : "—")}</dd>
-                                                </div>
-                                                {milestone.acceptedAt && (
-                                                    <div>
-                                                        <dt>{t("Accepted on")}</dt>
-                                                        <dd>{formatDate(milestone.acceptedAt)}</dd>
-                                                    </div>
-                                                )}
-                                            </dl>
-
-                                            {canReview && milestone.acceptanceStatus !== "ACCEPTED" && (
-                                                <div className={styles.badgeRow}>
-                                                    <button
-                                                        type="button"
-                                                        className={styles.primaryAction}
-                                                        onClick={() => start(milestone, "ACCEPTED")}
-                                                    >
-                                                        <CheckCircle2 size={15} aria-hidden="true" />
-                                                        <span>{t("Accept milestone")}</span>
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        className={styles.secondaryAction}
-                                                        onClick={() => start(milestone, "CHANGES_REQUESTED")}
-                                                    >
-                                                        <span>{t("Request changes")}</span>
-                                                    </button>
-                                                </div>
-                                            )}
-                                        </article>
-                                    </li>
-                                );
-                            })}
-                        </ol>
-                    ) : (
-                        <div className={styles.panelCard}>
-                            <p className={styles.mutedText}>{t("No milestones have been published for this project.")}</p>
-                        </div>
-                    )}
-                </section>
-
-                <aside id="client-reports" className={styles.sideColumn} aria-label={t("Published project summary")}>
-                    {(deadlines.error || deadlines.data?.length > 0) && (
-                        <section className={`${styles.panelCard} ${styles.deadlineAlertCard}`}>
                             <h2>{t("Deadline confirmation")}</h2>
                             <p className={styles.mutedText}>
                                 {t("Your Project Manager submitted an updated delivery deadline proposal requiring client review.")}
                             </p>
-                            <ResourceState resource={deadlines}>
-                                {deadlines.data?.map(({ proposalId, proposedDeadline }) => (
-                                    <div key={proposalId}>
-                                        <Link className={styles.primaryAction} href={deadlineReviewHref(slug, proposalId)}>
-                                            {t("Review proposed deadline for {date}", { date: formatDate(proposedDeadline) })}
-                                        </Link>
-                                    </div>
-                                ))}
-                            </ResourceState>
-                        </section>
-                    )}
+                        </div>
+                    </div>
+                    <ResourceState resource={deadlines}>
+                        <div className={styles.badgeRow}>
+                            {deadlines.data?.map(({ proposalId, proposedDeadline }) => (
+                                <Link
+                                    key={proposalId}
+                                    className={styles.primaryAction}
+                                    href={deadlineReviewHref(slug, proposalId)}
+                                >
+                                    {t("Review proposed deadline for {date}", { date: formatDate(proposedDeadline) })}
+                                </Link>
+                            ))}
+                        </div>
+                    </ResourceState>
+                </section>
+            )}
 
-                    <section className={styles.panelCard}>
-                        <h2>{t("Accepted progress")}</h2>
-                        <p className={styles.mutedText}>
-                            {t("{accepted} of {published} published milestones accepted", {
-                                accepted: formatNumber(overview.acceptedMilestonesCount),
-                                published: formatNumber(overview.publishedMilestonesCount),
-                            })}
-                        </p>
-                        {overview.publishedMilestonesCount > 0 && (
-                            <>
-                                <progress
-                                    className={styles.srProgress}
-                                    aria-label={t("Accepted milestones")}
-                                    value={overview.acceptedMilestonesCount}
-                                    max={overview.publishedMilestonesCount}
-                                />
-                                <div className={styles.barTrack} aria-hidden="true">
-                                    <div
-                                        className={styles.barFillTeal}
-                                        style={{ width: `${Math.round(analytics.contractRatio * 100)}%` }}
-                                    />
+            <div className={styles.clientSectionsBar}>
+                <div className={styles.clientSections} role="group" aria-label={t("Portal section")}>
+                    <button
+                        type="button"
+                        className={styles.clientSectionTab}
+                        aria-pressed={activeSection === "milestones"}
+                        onClick={() => setActiveSection("milestones")}
+                    >
+                        {t("Milestones")}
+                        <span>{formatNumber(analytics.milestoneRows.length)}</span>
+                    </button>
+                    <button
+                        type="button"
+                        className={styles.clientSectionTab}
+                        aria-pressed={activeSection === "reports"}
+                        onClick={() => setActiveSection("reports")}
+                    >
+                        {t("Reports")}
+                        <span>{formatNumber(analytics.reportsCount)}</span>
+                    </button>
+                </div>
+                {message && <p role="status" className={styles.statusText}>{t(message)}</p>}
+            </div>
+
+            <PortalSummary
+                awaitingCount={analytics.pendingReview}
+                acceptedCount={analytics.accepted}
+                changesRequestedCount={analytics.changesRequested}
+            />
+
+            {activeSection === "milestones" ? (
+                <>
+                    <div
+                        id="client-roadmap"
+                        className={styles.clientWorkspace}
+                        data-mobile-details={showMobileDetails ? "true" : "false"}
+                    >
+                        <nav ref={listRef} className={styles.clientList} aria-label={t("Published roadmap")}>
+                            <h2>
+                                {t("Published roadmap")}
+                                <span>{formatNumber(visibleRows.length)}/{formatNumber(analytics.milestoneRows.length)}</span>
+                            </h2>
+
+                            {analytics.milestoneRows.length > 0 && (
+                                <div className={styles.clientFilter}>
+                                    <label htmlFor={filterSelectId}>{t("Milestone status")}</label>
+                                    <select
+                                        id={filterSelectId}
+                                        value={statusFilter}
+                                        onChange={(event) => setStatusFilter(event.target.value)}
+                                    >
+                                        <option value="">{t("All milestones")}</option>
+                                        {REVIEW_FILTERS.map(([code, label]) => (
+                                            <option key={code} value={code}>{t(label)}</option>
+                                        ))}
+                                    </select>
                                 </div>
-                            </>
-                        )}
-                        <dl className={styles.dateGrid}>
-                            <div>
-                                <dt>{t("Committed deadline")}</dt>
-                                <dd>{overview.committedDeadline ? formatDate(overview.committedDeadline) : "—"}</dd>
-                            </div>
-                            <div>
-                                <dt>{t("Contract status")}</dt>
-                                <dd>{t(analytics.atRisk ? "Schedule attention needed" : "Contract on track")}</dd>
-                            </div>
-                        </dl>
-                    </section>
+                            )}
 
-                    <section className={styles.panelCard}>
-                        <h2>{t("Published reports")}</h2>
-                        {overview.reports?.length ? (
-                            <div className={styles.reportList}>
-                                {overview.reports.map((report) => (
-                                    <article className={styles.reportCard} key={report.id}>
-                                        <div className={styles.reportCardHead}>
-                                            <h3>{t(displayStatus(report.type))}</h3>
-                                            <span className={styles.statusPill} data-tone="emerald">
-                                                {t(displayStatus(report.status || "PUBLISHED"))}
-                                            </span>
-                                        </div>
+                            {analytics.milestoneRows.length === 0 ? (
+                                <p className={styles.clientListEmpty} role="status">
+                                    {t("No milestones have been published for this project.")}
+                                </p>
+                            ) : visibleRows.length === 0 ? (
+                                <p className={styles.clientListEmpty} role="status">
+                                    {t("No milestones match this status.")}
+                                </p>
+                            ) : (
+                                <ul>
+                                    {visibleRows.map((row) => {
+                                        const isCurrent = row.milestone.id === activeRow?.milestone.id;
+                                        return (
+                                            <li key={row.milestone.id}>
+                                                <button
+                                                    type="button"
+                                                    className={styles.clientItem}
+                                                    aria-current={isCurrent ? "true" : undefined}
+                                                    onClick={() => setSelection({ id: row.milestone.id, showDetails: true })}
+                                                >
+                                                    <Diamond size={15} aria-hidden="true" />
+                                                    <span>
+                                                        <strong>{row.milestone.name}</strong>
+                                                        <small>
+                                                            {row.milestone.dueDate
+                                                                ? formatDate(row.milestone.dueDate)
+                                                                : t("No due date")}
+                                                        </small>
+                                                        <small>{t(gateStatusLabel(row.gate))}</small>
+                                                    </span>
+                                                    <ChevronRight size={15} aria-hidden="true" />
+                                                </button>
+                                            </li>
+                                        );
+                                    })}
+                                </ul>
+                            )}
+                        </nav>
+
+                        <div className={styles.clientDetail} role="region" aria-label={t("Milestone details")} tabIndex={0}>
+                            {activeRow && (
+                                <button
+                                    type="button"
+                                    className={styles.clientBack}
+                                    onClick={() => setSelection({ id: activeRow.milestone.id, showDetails: false })}
+                                >
+                                    <ArrowLeft size={16} aria-hidden="true" /> {t("Back to milestones")}
+                                </button>
+                            )}
+
+                            {!activeRow ? (
+                                <p className={styles.clientEmpty}>
+                                    {t(analytics.milestoneRows.length === 0
+                                        ? "Published deliverables and acceptance sign-offs appear here once your Project Manager shares a milestone."
+                                        : "Select another status to see more milestones.")}
+                                </p>
+                            ) : (
+                                <PublishedMilestoneCard
+                                    key={`${activeRow.milestone.id}:${activeRow.milestone.acceptanceStatus || activeRow.milestone.status}`}
+                                    row={activeRow}
+                                    base={base}
+                                    canReview={canReview}
+                                    onReviewed={(notice) => {
+                                        setMessage(notice);
+                                        reload();
+                                    }}
+                                />
+                            )}
+                        </div>
+                    </div>
+
+                    <section id="client-analytics" className={styles.analyticsSection} aria-label={t("Project progress analytics")}>
+                        <div className={styles.sectionHeading}>
+                            <div>
+                                <h2>{t("Project progress analytics")}</h2>
+                                <p>{t("Visual breakdown of deliverable execution, milestone sign-off gates, and schedule adherence.")}</p>
+                            </div>
+                        </div>
+
+                        <div className={styles.chartsGrid}>
+                            <article className={styles.chartCard}>
+                                <div className={styles.chartHeader}>
+                                    <div>
+                                        <h3>{t("Deliverable execution progress")}</h3>
+                                        <p>
+                                            {t(analytics.hasDeliverables
+                                                ? "Each completed deliverable counts as 100%, in verification as 75%, in execution as 45% and planned as 0%."
+                                                : "Completion distribution across published contract deliverables")}
+                                        </p>
+                                    </div>
+                                    <span className={styles.statusPill} data-tone="emerald">
+                                        {formatNumber(analytics.totalDeliverables)} {t("deliverables")}
+                                    </span>
+                                </div>
+                                <DonutRing
+                                    centerValue={formatPercent(analytics.deliveryRatio, 0)}
+                                    centerLabel={t("Execution")}
+                                    ariaLabel={t("Deliverable execution progress")}
+                                    segments={[
+                                        { key: "done", label: t("Completed"), count: analytics.completedDeliverables, color: "var(--cp-emerald)" },
+                                        { key: "verify", label: t("In verification"), count: analytics.inVerificationDeliverables, color: "var(--cp-cyan)" },
+                                        { key: "active", label: t("In execution"), count: analytics.inProgressDeliverables, color: "var(--cp-blue)" },
+                                        { key: "planned", label: t("Planned scope"), count: analytics.plannedDeliverables, color: "var(--cp-violet)" },
+                                    ]}
+                                />
+                            </article>
+
+                            <article className={styles.chartCard}>
+                                <div className={styles.chartHeader}>
+                                    <div>
+                                        <h3>{t("Contract milestone gates")}</h3>
+                                        <p>{t("Client acceptance status and forecast schedule health")}</p>
+                                    </div>
+                                    <span className={styles.statusPill}>
+                                        {formatNumber(analytics.accepted)} / {formatNumber(analytics.published)} {t("Accepted").toLowerCase()}
+                                    </span>
+                                </div>
+                                <DonutRing
+                                    centerValue={formatPercent(analytics.contractRatio, 0)}
+                                    centerLabel={t("Accepted")}
+                                    ariaLabel={t("Contract milestone gates")}
+                                    segments={[
+                                        { key: "accepted", label: t("Accepted"), count: analytics.accepted, color: "var(--cp-emerald)" },
+                                        { key: "review", label: t("Awaiting review"), count: analytics.pendingReview, color: "var(--cp-amber)" },
+                                        { key: "changes", label: t("Changes requested"), count: analytics.changesRequested, color: "var(--cp-rose)" },
+                                        { key: "scheduled", label: t("Scheduled"), count: analytics.scheduledCount, color: "var(--cp-blue)" },
+                                    ]}
+                                />
+                                <div className={styles.varianceSummaryStrip}>
+                                    <div className={styles.varianceStat}>
+                                        <span>{t("Ahead of schedule")}</span>
+                                        <strong>{formatNumber(analytics.aheadCount)}</strong>
+                                    </div>
+                                    <div className={styles.varianceStat}>
+                                        <span>{t("On schedule")}</span>
+                                        <strong>{formatNumber(analytics.onScheduleCount)}</strong>
+                                    </div>
+                                    <div className={styles.varianceStat}>
+                                        <span>{t("Forecast variance")}</span>
+                                        <strong>{formatNumber(analytics.lateCount)}</strong>
+                                    </div>
+                                </div>
+                            </article>
+                        </div>
+                    </section>
+                </>
+            ) : (
+                <section id="client-reports" className={styles.clientReportList} aria-label={t("Published reports")}>
+                    <h2>{t("Published reports")}</h2>
+                    {overview.reports?.length ? (
+                        overview.reports.map((report) => (
+                            <article className={styles.clientReport} key={report.id}>
+                                <div className={styles.reportCardHead}>
+                                    <div>
+                                        <h3>{t(displayStatus(report.type))}</h3>
                                         <p className={styles.reportPeriod}>
                                             {formatDate(report.periodStart)} – {formatDate(report.periodEnd)}
                                         </p>
-                                        {typeof report.content?.summary === "string" && (
-                                            <p className={styles.reportSummary}>{report.content.summary}</p>
-                                        )}
-                                        <div className={styles.badgeRow}>
-                                            {["PDF", "XLSX"].map((format) => (
-                                                <button
-                                                    key={format}
-                                                    type="button"
-                                                    className={styles.secondaryAction}
-                                                    disabled={download.pending}
-                                                    aria-label={t("Download {report} report as {format} ({start} to {end})", {
-                                                        report: t(displayStatus(report.type)),
-                                                        format,
-                                                        start: formatDate(report.periodStart),
-                                                        end: formatDate(report.periodEnd),
-                                                    })}
-                                                    onClick={() => downloadPublishedReport(report, format)}
-                                                >
-                                                    <Download size={14} aria-hidden="true" />
-                                                    <span>{format}</span>
-                                                </button>
-                                            ))}
-                                        </div>
-                                    </article>
-                                ))}
-                            </div>
-                        ) : (
-                            <p className={styles.mutedText}>{t("No reports have been published.")}</p>
-                        )}
-                        {download.error && (
-                            <p className={styles.errorText} role="alert">
-                                {translateError(download.error, download.error.message)}
-                            </p>
-                        )}
-                        <p className={styles.statusText} role="status">{downloadNotice}</p>
-                    </section>
-                </aside>
-            </div>
+                                    </div>
+                                    <span className={styles.statusPill} data-tone="emerald">
+                                        {t(displayStatus(report.status || "PUBLISHED"))}
+                                    </span>
+                                </div>
+                                {typeof report.content?.summary === "string" && report.content.summary.trim() && (
+                                    <p className={styles.publicText}>{report.content.summary}</p>
+                                )}
+                                {report.publishedAt && (
+                                    <time dateTime={report.publishedAt}>
+                                        {t("Published")} {formatDateTime(report.publishedAt)}
+                                    </time>
+                                )}
+                                <div className={styles.badgeRow}>
+                                    {[
+                                        ["PDF", "Download PDF"],
+                                        ["XLSX", "Download Excel"],
+                                    ].map(([format, buttonLabel]) => (
+                                        <button
+                                            key={format}
+                                            type="button"
+                                            className={styles.secondaryAction}
+                                            disabled={download.pending}
+                                            aria-label={t("Download {report} report as {format} ({start} to {end})", {
+                                                report: t(displayStatus(report.type)),
+                                                format,
+                                                start: formatDate(report.periodStart),
+                                                end: formatDate(report.periodEnd),
+                                            })}
+                                            onClick={() => downloadPublishedReport(report, format)}
+                                        >
+                                            <Download size={14} aria-hidden="true" />
+                                            <span>{t(buttonLabel)}</span>
+                                        </button>
+                                    ))}
+                                </div>
+                            </article>
+                        ))
+                    ) : (
+                        <p className={styles.clientEmpty} role="status">{t("No reports have been published.")}</p>
+                    )}
+
+                    {download.error && (
+                        <p className={styles.errorText} role="alert">
+                            {translateError(download.error, download.error.message)}
+                        </p>
+                    )}
+                    <p className={styles.statusText} role="status">{downloadNotice}</p>
+                </section>
+            )}
 
             {canReview && <ClientChangeRequests scope={scope} />}
-
-            <p role="status" className={styles.statusText}>{t(message)}</p>
-
-            <dialog
-                className={styles.dialog}
-                ref={dialog}
-                aria-labelledby="review-milestone-title"
-                aria-describedby="review-milestone-name"
-                onClose={() => setSelection(null)}
-                onCancel={(event) => {
-                    if (pending) event.preventDefault();
-                }}
-            >
-                <form
-                    className={styles.formStack}
-                    onSubmit={send}
-                    key={selection ? selection.milestone.id + selection.decision : "empty"}
-                >
-                    <h2 id="review-milestone-title">
-                        {t(selection?.decision === "ACCEPTED" ? "Accept milestone" : "Request changes")}
-                    </h2>
-                    <p id="review-milestone-name" className={styles.mutedText}>{selection?.milestone.name}</p>
-                    <label className={styles.fieldLabel}>
-                        {t("Comments")}
-                        <textarea
-                            name="comments"
-                            maxLength={1500}
-                            required={selection?.decision === "CHANGES_REQUESTED"}
-                            disabled={pending}
-                        />
-                    </label>
-                    {error && <p className={styles.errorText} role="alert">{error}</p>}
-                    <div className={styles.badgeRow}>
-                        <button type="submit" className={styles.primaryAction} disabled={pending}>
-                            {t(pending ? "Saving…" : "Confirm review")}
-                        </button>
-                        <button
-                            type="button"
-                            className={styles.secondaryAction}
-                            onClick={() => dialog.current?.close()}
-                            disabled={pending}
-                        >
-                            {t("Cancel")}
-                        </button>
-                    </div>
-                </form>
-            </dialog>
         </>
     );
 }
 
 function ClientChangeRequests({ scope }) {
     const { t } = useLocale();
-    const path = scope + "/change-requests";
+    const path = `${scope}/change-requests`;
     const requests = useResource(path);
     const action = useToolsAction();
     const [composing, setComposing] = useState(false);
@@ -826,11 +999,14 @@ function ClientChangeRequests({ scope }) {
             form.reportValidity();
             return;
         }
-        action.run((signal) => apiFetch(path, { method: "POST", body: { title, description }, signal }), () => {
-            closeForm();
-            setNotice("Change request submitted.");
-            requests.reload();
-        });
+        action.run(
+            (signal) => apiFetch(path, { method: "POST", body: { title, description }, signal }),
+            () => {
+                closeForm();
+                setNotice("Change request submitted.");
+                requests.reload();
+            },
+        );
     }
 
     return (
@@ -838,7 +1014,9 @@ function ClientChangeRequests({ scope }) {
             <div className={styles.requestHeader}>
                 <div>
                     <h2>{t("Change requests")}</h2>
-                    <p className={styles.mutedText}>{t("Submit scope adjustments or contract change proposals directly to the Project Manager.")}</p>
+                    <p className={styles.mutedText}>
+                        {t("Submit scope adjustments or contract change proposals directly to the Project Manager.")}
+                    </p>
                 </div>
                 {!composing && (
                     <button
@@ -919,10 +1097,61 @@ function ClientChangeRequests({ scope }) {
     );
 }
 
-export default function ClientPortal({ workspaceId, projectId, slug, roles, chatHref, projectHref }) {
-    const base = "/api/v1/client-portal/workspaces/" + encodeURIComponent(workspaceId) + "/projects/" + encodeURIComponent(projectId);
-    const resource = useResource(base + "/overview");
-    const scope = projectToolsPath(workspaceId, projectId);
+export default function ClientPortal({ workspaceId, projectId, slug, roles = [], chatHref, projectHref, project }) {
+    const live = Boolean(workspaceId && projectId);
+    const base = live
+        ? `/api/v1/client-portal/workspaces/${encodeURIComponent(workspaceId)}/projects/${encodeURIComponent(projectId)}`
+        : null;
+    const resource = useResource(base ? `${base}/overview` : null);
+    const scope = live ? projectToolsPath(workspaceId, projectId) : null;
+
+    if (!live) {
+        const demoOverview = {
+            projectName: project?.name || "DevSphere Delivery Contract",
+            projectKey: project?.projectKey || "DEMO",
+            status: project?.status || "ACTIVE",
+            committedDeadline: project?.committedDeadline || "2026-12-24",
+            publishedMilestonesCount: 2,
+            acceptedMilestonesCount: 1,
+            milestones: [
+                {
+                    id: "demo-ms-1",
+                    code: "MS-01",
+                    name: "Core architecture & staging sign-off",
+                    dueDate: "2026-12-15",
+                    forecastDate: "2026-12-15",
+                    acceptanceStatus: "ACCEPTED",
+                    acceptedAt: "2026-12-15",
+                    description: "Authentication, role access boundaries, and baseline project workspace verified.",
+                },
+                {
+                    id: "demo-ms-2",
+                    code: "MS-02",
+                    name: "Release candidate handoff",
+                    dueDate: "2026-12-24",
+                    forecastDate: "2026-12-24",
+                    acceptanceStatus: "PENDING_REVIEW",
+                    description: "Client portal acceptance workflow and executive PDF/Excel exports ready for review.",
+                },
+            ],
+            reports: [],
+        };
+        return (
+            <main className={styles.portalRoot} id="main-content" tabIndex={-1}>
+                <Roadmap
+                    overview={demoOverview}
+                    base=""
+                    scope=""
+                    slug={slug}
+                    canReview={false}
+                    reload={() => {}}
+                    chatHref={chatHref}
+                    projectHref={projectHref}
+                />
+            </main>
+        );
+    }
+
     return (
         <main className={styles.portalRoot} id="main-content" tabIndex={-1}>
             <ResourceState resource={resource}>
@@ -932,7 +1161,7 @@ export default function ClientPortal({ workspaceId, projectId, slug, roles, chat
                         base={base}
                         scope={scope}
                         slug={slug}
-                        canReview={roles.includes("CLIENT")}
+                        canReview={Array.isArray(roles) && roles.includes("CLIENT")}
                         reload={resource.reload}
                         chatHref={chatHref}
                         projectHref={projectHref}

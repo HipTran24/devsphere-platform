@@ -351,4 +351,45 @@ public class RescheduleTriggerIntegrationTest {
         mvc.perform(post("/api/v1/workspaces/{w}/projects/{p}/reschedule", workspaceId, projectId))
                 .andExpect(status().isUnauthorized());
     }
+
+    @Test
+    @DisplayName("POST /reschedule remains feasible when a DONE/frozen baseline task was assigned to a member without active capacity")
+    void rescheduleSucceedsWhenFrozenTaskAssigneeHasNoCapacityWindow() throws Exception {
+        UUID ownerId = createUser("owner3@example.test", "Owner 3", "ACTIVE", "USER", true);
+        UUID pmId = createUser("pm3@example.test", "PM User 3", "ACTIVE", "USER", true);
+        UUID activeDevId = createUser("dev3a@example.test", "Active Dev", "ACTIVE", "USER", true);
+        UUID pastDevId = createUser("dev3b@example.test", "Past Dev No Capacity", "ACTIVE", "USER", true);
+
+        UUID workspaceId = createWorkspace(ownerId, "Workspace 3", "ws-resched-3");
+        UUID projectId = createProject(workspaceId, "RES3", "Reschedule Project 3", pmId);
+        addProjectMemberWithRole(projectId, workspaceId, activeDevId, "DEVELOPER", pmId);
+        addProjectMemberWithRole(projectId, workspaceId, pastDevId, "DEVELOPER", pmId);
+        addDeveloperCapacity(projectId, activeDevId);
+
+        UUID doneTaskId = createWorkItem(projectId, "Legacy Done Task", "DONE", 60, pastDevId, pmId);
+        createWorkItem(projectId, "Open Task To Schedule", "TO_DO", 120, null, pmId);
+
+        UUID baselineId = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO schedule_versions (id, project_id, version_no, source, approved_by, approved_at, planned_finish, forecast_finish, milestone_delays, baseline_snapshot, created_at)
+                VALUES (?, ?, 1, 'MANUAL', ?, now(), '2026-12-31', '2026-12-31', '{"schemaVersion":1}'::jsonb, '{"schemaVersion":1}'::jsonb, now())
+                """, baselineId, projectId, pmId);
+        jdbc.update("""
+                INSERT INTO schedule_entries (id, project_id, schedule_version_id, work_item_id, assignee_id, start_at, finish_at, remaining_minutes_snapshot, frozen, created_at)
+                VALUES (gen_random_uuid(), ?, ?, ?, ?, ?, ?, 0, true, now())
+                """,
+                projectId, baselineId, doneTaskId, pastDevId,
+                Timestamp.from(Instant.parse("2026-12-01T08:00:00Z")),
+                Timestamp.from(Instant.parse("2026-12-01T09:00:00Z")));
+        jdbc.update("UPDATE projects SET active_schedule_version_id = ? WHERE id = ?", baselineId, projectId);
+
+        String pmToken = issueAccessToken(pmId);
+        mvc.perform(post("/api/v1/workspaces/{w}/projects/{p}/reschedule", workspaceId, projectId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + pmToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.proposalStatus").value("DRAFT"))
+                .andExpect(jsonPath("$.solverStatus").value("OPTIMAL"))
+                .andExpect(jsonPath("$.frozenTasks").value(1))
+                .andExpect(jsonPath("$.totalTasks").value(2));
+    }
 }

@@ -299,6 +299,31 @@ class ProjectInvitationIntegrationTest {
         mvc.perform(get(roster).header("Authorization", guest.bearer())).andExpect(status().isForbidden());
     }
 
+    @Test
+    void listsReceivedInvitationsOnlyForVerifiedRecipient() throws Exception {
+        Account pm = account();
+        Account recipient = account();
+        Account bystander = account();
+        Scope scope = project(pm);
+        UUID inviteId = invite(scope, pm, recipient.email().toUpperCase(java.util.Locale.ROOT), "DEVELOPER");
+
+        mvc.perform(get("/api/v1/project-invitations/received").header("Authorization", recipient.bearer()))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value(inviteId.toString()))
+                .andExpect(jsonPath("$[0].projectName").value("Project"))
+                .andExpect(jsonPath("$[0].workspaceName").value("Invitation Test"))
+                .andExpect(jsonPath("$[0].role").value("DEVELOPER"))
+                .andExpect(jsonPath("$[0].status").value("PENDING"));
+
+        mvc.perform(get("/api/v1/project-invitations/received").header("Authorization", bystander.bearer()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(0));
+
+        dispatcher.dispatchKind(JobKind.PROJECT_INVITATION_EMAIL, 25);
+    }
+
     private void acceptInvite(Scope scope, Account pm, Account recipient, String role) throws Exception {
         UUID id = invite(scope, pm, recipient.email(), role);
         mvc.perform(post(recipientPath(id) + "/accept").header("Authorization", recipient.bearer()))

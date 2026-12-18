@@ -1,4 +1,5 @@
 export const alertTypes = { overdue: "Overdue", blocked: "Blocked" };
+export const alertSeverities = { overdue: "Medium", blocked: "High" };
 export const alertStatuses = ["New", "Acknowledged", "In progress", "Resolved"];
 
 export function alertRows(items, alerts) {

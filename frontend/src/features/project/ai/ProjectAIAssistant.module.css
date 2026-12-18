@@ -1,30 +1,40 @@
 .page {
-    --ai-ink: light-dark(#006658, #70e6d3);
-    --ai-strong: light-dark(#007569, #0d9488);
-    --ai-tint: light-dark(#e9faf6, #133935);
-    --ai-border: light-dark(#b3dfd6, #2b5d56);
-    --surface: light-dark(#ffffff, #141e29);
-    --canvas: light-dark(#f6f9fb, #0f1720);
-    --line: light-dark(#dde6ee, #2b3a4a);
-    --ink: light-dark(#142636, #eef6ff);
-    --muted: light-dark(#526577, #9fb4c8);
-    padding: clamp(14px, 2.4vw, 26px);
+    --ai-ink: light-dark(#06695b, #5eead4);
+    --ai-strong: light-dark(#0b7a6b, #3adbc6);
+    --ai-strong-ink: light-dark(#ffffff, #03221d);
+    --ai-tint: light-dark(#eafaf6, #142b28);
+    --ai-border: light-dark(#a7dcd2, #285952);
+    --surface: light-dark(#ffffff, #16191a);
+    --canvas: light-dark(#f4f8f7, #101313);
+    --tile: light-dark(#f6faf9, #1c2121);
+    --line: light-dark(#d6e3e0, #2d3534);
+    --ink: light-dark(#132220, #eef5f3);
+    --muted: light-dark(#546865, #9bb0ac);
+    width: min(100%, 1280px);
+    margin: 0 auto;
+    padding: clamp(18px, 3vw, 34px) clamp(16px, 3.2vw, 40px) 48px;
+    min-width: 0;
+}
+
+.shell {
+    display: grid;
+    grid-template-columns: minmax(0, 1.48fr) minmax(280px, 0.72fr);
+    gap: 20px;
+    align-items: start;
     min-width: 0;
 }
 
 .workspace {
-    max-width: 58rem;
-    margin: 0 auto;
-    min-height: min(78dvh, 760px);
-    max-height: 85dvh;
+    min-height: min(76dvh, 740px);
+    max-height: 83dvh;
     display: grid;
     grid-template-rows: auto minmax(0, 1fr) auto;
     background: var(--surface);
     color: var(--ink);
     border: 1px solid var(--line);
-    border-radius: 18px;
+    border-radius: 16px;
     overflow: hidden;
-    box-shadow: 0 12px 36px light-dark(#0a1e320f, #02081245);
+    min-width: 0;
 }
 
 .header {
@@ -33,9 +43,9 @@
     justify-content: space-between;
     gap: 14px;
     flex-wrap: wrap;
-    padding: 18px clamp(16px, 3vw, 24px);
+    padding: 18px clamp(16px, 2.6vw, 24px);
     border-bottom: 1px solid var(--line);
-    background: linear-gradient(115deg, var(--ai-tint), transparent 72%);
+    background: linear-gradient(125deg, var(--ai-tint), transparent 68%);
 }
 
 .identity {
@@ -49,9 +59,10 @@
 .mark {
     width: 42px;
     height: 42px;
-    border-radius: 13px;
-    background: #00786c;
-    color: #fff;
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--ai-ink) 16%, transparent);
+    border: 1px solid var(--ai-border);
+    color: var(--ai-ink);
     display: grid;
     place-items: center;
     flex: none;
@@ -66,7 +77,8 @@
 
 .titleRow h1 {
     margin: 0;
-    font-size: 1.22rem;
+    font-size: 1.24rem;
+    font-weight: 750;
     line-height: 1.28;
     letter-spacing: -0.025em;
 }
@@ -78,7 +90,7 @@
     padding: 3px 10px;
     border-radius: 999px;
     font-size: 12px;
-    font-weight: 600;
+    font-weight: 700;
     background: var(--ai-tint);
     color: var(--ai-ink);
     border: 1px solid var(--ai-border);
@@ -108,20 +120,20 @@
     border-radius: 9px;
     font: inherit;
     font-size: 13px;
-    font-weight: 600;
+    font-weight: 650;
     cursor: pointer;
     transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 
 .iconButton {
     padding: 7px 9px;
-    background: transparent;
+    background: var(--tile);
     color: var(--muted);
     border: 1px solid var(--line);
 }
 
 .secondaryButton {
-    background: transparent;
+    background: var(--tile);
     color: var(--ink);
     border: 1px solid var(--line);
 }
@@ -139,14 +151,14 @@
 }
 
 .stream {
-    padding: clamp(16px, 3vw, 24px);
+    padding: clamp(16px, 2.8vw, 24px);
     overflow-y: auto;
     overscroll-behavior: contain;
     background: var(--canvas);
 }
 
 .stateBox, .errorBox {
-    padding: 22px;
+    padding: 18px 20px;
     border-radius: 13px;
     background: var(--surface);
     border: 1px solid var(--line);
@@ -161,14 +173,15 @@
     gap: 12px;
     flex-wrap: wrap;
     color: light-dark(#9f1239, #fda4af);
-    border-color: light-dark(#fecdd3, #692636);
+    border-color: light-dark(#fecdd3, #632331);
+    background: light-dark(#fff5f6, #241519);
 }
 
 .errorBox p { margin: 0; }
 
 .emptyState {
     max-width: 44rem;
-    margin: 18px auto;
+    margin: 14px auto;
     display: grid;
     gap: 10px;
 }
@@ -181,22 +194,22 @@
 
 .emptyState > p {
     margin: 0;
-    font-size: 14px;
+    font-size: 13.5px;
     color: var(--muted);
 }
 
 .starters {
     margin-top: 8px;
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
 }
 
 .starterCard {
     display: flex;
     align-items: flex-start;
-    gap: 9px;
-    padding: 13px 14px;
+    gap: 10px;
+    padding: 14px 15px;
     text-align: left;
     font: inherit;
     font-size: 13.5px;
@@ -240,13 +253,13 @@
 }
 
 .aiAvatar, .userAvatar {
-    width: 32px;
-    height: 32px;
+    width: 34px;
+    height: 34px;
     border-radius: 10px;
     display: grid;
     place-items: center;
     font-size: 12px;
-    font-weight: 700;
+    font-weight: 750;
     flex: none;
     margin-top: 2px;
 }
@@ -258,14 +271,15 @@
 }
 
 .userAvatar {
-    background: light-dark(#dbeafe, #1e3a5f);
-    color: light-dark(#1e40af, #bfdbfe);
+    background: color-mix(in srgb, var(--ai-ink) 16%, var(--tile));
+    color: var(--ai-ink);
+    border: 1px solid var(--ai-border);
 }
 
 .messageCard {
     display: grid;
     gap: 5px;
-    max-width: min(68ch, calc(100% - 44px));
+    max-width: min(66ch, calc(100% - 46px));
     min-width: 0;
 }
 
@@ -284,15 +298,17 @@
 
 .messageMeta strong {
     color: var(--ink);
-    font-weight: 650;
+    font-weight: 700;
 }
 
 .modelTag {
-    padding: 1px 7px;
+    padding: 2px 8px;
     border-radius: 999px;
     font-size: 11px;
+    font-weight: 700;
     background: var(--ai-tint);
     color: var(--ai-ink);
+    border: 1px solid var(--ai-border);
 }
 
 .bubble, .thinkingBubble {
@@ -310,8 +326,9 @@
 }
 
 .messageRow[data-sender="user"] .bubble {
-    background: #007569;
-    color: #fff;
+    background: var(--ai-strong);
+    color: var(--ai-strong-ink);
+    font-weight: 500;
     border-top-right-radius: 5px;
 }
 
@@ -325,7 +342,7 @@
     align-items: center;
     gap: 10px;
     color: var(--ai-ink);
-    font-weight: 500;
+    font-weight: 600;
 }
 
 .dots {
@@ -346,32 +363,34 @@
     align-items: center;
     gap: 5px;
     width: fit-content;
-    padding: 3px 8px;
-    border: 0;
-    border-radius: 6px;
-    background: transparent;
+    padding: 4px 9px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: var(--surface);
     color: var(--muted);
     font: inherit;
     font-size: 12px;
+    font-weight: 600;
     cursor: pointer;
 }
 
 .copyButton:hover, .restoreButton:hover {
     background: var(--ai-tint);
+    border-color: var(--ai-border);
     color: var(--ai-ink);
 }
 
 .composer {
     display: grid;
     gap: 8px;
-    padding: 14px clamp(16px, 3vw, 24px);
+    padding: 14px clamp(16px, 2.6vw, 24px);
     border-top: 1px solid var(--line);
     background: var(--surface);
 }
 
 .composerLabel {
     font-size: 12.5px;
-    font-weight: 600;
+    font-weight: 650;
     color: var(--muted);
 }
 
@@ -400,12 +419,12 @@
     min-height: 44px;
     padding-inline: 16px;
     background: var(--ai-strong);
-    color: #fff;
+    color: var(--ai-strong-ink);
     border: 0;
 }
 
 .sendButton:hover:enabled {
-    background: #005f56;
+    opacity: 0.92;
 }
 
 .workspace button:disabled {
@@ -424,13 +443,129 @@
     padding: 9px 12px;
     border-radius: 9px;
     font-size: 13px;
-    color: light-dark(#844115, #ffcf92);
-    background: light-dark(#fff4e6, #39291f);
+    color: light-dark(#9a5205, #fcd34d);
+    background: light-dark(#fff5e6, #332615);
+    border: 1px solid light-dark(#e9c08a, #694c25);
 }
 
-.workspace :is(button, textarea, .stream):focus-visible {
+.workspace :is(button, textarea, .stream):focus-visible,
+.rail a:focus-visible {
     outline: 2px solid var(--ai-ink);
     outline-offset: 2px;
+}
+
+/* ── Right Context & Project AI Modules Hub Rail ── */
+.rail {
+    display: grid;
+    gap: 16px;
+    min-width: 0;
+}
+
+.railCard {
+    display: grid;
+    gap: 12px;
+    padding: 16px 18px;
+    border-radius: 15px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--ink);
+}
+
+.railHead {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--line);
+}
+
+.railHead svg {
+    color: var(--ai-ink);
+    flex: none;
+}
+
+.railHead h2 {
+    margin: 0;
+    font-size: 0.92rem;
+    font-weight: 750;
+    letter-spacing: -0.015em;
+}
+
+.scopeList,
+.moduleList {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 8px;
+}
+
+.scopeList li {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 9px 11px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: var(--tile);
+    font-size: 0.82rem;
+    font-weight: 600;
+}
+
+.scopeList li svg {
+    color: var(--ai-ink);
+    flex: none;
+}
+
+.moduleLink {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 11px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: var(--tile);
+    color: var(--ink);
+    text-decoration: none;
+    transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.moduleLink:hover {
+    border-color: var(--ai-border);
+    background: var(--ai-tint);
+}
+
+.moduleIcon {
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    color: var(--ai-ink);
+    background: color-mix(in srgb, var(--ai-ink) 14%, var(--surface));
+    flex: none;
+}
+
+.moduleText {
+    display: grid;
+    gap: 1px;
+    min-width: 0;
+    flex: 1;
+}
+
+.moduleText strong {
+    font-size: 0.83rem;
+    font-weight: 650;
+}
+
+.moduleText small {
+    font-size: 0.75rem;
+    color: var(--muted);
+}
+
+.moduleChevron {
+    color: var(--muted);
+    flex: none;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -445,7 +580,14 @@
     to { opacity: 1; transform: translateY(-2px); }
 }
 
-@media (max-width: 560px) {
+@media (max-width: 1020px) {
+    .shell {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+@media (max-width: 580px) {
+    .starters,
     .composerRow {
         grid-template-columns: minmax(0, 1fr);
     }

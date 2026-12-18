@@ -49,9 +49,31 @@ import { TaskDefinitionOfDone, TaskReviewControls, TaskReviewEvidence, TaskRevie
 import { actualLateDays } from "../gantt/gantt-schedule";
 import { usesGanttBackend } from "../gantt/gantt-backend";
 import { ganttWorkItems, refreshGanttWorkItems } from "../gantt/gantt-work-items";
+import useRefreshableResource from "../../../hooks/useRefreshableResource";
+import ProjectAIAction from "../ai/ProjectAIAction";
+import { projectHref } from "../project-routes";
+import LiveSprintsView from "./LiveSprintsView";
+import {
+    createLiveBacklogApi,
+    mapLiveBacklogState,
+    normalizeLiveMembers,
+    resolveLiveCurrentUser,
+    toBackendWorkStatus,
+} from "./live-backlog-adapter";
 import shared from "../requirements/ProjectRequirements.module.css";
 import styles from "./ProjectBacklogTree.module.css";
 import boardStyles from "./ProjectBoard.module.css";
+
+function groupByKey(list, getKey) {
+    const map = new Map();
+    for (const entry of list) {
+        const key = getKey(entry);
+        const bucket = map.get(key) ?? [];
+        bucket.push(entry);
+        map.set(key, bucket);
+    }
+    return map;
+}
 
 const movableTypes = [...types, "Bug"];
 const boardTypes = ["Task", "Bug", "Story", "Epic"];
@@ -166,6 +188,7 @@ function readCurrentProjectAccess(user, slug) {
 }
 
 function BacklogFilters({ options, selection, onChange, assigneeFilters, onOpenDeleted }) {
+    const { t } = useLocale();
     const [field, setField] = useState("assignee");
     const [query, setQuery] = useState("");
     const root = useRef(null);
@@ -193,7 +216,7 @@ function BacklogFilters({ options, selection, onChange, assigneeFilters, onOpenD
             }
         }}>
             <summary className={`devsphere-button ${styles.filterTrigger}`}>
-                <ListFilter size={16} aria-hidden="true" /> Filters
+                <ListFilter size={16} aria-hidden="true" /> {t("Filters")}
                 {total > 0 && <span className={styles.filterCount} aria-label={`${total} selected filters`}>{total}</span>}
             </summary>
             <div className={styles.filterMenu}>
@@ -1181,10 +1204,42 @@ function WorkItemDetails({ item, items, deletedItems, keyFor, today, canEdit, ca
                 </details>}
                 <details className={styles.workDetailSection}>
                     <WorkDetailSectionHeading icon={GitPullRequest}>
-                        {githubDemo ? "GitHub & CI" : "GitHub"}
+                        {githubDemo ? "GitHub & CI" : item._qualityGate ? "Quality Gate & GitHub" : "GitHub"}
                     </WorkDetailSectionHeading>
                     {showGitHubDemo ? <TaskGitHubPanel item={item} permissions={reviewPermissions} onChange={onGitHubChange} />
-                        : <p>No GitHub activity linked.</p>}
+                        : item._qualityGate ? (
+                            <div className={styles.liveQualityGate}>
+                                <dl>
+                                    <div>
+                                        <dt>Gate status</dt>
+                                        <dd>{item._qualityGate.status || "PENDING"}</dd>
+                                    </div>
+                                    {item._qualityGate.prNumber != null && (
+                                        <div>
+                                            <dt>Pull request</dt>
+                                            <dd>#{item._qualityGate.prNumber}</dd>
+                                        </div>
+                                    )}
+                                    {item._qualityGate.ciPassed != null && (
+                                        <div>
+                                            <dt>CI checks</dt>
+                                            <dd>{item._qualityGate.ciPassed ? "Passed" : "Pending / Failed"}</dd>
+                                        </div>
+                                    )}
+                                    {item._qualityGate.reviewPassed != null && (
+                                        <div>
+                                            <dt>Human review</dt>
+                                            <dd>{item._qualityGate.reviewPassed ? "Passed" : "Pending"}</dd>
+                                        </div>
+                                    )}
+                                </dl>
+                                {item._qualityGate.blockers?.length > 0 && (
+                                    <ul>
+                                        {item._qualityGate.blockers.map((blocker, idx) => <li key={idx}>{blocker}</li>)}
+                                    </ul>
+                                )}
+                            </div>
+                        ) : <p>No GitHub activity linked.</p>}
                 </details>
                 {hasReview && commentAuthorEmail && <details ref={commentsSection} open={openComments || undefined} className={styles.workDetailSection}>
                     <WorkDetailSectionHeading icon={MessageSquare} count={item.comments?.filter(({ deletedAt }) => !deletedAt).length ?? 0}>
@@ -1279,15 +1334,80 @@ function WorkDetailSectionHeading({ icon: Icon, tone, children, count, progress 
     );
 }
 
-export default function ProjectBacklog({ currentUser, storageEmail: userEmail, shared: persistent, slug, project, members, canEdit,
-    isSampleProject, view = "backlog", linkedTaskId = null, focusLinkedComments = true,
-    onDrawerClose, onBacklogChange, localGantt }) {
+export default function ProjectBacklog({
+    workspaceId, projectId, userId, roles = [], section,
+    currentUser: propCurrentUser, storageEmail: userEmail, shared: persistent, slug,
+    project: propProject, members: propMembers = [], canEdit: propCanEdit,
+    isSampleProject = false, view: propView, linkedTaskId = null, focusLinkedComments = true,
+    onDrawerClose, onBacklogChange, localGantt,
+}) {
+    const { locale, t } = useLocale();
+    const live = Boolean(workspaceId && projectId);
+    const view = propView ?? (section === "Board" ? "board" : section === "Sprints" ? "sprints" : "backlog");
     const isBoard = view === "board";
+    const isSprints = live && view === "sprints";
     const drawerOnly = Boolean(onDrawerClose);
-    const itemsStorageKey = backlogStorageKey(userEmail, slug);
-    const [backlog, setBacklog] = useState(
-        () => readBacklogState(userEmail, slug, isSampleProject, persistent)
+    const members = useMemo(
+        () => (live ? normalizeLiveMembers(propMembers) : propMembers),
+        [live, propMembers],
     );
+    const currentUser = useMemo(
+        () => (live ? resolveLiveCurrentUser(propCurrentUser, userId, members) : propCurrentUser),
+        [live, propCurrentUser, userId, members],
+    );
+    const project = useMemo(
+        () => propProject ?? { projectKey: "PRJ", name: "Project" },
+        [propProject],
+    );
+    const isLivePm = live && Boolean(roles?.includes("PM"));
+    const isLiveDeveloper = live && Boolean(roles?.includes("DEVELOPER"));
+    const isLiveContributor = isLivePm || isLiveDeveloper;
+    const canEdit = live
+        ? (propCanEdit ?? Boolean(roles?.some((role) => ["PM", "PO", "SCRUM_MASTER"].includes(role))))
+        : propCanEdit;
+
+    const liveApi = useMemo(
+        () => (live ? createLiveBacklogApi(workspaceId, projectId) : null),
+        [live, workspaceId, projectId],
+    );
+    const [liveRevision, setLiveRevision] = useState(0);
+    const [criteriaByItemId, setCriteriaByItemId] = useState(() => new Map());
+    const [gatesByItemId, setGatesByItemId] = useState(() => new Map());
+    const [liveCommentsByItemId, setLiveCommentsByItemId] = useState(() => new Map());
+    const [liveEvidenceById, setLiveEvidenceById] = useState(() => new Map());
+    const [liveStatusOverrides, setLiveStatusOverrides] = useState(() => new Map());
+    const loadLiveSnapshot = useCallback(
+        (signal) => (liveApi ? liveApi.loadSnapshot(signal) : null),
+        [liveApi],
+    );
+    const liveResource = useRefreshableResource(live ? loadLiveSnapshot : null, { revision: liveRevision });
+    useEffect(() => {
+        if (!live || !liveResource.data) return;
+        setLiveStatusOverrides((prev) => (prev.size === 0 ? prev : new Map()));
+    }, [live, liveResource.data]);
+    const liveBacklog = useMemo(() => {
+        if (!live) return null;
+        const rawItems = (liveResource.data?.workItems ?? []).map((raw) => {
+            const override = liveStatusOverrides.get(raw.id);
+            return override ? { ...raw, ...override } : raw;
+        });
+        return mapLiveBacklogState({
+            workItems: rawItems,
+            sprints: liveResource.data?.sprints ?? [],
+            dependencies: liveResource.data?.dependencies ?? [],
+            members,
+            criteriaByItemId,
+            gatesByItemId,
+            commentsByItemId: liveCommentsByItemId,
+            localEvidenceById: liveEvidenceById,
+        });
+    }, [live, liveResource.data, liveStatusOverrides, members, criteriaByItemId, gatesByItemId, liveCommentsByItemId, liveEvidenceById]);
+
+    const itemsStorageKey = backlogStorageKey(userEmail, slug);
+    const [demoBacklog, setBacklog] = useState(
+        () => (live ? { items: [], sprints: [], deletedItems: [] } : readBacklogState(userEmail, slug, isSampleProject, persistent)),
+    );
+    const backlog = live ? liveBacklog : demoBacklog;
     const { items, sprints, deletedItems, boardSamplesAdded, subtaskSamplesAdded, subtaskCriterionSamplesAdded, reviewCriterionSampleAdded } = backlog;
     const [query, setQuery] = useState("");
     const [managedSprintName, setManagedSprintName] = useState(null);
@@ -1296,7 +1416,7 @@ export default function ProjectBacklog({ currentUser, storageEmail: userEmail, s
     const [selectedItems, setSelectedItems] = useState(() => new Set());
     const [activeFilters, setActiveFilters] = useState(emptyFilters);
     const [assignedToMe, setAssignedToMe] = useState(false);
-    const [backlogExpanded, setBacklogExpanded] = useState(sprints.length > 0);
+    const [backlogExpanded, setBacklogExpanded] = useState(live || sprints.length > 0);
     const [selectedId, setSelectedId] = useState(linkedTaskId);
     const [dependencyPath, setDependencyPath] = useState([]);
     const [mode, setMode] = useState("details");
@@ -1315,10 +1435,29 @@ export default function ProjectBacklog({ currentUser, storageEmail: userEmail, s
     const deleteFromParent = useRef(false);
     const searchInput = useRef(null);
     const [workItemSyncAvailable, setWorkItemSyncAvailable] = useState(false);
-    const syncGantt = canEdit && (localGantt || usesGanttBackend(slug));
+    const syncGantt = !live && canEdit && (localGantt || usesGanttBackend(slug));
     const ganttWorkItemSignature = useMemo(() => syncGantt
         ? JSON.stringify(ganttWorkItems(backlog, project, members, isSampleProject)) : null,
     [syncGantt, backlog, project, members, isSampleProject]);
+
+    useEffect(() => {
+        if (!live || !liveApi || !selectedId) return;
+        const controller = new AbortController();
+        liveApi.loadItemExtras(selectedId, controller.signal).then(({ criteria, qualityGate }) => {
+            if (controller.signal.aborted) return;
+            setCriteriaByItemId((prev) => {
+                const next = new Map(prev);
+                next.set(selectedId, criteria);
+                return next;
+            });
+            setGatesByItemId((prev) => {
+                const next = new Map(prev);
+                next.set(selectedId, qualityGate);
+                return next;
+            });
+        });
+        return () => controller.abort();
+    }, [live, liveApi, selectedId, liveRevision]);
 
     useEffect(() => {
         if (ganttWorkItemSignature === null) return;
@@ -1394,24 +1533,37 @@ export default function ProjectBacklog({ currentUser, storageEmail: userEmail, s
         return { ...demoPeople.get(displayName), ...previousMember, id: displayName && !id ? undefined : id, displayName };
     };
     const currentName = currentUser.displayName || currentUser.email;
-    const currentMember = members.find((member) => member.status === "ACTIVE"
-        && member.email?.toLowerCase() === currentUser.email.toLowerCase());
-    const isDeveloper = Boolean(currentMember && projectMemberRole(project, currentMember) === "Developer");
-    const commentAuthorEmail = canEdit || isDeveloper ? currentUser.email.trim().toLowerCase() : null;
-    const mentionMembers = persistent ? taskMentionMembers(project, members).filter(({ email }) => email !== commentAuthorEmail) : [];
-    const linkedWorkItem = linkedTaskId && items.find((item) => item.id === linkedTaskId && usesTaskReview(item));
-    const opensLinkedItem = Boolean(commentAuthorEmail && linkedWorkItem && selected?.id === linkedWorkItem.id);
-    const showAssignedFilter = isDeveloper && Boolean(currentMember.id);
+    const currentMember = live
+        ? members.find((member) => member.status === "ACTIVE" && member.id === currentUser.id)
+        : members.find((member) => member.status === "ACTIVE"
+            && member.email?.toLowerCase() === currentUser.email.toLowerCase());
+    const isDeveloper = live
+        ? isLiveDeveloper
+        : Boolean(currentMember && projectMemberRole(project, currentMember) === "Developer");
+    const commentAuthorEmail = (canEdit || isDeveloper) && currentUser.email ? currentUser.email.trim().toLowerCase() : null;
+    const mentionMembers = !live && persistent ? taskMentionMembers(project, members).filter(({ email }) => email !== commentAuthorEmail) : [];
+    const linkedWorkItem = linkedTaskId && items.find((item) => item.id === linkedTaskId && (live || usesTaskReview(item)));
+    const opensLinkedItem = live
+        ? Boolean(linkedWorkItem && selected?.id === linkedWorkItem.id)
+        : Boolean(commentAuthorEmail && linkedWorkItem && selected?.id === linkedWorkItem.id);
+    const showAssignedFilter = live
+        ? Boolean(isLiveContributor && currentUser.id)
+        : (isDeveloper && Boolean(currentMember?.id));
     const filterByAssignment = showAssignedFilter && assignedToMe;
-    const isAssignedDeveloper = (item) => showAssignedFilter && assignees.idFor(item) === currentMember.id;
+    const currentAssigneeUserId = live ? currentUser.id : currentMember?.id;
+    const isAssignedDeveloper = (item) => Boolean(
+        (live ? isLiveDeveloper : showAssignedFilter)
+        && currentAssigneeUserId
+        && assignees.idFor(item) === currentAssigneeUserId,
+    );
     const activeSprintName = activeSprint?.name;
     const subtasksByParent = useMemo(
-        () => Map.groupBy(items.filter((item) => item.type === "Subtask" && (!isBoard || item.sprint === activeSprintName)), ({ parentId }) => parentId),
+        () => groupByKey(items.filter((item) => item.type === "Subtask" && (!isBoard || item.sprint === activeSprintName)), ({ parentId }) => parentId),
         [items, isBoard, activeSprintName],
     );
     const sprintNames = useMemo(() => sprints.map(({ name }) => name), [sprints]);
     const openSprintNames = useMemo(() => sprintNames.filter((name) => !completedSprints.has(name)), [sprintNames, completedSprints]);
-    const itemsBySprint = useMemo(() => Map.groupBy(items.filter(({ type }) => movableTypes.includes(type)), ({ sprint }) => sprint), [items]);
+    const itemsBySprint = useMemo(() => groupByKey(items.filter(({ type }) => movableTypes.includes(type)), ({ sprint }) => sprint), [items]);
     const boardWork = useMemo(
         () => activeSprintName ? items.filter(({ sprint, type }) => sprint === activeSprintName && boardTypes.includes(type)) : [],
         [items, activeSprintName],
@@ -1438,7 +1590,7 @@ export default function ProjectBacklog({ currentUser, storageEmail: userEmail, s
     const sampleDeveloperEmail = sampleDeveloper?.email;
     const sampleDeveloperId = sampleDeveloper?.id;
     const sampleDeveloperName = sampleDeveloper?.displayName;
-    const keyFor = useCallback((item) => `${itemKeyPrefix}-${item.sequence}`, [itemKeyPrefix]);
+    const keyFor = useCallback((item) => item?.itemKey || `${itemKeyPrefix}-${item.sequence}`, [itemKeyPrefix]);
     const blockedReasons = useMemo(() => {
         const reasons = new Map();
         for (const item of items) {
@@ -1474,7 +1626,7 @@ export default function ProjectBacklog({ currentUser, storageEmail: userEmail, s
     let assignedSprintWork = null;
     if (!isBoard && filterByAssignment) {
         const itemIds = new Set(items.map(({ id }) => id));
-        assignedSprintWork = Map.groupBy(items.filter((item) => item.sprint && matchesWorkItemFilters(item)
+        assignedSprintWork = groupByKey(items.filter((item) => item.sprint && matchesWorkItemFilters(item)
             && (item.type !== "Subtask" || itemIds.has(item.parentId))), ({ sprint }) => sprint);
     }
     const sprintFilterOptions = assignedSprintWork
@@ -1509,7 +1661,7 @@ export default function ProjectBacklog({ currentUser, storageEmail: userEmail, s
     const needsDependencySample = isSampleProject && (!dependencyDemoDeveloper || dependencyDemoDeveloperId)
         && needsDevSphereDependencySample(items, deletedItems);
     useEffect(() => {
-        if (!persistent) return;
+        if (live || !persistent) return;
         const sprintStorageKey = legacySprintStorageKey(userEmail, slug);
         function syncItems(event) {
             if (event.storageArea !== window.localStorage
@@ -1518,14 +1670,14 @@ export default function ProjectBacklog({ currentUser, storageEmail: userEmail, s
         }
         window.addEventListener("storage", syncItems);
         return () => window.removeEventListener("storage", syncItems);
-    }, [persistent, itemsStorageKey, userEmail, slug, isSampleProject]);
+    }, [live, persistent, itemsStorageKey, userEmail, slug, isSampleProject]);
 
     useEffect(() => {
         if (isBoard && !activeSprint && dialog.current?.open) dialog.current.close();
     }, [isBoard, activeSprint]);
 
     useEffect(() => {
-        if (drawerOnly || !isAuthMock || !canEdit || slug !== "devsphere"
+        if (live || drawerOnly || !isAuthMock || !canEdit || slug !== "devsphere"
             || (!needsDependencySample && !needsInvitationCriterionSample && !needsReviewCriterionSample && !needsReviewedCriterionSamples
                 && !needsSubtaskCriterionMigration && subtaskCriterionSamplesAdded
                 && subtaskSamplesAdded && (!isBoard || boardSamplesAdded))) return;
@@ -1572,18 +1724,18 @@ export default function ProjectBacklog({ currentUser, storageEmail: userEmail, s
             if (mounted) setBoardMessage("The Board sample data could not be saved.");
         });
         return () => { mounted = false; };
-    }, [drawerOnly, isBoard, canEdit, slug, boardSamplesAdded, subtaskSamplesAdded, subtaskCriterionSamplesAdded,
+    }, [live, drawerOnly, isBoard, canEdit, slug, boardSamplesAdded, subtaskSamplesAdded, subtaskCriterionSamplesAdded,
         needsDependencySample, dependencyDemoDeveloperId, dependencyDemoDeveloperName, needsInvitationCriterionSample, needsReviewCriterionSample,
         needsReviewedCriterionSamples, needsSubtaskCriterionMigration,
         userEmail, isSampleProject, persistent, itemsStorageKey, itemKeyPrefix,
         currentUser, currentName, sampleDeveloperEmail, sampleDeveloperId, sampleDeveloperName]);
 
     useEffect(() => {
-        if (opensLinkedItem && !dialog.current.open) dialog.current.showModal();
+        if (opensLinkedItem && dialog.current && !dialog.current.open) dialog.current.showModal();
     }, [opensLinkedItem]);
 
     useEffect(() => {
-        if (drawerOnly || !canEdit || !items.some((item) => item.assignee && !Object.hasOwn(item, "assigneeId"))) return;
+        if (live || drawerOnly || !canEdit || !items.some((item) => item.assignee && !Object.hasOwn(item, "assigneeId"))) return;
         let mounted = true;
         function migrate() {
             if (!mounted) return;
@@ -1599,7 +1751,7 @@ export default function ProjectBacklog({ currentUser, storageEmail: userEmail, s
             if (mounted) setBoardMessage("Existing assignments could not be updated.");
         });
         return () => { mounted = false; };
-    }, [drawerOnly, canEdit, currentUser, isSampleProject, items, itemsStorageKey, members, persistent, project, slug, userEmail]);
+    }, [live, drawerOnly, canEdit, currentUser, isSampleProject, items, itemsStorageKey, members, persistent, project, slug, userEmail]);
 
     function readLatest() {
         return readBacklogState(userEmail, slug, isSampleProject, persistent);
@@ -1612,8 +1764,21 @@ export default function ProjectBacklog({ currentUser, storageEmail: userEmail, s
         return true;
     }
 
+    function bumpLive() {
+        setLiveRevision((value) => value + 1);
+        onBacklogChange?.();
+    }
+
     function reviewPermissions(item, currentSprints = sprints, currentItems = items, currentDeletedItems = deletedItems) {
         const editable = isWorkEditable(item, currentSprints);
+        if (live) {
+            return {
+                isManager: isLivePm && editable,
+                canReopen: isLivePm && editable,
+                isAssignedDeveloper: editable && (isLivePm || isAssignedDeveloper(item)),
+                hasUnfinishedDependencies: hasUnfinishedDependencies(item, currentItems, currentDeletedItems),
+            };
+        }
         return {
             isManager: canEdit && editable,
             canReopen: syncGantt && workItemSyncAvailable,
@@ -1659,6 +1824,21 @@ export default function ProjectBacklog({ currentUser, storageEmail: userEmail, s
     }
 
     function saveTaskComment(itemId, values) {
+        if (live) {
+            const item = items.find(({ id }) => id === itemId);
+            if (!item || !commentAuthorEmail) return "You can’t comment on this work item.";
+            const actor = currentMember?.displayName || currentName;
+            const result = applyTaskComment(item, { email: commentAuthorEmail, displayName: actor }, values, []);
+            if (result.error) return result.error;
+            if (result.item) {
+                setLiveCommentsByItemId((prev) => {
+                    const next = new Map(prev);
+                    next.set(itemId, result.item.comments ?? []);
+                    return next;
+                });
+            }
+            return "";
+        }
         return updateTaskActivity(itemId, (item) => {
             const email = commentAuthorEmail;
             if (!email) return { error: "You can’t comment on this work item." };
@@ -1685,7 +1865,18 @@ export default function ProjectBacklog({ currentUser, storageEmail: userEmail, s
         }, { allowClosed: true });
     }
 
-    function updateTaskReview(itemId, action, values) {
+    async function updateTaskReview(itemId, action, values = {}) {
+        if (live && liveApi) {
+            const item = items.find(({ id }) => id === itemId);
+            if (!item) return "This task is no longer available.";
+            try {
+                await liveApi.runReviewAction(item, action, values);
+                bumpLive();
+                return "";
+            } catch (error) {
+                return error?.message || "The task could not be updated. Try again.";
+            }
+        }
         return updateTaskActivity(itemId, (item, permissions, actor, currentItems) => {
             const candidate = action === "block" && values.relatedWorkItemId
                 ? currentItems.find(({ id }) => id === values.relatedWorkItemId) : null;
@@ -1705,7 +1896,19 @@ export default function ProjectBacklog({ currentUser, storageEmail: userEmail, s
         });
     }
 
-    function updateTaskDependency(itemId, action, dependencyId) {
+    async function updateTaskDependency(itemId, action, dependencyId) {
+        if (live && liveApi) {
+            const item = items.find(({ id }) => id === itemId);
+            if (!item) return "This task is no longer available.";
+            try {
+                if (action === "add") await liveApi.addDependency(item, dependencyId);
+                else if (action === "remove") await liveApi.removeDependency(item, dependencyId);
+                bumpLive();
+                return "";
+            } catch (error) {
+                return error?.message || "Dependencies could not be updated. Try again.";
+            }
+        }
         return updateTaskActivity(itemId, (item, permissions, actor, currentItems, currentSprints, currentDeletedItems) => {
             const result = applyWorkItemDependency(item, permissions, action, dependencyId, currentItems, actor, keyFor, currentDeletedItems);
             if (action !== "add" || !persistent || !result.item || permissions.hasUnfinishedDependencies) return result;
@@ -1745,7 +1948,121 @@ export default function ProjectBacklog({ currentUser, storageEmail: userEmail, s
         dialog.current.showModal();
     }
 
+    async function updateLiveCriterion(itemId, action, values) {
+        const item = items.find(({ id }) => id === itemId);
+        if (!item || !liveApi) return "This task is no longer available.";
+        try {
+            if (action === "addCriterionEvidence") {
+                setLiveEvidenceById((prev) => {
+                    const next = new Map(prev);
+                    const existing = next.get(values.id) ?? [];
+                    const crit = (item.acceptanceCriteria ?? []).find((c) => c.id === values.id);
+                    next.set(values.id, [...existing, {
+                        id: crypto.randomUUID(),
+                        kind: crit?.kind || "MANUAL",
+                        value: values.value,
+                        actor: currentMember?.displayName || currentName,
+                        at: new Date().toISOString(),
+                    }]);
+                    return next;
+                });
+                return "";
+            }
+            if (action === "saveCriterion") {
+                if (values.id) await liveApi.replaceCriterion(item, values.id, values);
+                else await liveApi.createCriterion(item, values);
+            } else if (action === "verifyCriterion") {
+                await liveApi.verifyCriterion(item, values.id, values.decision);
+            }
+            const { criteria, qualityGate } = await liveApi.loadItemExtras(itemId);
+            setCriteriaByItemId((prev) => {
+                const next = new Map(prev);
+                next.set(itemId, criteria);
+                return next;
+            });
+            setGatesByItemId((prev) => {
+                const next = new Map(prev);
+                next.set(itemId, qualityGate);
+                return next;
+            });
+            return "";
+        } catch (error) {
+            return error?.message || "Could not update criterion. Try again.";
+        }
+    }
+
+    async function updateLiveProgress(itemId, values) {
+        const item = items.find(({ id }) => id === itemId);
+        if (!item || !liveApi) return "This task is no longer available.";
+        try {
+            if (Object.hasOwn(values, "remainingHours")) {
+                await liveApi.updateItemFields(item, {
+                    remainingMinutes: Math.max(0, Math.round(Number(values.remainingHours) * 60)),
+                });
+                bumpLive();
+            }
+            return "";
+        } catch (error) {
+            return error?.message || "Progress could not be saved. Try again.";
+        }
+    }
+
     async function transitionBoardItem(event, id, target, returnFocus) {
+        if (live && liveApi) {
+            setBoardDropNotice(null);
+            const item = items.find((entry) => entry.id === id);
+            if (!item || item.status === target) return;
+            const title = t("Couldn’t move {key}", { key: keyFor(item) });
+            const permissions = reviewPermissions(item, sprints, items, deletedItems);
+            if (!permissions.isManager && !permissions.isAssignedDeveloper) {
+                setBoardDropNotice({
+                    title,
+                    detail: t("Only the assigned Developer or PM can move this work item."),
+                    tone: "warning",
+                });
+                return;
+            }
+            if ((target === "Done" || item.status === "Done") && !permissions.isManager) {
+                setBoardDropNotice({
+                    title,
+                    detail: t("Only the PM can move work items to or from Done."),
+                    tone: "warning",
+                });
+                return;
+            }
+            const nextBackendStatus = toBackendWorkStatus(target);
+            setLiveStatusOverrides((prev) => {
+                const next = new Map(prev);
+                next.set(item.id, { status: nextBackendStatus });
+                return next;
+            });
+            try {
+                const updated = await liveApi.moveBoardStatus(item, target);
+                setLiveStatusOverrides((prev) => {
+                    const next = new Map(prev);
+                    next.set(item.id, {
+                        status: updated?.status ?? nextBackendStatus,
+                        version: updated?.version ?? ((item._version ?? 0) + 1),
+                        acceptedBy: updated?.acceptedBy ?? null,
+                        completedAt: updated?.completedAt ?? null,
+                    });
+                    return next;
+                });
+                bumpLive();
+            } catch (err) {
+                setLiveStatusOverrides((prev) => {
+                    const next = new Map(prev);
+                    next.delete(item.id);
+                    return next;
+                });
+                setBoardDropNotice({
+                    title,
+                    detail: err?.message || t("Couldn’t save this change."),
+                    tone: "error",
+                });
+            }
+            return;
+        }
         function rejectionFor(item, permissions, items, deletedItems) {
             const waiting = permissions.hasUnfinishedDependencies
                 ? readWorkItemDependencies(item, items, deletedItems).filter(({ item }) => item?.status !== "Done")
@@ -1817,9 +2134,31 @@ export default function ProjectBacklog({ currentUser, storageEmail: userEmail, s
         }
     }
 
-    function confirmSprint({ note, retrospective }) {
+    async function confirmSprint({ note, retrospective }) {
         if (!managedSprint) return;
         const starting = mode === "startSprint";
+        if (live && liveApi) {
+            if (!canEdit || sprintPending) return;
+            setSprintPending(true);
+            setSprintError("");
+            try {
+                if (starting) await liveApi.startSprint(managedSprint);
+                else await liveApi.closeSprint(managedSprint, { note, retrospective });
+                bumpLive();
+                if (!starting) {
+                    setBacklogExpanded(true);
+                    setActiveFilters(emptyFilters);
+                    setSelectedItems(new Set());
+                    setQuery("");
+                }
+                dialog.current?.close();
+            } catch (error) {
+                setSprintError(error?.message || "The sprint could not be saved. Try again.");
+            } finally {
+                setSprintPending(false);
+            }
+            return;
+        }
         return runSprintChange(() => {
             const latest = readLatest();
             const sprint = latest.sprints.find(({ name }) => name === managedSprintName);
@@ -1870,8 +2209,25 @@ export default function ProjectBacklog({ currentUser, storageEmail: userEmail, s
         });
     }
 
-    function saveSprint(values) {
+    async function saveSprint(values) {
         if (!canEdit) return;
+        if (live && liveApi) {
+            setSprintPending(true);
+            setSprintError("");
+            try {
+                if (managedSprint) await liveApi.updateSprint(managedSprint, values);
+                else await liveApi.createSprint(values);
+                bumpLive();
+                setActiveFilters(emptyFilters);
+                setQuery("");
+                dialog.current?.close();
+            } catch (error) {
+                setSprintError(error?.message || "The sprint could not be saved. Try again.");
+            } finally {
+                setSprintPending(false);
+            }
+            return;
+        }
         const latest = readLatest();
         const original = latest.sprints.find(({ name }) => name === managedSprintName);
         if ((mode === "editSprint" && (!original || sprintStatus(original) === "COMPLETED"))
@@ -1951,8 +2307,24 @@ export default function ProjectBacklog({ currentUser, storageEmail: userEmail, s
         });
     }
 
-    function moveToSprint(id, sprint) {
+    async function moveToSprint(id, sprint) {
         clearBacklogDrag();
+        if (live && liveApi) {
+            const item = items.find((entry) => entry.id === id);
+            if (!item || !canManageItem(item, sprints) || (item.sprint || "") === sprint) return;
+            const targetSprint = sprint ? sprints.find((entry) => entry.name === sprint && sprintStatus(entry) !== "COMPLETED") : null;
+            if (sprint && !targetSprint) return;
+            try {
+                await liveApi.moveItemToSprint(item, targetSprint?.id ?? null);
+                bumpLive();
+                if (!sprint) setBacklogExpanded(true);
+                setQuery("");
+                setActiveFilters(emptyFilters);
+            } catch {
+                setBoardMessage("Could not move work item to sprint.");
+            }
+            return;
+        }
         const latest = readLatest();
         const item = latest.items.find((entry) => entry.id === id);
         if (!item || !canManageItem(item, latest.sprints)
@@ -2041,6 +2413,22 @@ export default function ProjectBacklog({ currentUser, storageEmail: userEmail, s
     }
 
     async function deleteWorkItem(confirmedSignature) {
+        if (live && liveApi) {
+            const item = items.find(({ id }) => id === selectedId);
+            if (!item || !canManageItem(item, sprints)) {
+                setDeleteItemError("This work item can no longer be deleted.");
+                return;
+            }
+            try {
+                await liveApi.deleteItem(item.id);
+                bumpLive();
+                selectItems([item.id], false);
+                returnFromDelete();
+            } catch (error) {
+                setDeleteItemError(error?.message || "The work item could not be deleted. Try again.");
+            }
+            return;
+        }
         function commit() {
             const latest = readLatest();
             const item = latest.items.find(({ id }) => id === selectedId);
@@ -2130,7 +2518,21 @@ export default function ProjectBacklog({ currentUser, storageEmail: userEmail, s
         return true;
     }
 
-    function createBacklogItem(title, type, sprint = "") {
+    async function createBacklogItem(title, type, sprint = "") {
+        if (live && liveApi) {
+            if ((!canEdit && !(isLiveDeveloper && type === "Bug")) || !title || !movableTypes.includes(type)) return false;
+            const targetSprint = sprint ? sprints.find((entry) => entry.name === sprint && sprintStatus(entry) !== "COMPLETED") : null;
+            if (sprint && !targetSprint) return false;
+            try {
+                await liveApi.createItem({ title, type, sprintId: targetSprint?.id ?? null });
+                bumpLive();
+                setQuery("");
+                setActiveFilters(emptyFilters);
+                return true;
+            } catch {
+                return false;
+            }
+        }
         function commit() {
             const latest = readLatest();
             if (!canEdit || !title || !movableTypes.includes(type)
@@ -2145,6 +2547,19 @@ export default function ProjectBacklog({ currentUser, storageEmail: userEmail, s
     }
 
     async function createBoardItem(title, type, sprint) {
+        if (live && liveApi) {
+            if (!canEdit && !(isLiveDeveloper && type === "Bug")) return "Only the PM can create work items on Board.";
+            if (!title || !movableTypes.includes(type)) return "Enter a title and select a valid work type.";
+            const targetSprint = sprint ? sprints.find((entry) => entry.name === sprint && sprintStatus(entry) === "ACTIVE") : null;
+            if (!targetSprint) return "The sprint is no longer active. Your title is still here.";
+            try {
+                await liveApi.createItem({ title, type, sprintId: targetSprint.id });
+                bumpLive();
+                return null;
+            } catch (error) {
+                return error?.message || "The work item could not be saved. Try again.";
+            }
+        }
         function commit() {
             if (!canEdit || (persistent && !readCurrentProjectAccess(currentUser, slug).isManager)) {
                 return "Only the PM can create work items on Board.";
@@ -2165,7 +2580,26 @@ export default function ProjectBacklog({ currentUser, storageEmail: userEmail, s
         }
     }
 
-    function createChildItem(title, type) {
+    async function createChildItem(title, type) {
+        if (live && liveApi) {
+            const parent = items.find(({ id }) => id === selectedId);
+            if (!title || !type || !parent || childWorkSections[parent.type]?.type !== type) return false;
+            const allowed = canManageItem(parent, sprints)
+                || (isLiveDeveloper && parent.assigneeId === currentUser.id && type === "Subtask");
+            if (!allowed) return false;
+            try {
+                await liveApi.createItem({
+                    title,
+                    type,
+                    parentId: parent.id,
+                    sprintId: parent._sprintId ?? null,
+                });
+                bumpLive();
+                return true;
+            } catch {
+                return false;
+            }
+        }
         const latest = readLatest();
         const parent = latest.items.find(({ id }) => id === selectedId);
         if (!title || !type || !parent || !canManageItem(parent, latest.sprints) || childWorkSections[parent.type]?.type !== type) return false;
@@ -2184,6 +2618,13 @@ export default function ProjectBacklog({ currentUser, storageEmail: userEmail, s
     }
 
     function changeWorkItemParent(itemId, parentId) {
+        if (live && liveApi) {
+            const item = items.find(({ id }) => id === itemId);
+            if (!item || !canEdit) return Promise.resolve("Only the PM can change a parent in Backlog.");
+            return liveApi.updateItemFields(item, { parentId: parentId || null })
+                .then(() => { bumpLive(); return ""; })
+                .catch((err) => err?.message || "The parent could not be saved. Try again.");
+        }
         return updateTaskActivity(itemId, (item, permissions, actor, projectItems, currentSprints) => {
             if (isBoard || !permissions.isManager) return { error: "Only the PM can change a parent in Backlog." };
             return applyWorkItemParent(item, parentId, projectItems, currentSprints);
@@ -2202,6 +2643,14 @@ export default function ProjectBacklog({ currentUser, storageEmail: userEmail, s
     }
 
     function updateSprintItem(item, changes) {
+        if (live && liveApi) {
+            const editable = canManageItem(item, sprints)
+                || (isLiveDeveloper && item.assigneeId === currentUser.id);
+            if (!editable) return false;
+            return liveApi.updateItemFields(item, changes)
+                .then(() => { bumpLive(); return true; })
+                .catch(() => false);
+        }
         if (!canEdit || (Object.hasOwn(changes, "status") && !allowsManualStatus(item))) return false;
         const changesAssignee = Object.hasOwn(changes, "assigneeId");
         function commit() {
@@ -2353,7 +2802,7 @@ export default function ProjectBacklog({ currentUser, storageEmail: userEmail, s
 
     const filtersControl = (
         <BacklogFilters options={options} selection={activeFilters} assigneeFilters={assigneeFilters}
-            onOpenDeleted={!isBoard && canEdit ? (event, button) => {
+            onOpenDeleted={!live && !isBoard && canEdit ? (event, button) => {
                 setRestoreError(null);
                 setRestoreNotice(null);
                 openItem(event, null, "deletedItems", button);
@@ -2367,7 +2816,7 @@ export default function ProjectBacklog({ currentUser, storageEmail: userEmail, s
         <div className={`${shared.toolbar} ${styles.backlogToolbar}${isBoard ? ` ${boardStyles.toolbar}` : ""}`}>
                 <label className={shared.search}>
                     <Search size={16} aria-hidden="true" />
-                    <input ref={searchInput} type="search" aria-label="Search work items" placeholder="Search work items…" value={query}
+                    <input ref={searchInput} type="search" aria-label={t("Search work items")} placeholder={t("Search work items…")} value={query}
                         onChange={(event) => {
                             setQuery(event.target.value);
                             if (!isBoard && event.target.value.trim()) setBacklogExpanded(true);
@@ -2382,7 +2831,7 @@ export default function ProjectBacklog({ currentUser, storageEmail: userEmail, s
                                 if (!isBoard && !assignedToMe) setBacklogExpanded(true);
                             }}>
                             <Check size={16} aria-hidden="true" />
-                            Assigned to me
+                            {t("Assigned to me")}
                         </button>
                     )}
                     {canEdit && !isBoard && (
@@ -2399,19 +2848,56 @@ export default function ProjectBacklog({ currentUser, storageEmail: userEmail, s
         "aria-label": isBoard ? "Board" : "Backlog",
     };
 
+    if (isSprints) {
+        return (
+            <LiveSprintsView
+                sprints={sprints}
+                items={items}
+                keyFor={keyFor}
+                slug={slug}
+                roles={roles}
+                liveApi={liveApi}
+                onMutated={bumpLive}
+            />
+        );
+    }
+
+    const liveBoardSprintHeader = live && isBoard && activeSprint ? (
+        <div className={boardStyles.liveBoardHeader}>
+            <div className={boardStyles.liveBoardTitle}>
+                <h2>{activeSprint.name}</h2>
+                {(activeSprint.start || activeSprint.end) && (
+                    <span className={boardStyles.liveBoardDates}>{sprintDates(activeSprint, locale)}</span>
+                )}
+            </div>
+            <div className={boardStyles.liveBoardActions}>
+                {isLiveContributor && (
+                    <ProjectAIAction
+                        scope={liveApi.scope}
+                        type="PROGRESS_EXPLAIN"
+                        targetId={activeSprint.id}
+                    />
+                )}
+            </div>
+        </div>
+    ) : null;
+
     return (
         <Surface {...surfaceProps}>
             {!drawerOnly && <>
             {!isBoard && toolbar}
-            {linkedTaskId && !linkedWorkItem && (
+            {(!live || !liveResource.loading) && linkedTaskId && !linkedWorkItem && (
                 <p role="status">This work item is no longer available.</p>
             )}
-            {isBoard ? <ProjectBoard sprint={activeSprint}
+            {isBoard ? <ProjectBoard live={live} sprint={activeSprint}
                 onCreateItem={canEdit ? createBoardItem : undefined} createTypes={movableTypes}
                 items={visibleBoardItems} sprintItems={boardWork} sprintNames={openSprintNames} today={today}
                 keyFor={keyFor} personForItem={personForItem} permissionsFor={reviewPermissions} toolbar={toolbar} message={boardMessage}
                 dropNotice={boardDropNotice} onDismissDropNotice={() => setBoardDropNotice(null)}
-                backlogHref={`/w/${encodeURIComponent(slug)}/projects?section=backlog`} canManageItem={canManageItem}
+                backlogHref={`/w/${encodeURIComponent(slug)}/projects?section=backlog`}
+                sprintsHref={live && slug ? projectHref(slug, "sprints") : undefined}
+                sprintHeader={liveBoardSprintHeader}
+                canManageItem={canManageItem}
                 assigneeChoices={assignees.choices} forecastFor={forecastFor} onUpdate={updateSprintItem} onOpen={openItem}
                 blockedReasonFor={(item) => matchesAssignment(item) && blockedReasons.get(item.id)}
                 subtaskAlertsFor={boardSubtaskAlerts}
@@ -2558,7 +3044,7 @@ export default function ProjectBacklog({ currentUser, storageEmail: userEmail, s
                     <DeletedWorkItems items={items} deletedItems={deletedItems} keyFor={keyFor} error={restoreError}
                         pending={restorePending} onRestore={restoreDeletedWorkItem} />
                 ) : deletionImpact ? (
-                    <DeleteWorkItemForm impact={deletionImpact} canRestore={!isBoard} keyFor={keyFor} error={deleteItemError} onCancel={returnFromDelete}
+                    <DeleteWorkItemForm impact={deletionImpact} canRestore={!live && !isBoard} keyFor={keyFor} error={deleteItemError} onCancel={returnFromDelete}
                         onDelete={() => deleteWorkItem(deletionImpact.signature)} />
                 ) : selected && (
                     <WorkItemDetails key={selected.id} item={selected} items={items} deletedItems={deletedItems} keyFor={keyFor} today={today} isBacklog={!isBoard}
@@ -2574,16 +3060,20 @@ export default function ProjectBacklog({ currentUser, storageEmail: userEmail, s
                         onDependencyChange={(action, id) => updateTaskDependency(selected.id, action, id)}
                         reviewPermissions={reviewPermissions(selected)} initialReviewAction={boardReviewAction}
                         onReviewAction={(action, values) => updateTaskReview(selected.id, action, values)}
-                        notifiesPm={persistent && project.pmAssignment?.status === "ACCEPTED" && Boolean(project.pmAssignment.email)}
-                        onCriterionAction={(action, values) => updateTaskActivity(selected.id,
-                            (item, permissions, actor) => applyCriterionAction(item, permissions, action, values, currentMember?.displayName || actor))}
-                        onDefinitionOfDoneSave={(kind) => updateTaskActivity(selected.id,
+                        notifiesPm={!live && persistent && project.pmAssignment?.status === "ACCEPTED" && Boolean(project.pmAssignment.email)}
+                        onCriterionAction={(action, values) => live
+                            ? updateLiveCriterion(selected.id, action, values)
+                            : updateTaskActivity(selected.id,
+                                (item, permissions, actor) => applyCriterionAction(item, permissions, action, values, currentMember?.displayName || actor))}
+                        onDefinitionOfDoneSave={live ? undefined : (kind) => updateTaskActivity(selected.id,
                             (item, permissions) => applyDefinitionOfDone(item, permissions, kind))}
                         onGitHubChange={(action, value) => updateTaskActivity(selected.id,
                             (item, permissions) => isAuthMock ? applyTaskGitHubChange(item, permissions, action, value)
                                 : { error: "GitHub is not connected." })}
-                        onProgressUpdate={(values) => updateTaskActivity(selected.id,
-                            (item, permissions, actor) => applyTaskProgress(item, permissions, values, actor))}
+                        onProgressUpdate={(values) => live
+                            ? updateLiveProgress(selected.id, values)
+                            : updateTaskActivity(selected.id,
+                                (item, permissions, actor) => applyTaskProgress(item, permissions, values, actor))}
                         commentAuthorEmail={commentAuthorEmail}
                         mentionMembers={mentionMembers} openComments={opensLinkedItem && focusLinkedComments}
                         onSaveComment={(values) => saveTaskComment(selected.id, values)}

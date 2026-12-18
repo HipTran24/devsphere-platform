@@ -343,6 +343,15 @@ public class RescheduleTriggerService {
 
         List<SolverInputSnapshot.TaskItem> tasks = new ArrayList<>();
         Map<String, UUID> tempKeyToId = new HashMap<>();
+        Set<UUID> eligibleDeveloperIds = new HashSet<>();
+        if (capacitySnapshot != null && capacitySnapshot.developers() != null) {
+            for (ResourceCapacitySnapshot.DeveloperCapacityRecord dev : capacitySnapshot.developers()) {
+                if (dev != null && dev.eligible() && dev.developerId() != null
+                        && dev.intervals() != null && !dev.intervals().isEmpty()) {
+                    eligibleDeveloperIds.add(dev.developerId());
+                }
+            }
+        }
 
         if (payload != null && payload.get("items") instanceof List<?> rawItems) {
             for (Object obj : rawItems) {
@@ -371,7 +380,10 @@ public class RescheduleTriggerService {
                     UUID fixedAssigneeId = null;
                     if (itemMap.get("developerId") != null && Boolean.TRUE.equals(itemMap.get("frozen"))) {
                         try {
-                            fixedAssigneeId = UUID.fromString(itemMap.get("developerId").toString());
+                            UUID candidateAssignee = UUID.fromString(itemMap.get("developerId").toString());
+                            if (eligibleDeveloperIds.contains(candidateAssignee)) {
+                                fixedAssigneeId = candidateAssignee;
+                            }
                         } catch (IllegalArgumentException ignored) {
                         }
                     }

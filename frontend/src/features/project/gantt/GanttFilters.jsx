@@ -14,7 +14,7 @@ export default function GanttFilters({ sprint, assignee, alert, extraFields, men
     const activeField = fields[field] ?? sprint;
     const total = Object.values(fields).filter(({ value }) => value).length;
     const search = query.trim().toLowerCase();
-    const matches = activeField.options.filter(({ label, person }) => (
+    const matches = activeField.options?.filter(({ label, person }) => (
         label.toLowerCase().includes(search) || person?.email?.toLowerCase().includes(search)
     ));
 
@@ -46,35 +46,37 @@ export default function GanttFilters({ sprint, assignee, alert, extraFields, men
                     })}
                 </div>
                 <div className={backlogStyles.filterValues} role="group" aria-label={`${activeField.label} options`}>
-                    <label className={backlogStyles.filterSearch}>
-                        <Search size={15} aria-hidden="true" />
-                        <input type="search" aria-label={`Search ${activeField.label.toLowerCase()}`}
-                            placeholder={`Search ${activeField.label.toLowerCase()}…`} value={query}
-                            onChange={(event) => setQuery(event.target.value)} />
-                    </label>
-                    <div className={backlogStyles.filterOptions}>
-                        {matches.map(({ value, label, person }) => (
-                            <label key={value} className={backlogStyles.filterOption}>
-                                <input type="radio" name={`${menuId}-${activeField.label}`} checked={activeField.value === value}
-                                    onChange={() => activeField.onChange(value)} />
-                                {person && <span className={backlogStyles.assignee} style={avatarStyle(person)}
-                                    aria-hidden="true">{avatarInitials(label)}</span>}
-                                {person?.showEmail ? (
-                                    <span className={backlogStyles.assigneeIdentity}>
-                                        <span>{label}</span>
-                                        <small className={backlogStyles.assigneeEmail} title={person.email}>{person.email}</small>
-                                    </span>
-                                ) : <span>{label}</span>}
-                            </label>
-                        ))}
-                        {!matches.length && <p role="status">No matching options.</p>}
-                    </div>
-                    <div className={backlogStyles.filterSelection}>
-                        <button type="button" className={backlogStyles.clearField} disabled={!activeField.value}
-                            aria-label={`Clear ${activeField.label.toLowerCase()} filters`}
-                            onClick={() => activeField.onChange("")}>Clear</button>
-                        <span aria-live="polite">{Number(Boolean(activeField.value))} of {activeField.options.length}</span>
-                    </div>
+                    {activeField.control ?? <>
+                        <label className={backlogStyles.filterSearch}>
+                            <Search size={15} aria-hidden="true" />
+                            <input type="search" aria-label={`Search ${activeField.label.toLowerCase()}`}
+                                placeholder={`Search ${activeField.label.toLowerCase()}…`} value={query}
+                                onChange={(event) => setQuery(event.target.value)} />
+                        </label>
+                        <div className={backlogStyles.filterOptions}>
+                            {matches.map(({ value, label, person }) => (
+                                <label key={value} className={backlogStyles.filterOption}>
+                                    <input type="radio" name={`${menuId}-${activeField.label}`} checked={activeField.value === value}
+                                        onChange={() => activeField.onChange(value)} />
+                                    {person && <span className={backlogStyles.assignee} style={avatarStyle(person)}
+                                        aria-hidden="true">{avatarInitials(label)}</span>}
+                                    {person?.showEmail ? (
+                                        <span className={backlogStyles.assigneeIdentity}>
+                                            <span>{label}</span>
+                                            <small className={backlogStyles.assigneeEmail} title={person.email}>{person.email}</small>
+                                        </span>
+                                    ) : <span>{label}</span>}
+                                </label>
+                            ))}
+                            {!matches.length && <p role="status">No matching options.</p>}
+                        </div>
+                        <div className={backlogStyles.filterSelection}>
+                            <button type="button" className={backlogStyles.clearField} disabled={!activeField.value}
+                                aria-label={`Clear ${activeField.label.toLowerCase()} filters`}
+                                onClick={() => activeField.onChange("")}>Clear</button>
+                            <span aria-live="polite">{Number(Boolean(activeField.value))} of {activeField.options.length}</span>
+                        </div>
+                    </>}
                 </div>
                 <div className={backlogStyles.filterFooter}>
                     <button type="button" className="devsphere-button" disabled={!total}

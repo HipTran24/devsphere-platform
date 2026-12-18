@@ -560,6 +560,94 @@ public class WorkItemService {
     }
 
     /**
+     * Kanban Board drag-and-drop status transition across all 4 board columns:
+     * TO_DO <-> IN_PROGRESS <-> IN_REVIEW <-> DONE.
+     * - Active PM can move any work item across all 4 columns (including into/out of DONE).
+     * - Assigned active DEVELOPER can move their assigned work item across TO_DO, IN_PROGRESS, and IN_REVIEW.
+     */
+    @Transactional
+    public WorkItemResponse moveBoardStatus(
+            SessionService.Principal principal,
+            UUID workspaceId,
+            UUID projectId,
+            UUID workItemId,
+            TransitionStatusRequest request) {
+
+        ProjectScope scope = accessPolicy.requireInternalProjectMember(principal, workspaceId, projectId);
+        WorkItemResponse current = getWorkItemForUpdate(workspaceId, projectId, workItemId);
+
+        if (request == null || request.status() == null) {
+            throw WorkspaceProjectException.validationFailed("Target status must be provided");
+        }
+        if (request.expectedVersion() != null && !Objects.equals(current.version(), request.expectedVersion())) {
+            throw WorkspaceProjectException.planStale("Work item version conflict");
+        }
+
+        boolean isPm = scope.hasRole(ProjectRole.PM);
+        boolean isAssignee = scope.hasRole(ProjectRole.DEVELOPER) && principal.userId().equals(current.assigneeId());
+
+        if (!isPm && !isAssignee) {
+            throw WorkspaceProjectException.accessDenied("Only assigned developer or PM can update work item status");
+        }
+
+        WorkItem.Status newStatus = request.status();
+        WorkItem.Status oldStatus = current.status();
+
+        if (oldStatus == newStatus) {
+            return current;
+        }
+
+        if ((oldStatus == WorkItem.Status.DONE || newStatus == WorkItem.Status.DONE) && !isPm) {
+            throw WorkspaceProjectException.accessDenied("Only PM can move work items to or from DONE");
+        }
+
+        String sql = """
+                UPDATE work_items
+                SET status = ?,
+                    rejection_reason = NULL,
+                    started_at = CASE
+                        WHEN started_at IS NULL AND ? IN ('IN_PROGRESS', 'IN_REVIEW', 'DONE') THEN now()
+                        ELSE started_at
+                    END,
+                    accepted_by = CASE
+                        WHEN ? = 'DONE' THEN ?
+                        WHEN status = 'DONE' AND ? <> 'DONE' THEN NULL
+                        ELSE accepted_by
+                    END,
+                    completed_at = CASE
+                        WHEN ? = 'DONE' THEN COALESCE(completed_at, now())
+                        WHEN status = 'DONE' AND ? <> 'DONE' THEN NULL
+                        ELSE completed_at
+                    END,
+                    version = version + 1,
+                    updated_at = now()
+                WHERE id = ? AND project_id = ?
+                """;
+
+        try {
+            setActorContext(principal.userId());
+            jdbcTemplate.queryForObject("SELECT set_config('devsphere.board_move', 'true', true)", String.class);
+            jdbcTemplate.update(
+                    sql,
+                    newStatus.name(),
+                    newStatus.name(),
+                    newStatus.name(),
+                    principal.userId(),
+                    newStatus.name(),
+                    newStatus.name(),
+                    newStatus.name(),
+                    workItemId,
+                    projectId
+            );
+        } catch (DataAccessException e) {
+            handleWorkItemException(e);
+        }
+
+        evictProjectCaches(projectId);
+        return fetchWorkItem(projectId, workItemId);
+    }
+
+    /**
      * PM accepts a task in IN_REVIEW to DONE status.
      */
     @Transactional

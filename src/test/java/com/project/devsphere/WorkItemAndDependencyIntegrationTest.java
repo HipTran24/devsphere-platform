@@ -775,6 +775,112 @@ public class WorkItemAndDependencyIntegrationTest {
                     .andExpect(status().isConflict())
                     .andExpect(jsonPath("$.code").value("SCOPE_LOCKED"));
         }
+
+        @Test
+        @DisplayName("Kanban board-status endpoint lets PM drag across all 4 columns and lets Developer drag across active columns")
+        void kanbanBoardBidirectionalMovesAcrossAllColumns() throws Exception {
+            UUID ownerId = createUser("owner-bd@example.test", "Owner BD", "ACTIVE", "USER", true);
+            UUID pmId = createUser("pm-bd@example.test", "PM BD", "ACTIVE", "USER", true);
+            UUID devId = createUser("dev-bd@example.test", "Dev BD", "ACTIVE", "USER", true);
+
+            String pmToken = issueAccessToken(pmId);
+            String devToken = issueAccessToken(devId);
+
+            UUID workspaceId = createWorkspace(ownerId, "ws-bd", "BD WS");
+            addWorkspaceMember(workspaceId, pmId, "MEMBER");
+            addWorkspaceMember(workspaceId, devId, "MEMBER");
+
+            UUID projectId = createProject(workspaceId, "KANBAN", "Kanban Project", pmId);
+            addProjectMemberWithRole(projectId, workspaceId, devId, "DEVELOPER", pmId);
+
+            String base = "/api/v1/workspaces/" + workspaceId + "/projects/" + projectId + "/work-items";
+
+            MvcResult taskRes = mvc.perform(post(base)
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + pmToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(json.writeValueAsString(Map.of(
+                                    "type", "TASK",
+                                    "workKind", "CODE",
+                                    "title", "Board Drag Task",
+                                    "assigneeId", devId.toString()
+                            ))))
+                    .andExpect(status().isCreated())
+                    .andReturn();
+            UUID taskId = UUID.fromString(json.readTree(taskRes.getResponse().getContentAsString()).get("id").asText());
+            Long version = json.readTree(taskRes.getResponse().getContentAsString()).get("version").asLong();
+
+            // Developer can drag directly TO_DO -> IN_REVIEW -> TO_DO, but not into DONE
+            MvcResult devToReview = mvc.perform(patch(base + "/" + taskId + "/board-status")
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + devToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(json.writeValueAsString(Map.of("status", "IN_REVIEW", "expectedVersion", version))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.status").value("IN_REVIEW"))
+                    .andReturn();
+            version = json.readTree(devToReview.getResponse().getContentAsString()).get("version").asLong();
+
+            mvc.perform(patch(base + "/" + taskId + "/board-status")
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + devToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(json.writeValueAsString(Map.of("status", "DONE", "expectedVersion", version))))
+                    .andExpect(status().isForbidden());
+
+            MvcResult devBackToTodo = mvc.perform(patch(base + "/" + taskId + "/board-status")
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + devToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(json.writeValueAsString(Map.of("status", "TO_DO", "expectedVersion", version))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.status").value("TO_DO"))
+                    .andReturn();
+            version = json.readTree(devBackToTodo.getResponse().getContentAsString()).get("version").asLong();
+
+            // PM can drag directly TO_DO -> DONE, and reopen DONE -> IN_PROGRESS / IN_REVIEW / TO_DO
+            MvcResult pmToDone = mvc.perform(patch(base + "/" + taskId + "/board-status")
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + pmToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(json.writeValueAsString(Map.of("status", "DONE", "expectedVersion", version))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.status").value("DONE"))
+                    .andExpect(jsonPath("$.acceptedBy").value(pmId.toString()))
+                    .andExpect(jsonPath("$.completedAt").isNotEmpty())
+                    .andReturn();
+            version = json.readTree(pmToDone.getResponse().getContentAsString()).get("version").asLong();
+
+            // Developer cannot reopen DONE
+            mvc.perform(patch(base + "/" + taskId + "/board-status")
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + devToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(json.writeValueAsString(Map.of("status", "IN_PROGRESS", "expectedVersion", version))))
+                    .andExpect(status().isForbidden());
+
+            // PM drags DONE -> IN_PROGRESS -> DONE -> TO_DO
+            MvcResult pmReopen = mvc.perform(patch(base + "/" + taskId + "/board-status")
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + pmToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(json.writeValueAsString(Map.of("status", "IN_PROGRESS", "expectedVersion", version))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.status").value("IN_PROGRESS"))
+                    .andExpect(jsonPath("$.acceptedBy").doesNotExist())
+                    .andExpect(jsonPath("$.completedAt").doesNotExist())
+                    .andReturn();
+            version = json.readTree(pmReopen.getResponse().getContentAsString()).get("version").asLong();
+
+            MvcResult pmDoneAgain = mvc.perform(patch(base + "/" + taskId + "/board-status")
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + pmToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(json.writeValueAsString(Map.of("status", "DONE", "expectedVersion", version))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.status").value("DONE"))
+                    .andReturn();
+            version = json.readTree(pmDoneAgain.getResponse().getContentAsString()).get("version").asLong();
+
+            mvc.perform(patch(base + "/" + taskId + "/board-status")
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + pmToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(json.writeValueAsString(Map.of("status", "TO_DO", "expectedVersion", version))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.status").value("TO_DO"));
+        }
     }
 
     // =========================================================================

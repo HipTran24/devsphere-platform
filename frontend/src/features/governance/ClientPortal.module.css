@@ -1,53 +1,34 @@
-/* Dedicated Client Delivery Portal & Contract Observatory Styles (Dark + Light Themes) */
+/* Kieu Tien Client Portal Obsidian/Amber/Teal Architecture with light-dark() theme support */
 
 .shell,
 .portfolioShell,
 .portalRoot {
-    --cp-bg: #090e13;
-    --cp-bg-elevated: #0f161e;
-    --cp-surface: #121b24;
-    --cp-surface-2: #172330;
-    --cp-surface-hover: #1c2a39;
-    --cp-nav: #0c131a;
-    --cp-line: #213040;
-    --cp-line-strong: #2d4258;
-    --cp-ink: #eef4f9;
-    --cp-ink-secondary: #9bb0c5;
-    --cp-ink-muted: #9ab0c6;
-    --cp-action: #047857;
-    --cp-emerald: #10b981;
-    --cp-emerald-soft: #34d399;
-    --cp-cyan: #06b6d4;
-    --cp-blue: #38bdf8;
-    --cp-amber: #f59e0b;
-    --cp-rose: #ff95ac;
-    --cp-violet: #c4b5fd;
-    --cp-shadow: 0 14px 34px rgb(0 0 0 / 28%);
+    --cp-bg: light-dark(#f3f7f6, #08080a);
+    --cp-bg-elevated: light-dark(#ffffff, #101015);
+    --cp-surface: light-dark(#ffffff, #101015);
+    --cp-surface-2: light-dark(#f2f7f5, #0c0c10);
+    --cp-surface-hover: light-dark(#e7f0ed, #18181f);
+    --cp-inset: light-dark(#f5f9f8, #0b0b0e);
+    --cp-nav: light-dark(#f9fbfa, #0b0b0e);
+    --cp-line: light-dark(#d0ded9, #27272d);
+    --cp-line-strong: light-dark(#9fb5ae, #36363f);
+    --cp-ink: light-dark(#142826, #fafafa);
+    --cp-ink-secondary: light-dark(#3f5954, #b4b6c0);
+    --cp-ink-muted: light-dark(#4e6762, #a1a1aa);
+    --cp-action: light-dark(#095c4e, #2dd4bf);
+    --cp-action-ink: light-dark(#ffffff, #08080a);
+    --cp-primary-pill: light-dark(#095c4e, #f4f4f5);
+    --cp-primary-pill-ink: light-dark(#ffffff, #101015);
+    --cp-emerald: light-dark(#095c4e, #2dd4bf);
+    --cp-emerald-soft: light-dark(#075d54, #5eead4);
+    --cp-cyan: light-dark(#0891b2, #22d3ee);
+    --cp-blue: light-dark(#075985, #38bdf8);
+    --cp-amber: light-dark(#844309, #ffcb2e);
+    --cp-rose: light-dark(#a20d34, #ffa4ad);
+    --cp-violet: light-dark(#5b21b6, #c4b5fd);
+    --cp-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --cp-shadow: light-dark(0 10px 28px rgb(20 40 38 / 6%), 0 22px 56px rgb(0 0 0 / 48%));
     color: var(--cp-ink);
-}
-
-:global(html[data-theme="light"]) .shell,
-:global(html[data-theme="light"]) .portfolioShell,
-:global(html[data-theme="light"]) .portalRoot {
-    --cp-bg: #f3f7fa;
-    --cp-bg-elevated: #ffffff;
-    --cp-surface: #ffffff;
-    --cp-surface-2: #eef4f8;
-    --cp-surface-hover: #e4eef5;
-    --cp-nav: #ffffff;
-    --cp-line: #d6e2ec;
-    --cp-line-strong: #b9cddc;
-    --cp-ink: #0f1d2b;
-    --cp-ink-secondary: #3f556b;
-    --cp-ink-muted: #485f74;
-    --cp-emerald: #056047;
-    --cp-emerald-soft: #075d54;
-    --cp-cyan: #0891b2;
-    --cp-blue: #075985;
-    --cp-amber: #844309;
-    --cp-rose: #a20d34;
-    --cp-violet: #5b21b6;
-    --cp-shadow: 0 10px 26px rgb(15 29 43 / 6%);
 }
 
 .redirectScreen {
@@ -55,7 +36,7 @@
     display: grid;
     place-items: center;
     padding: 24px;
-    background: var(--surface-canvas, #090e13);
+    background: var(--surface-canvas, #08080a);
 }
 
 /* ==========================================================================
@@ -67,10 +48,12 @@
     display: grid;
     grid-template-columns: 272px minmax(0, 1fr);
     grid-template-rows: 62px minmax(0, 1fr);
-    background:
-        radial-gradient(920px 380px at 88% -8%, color-mix(in srgb, var(--cp-emerald) 9%, transparent), transparent 65%),
-        radial-gradient(760px 340px at 12% 0%, color-mix(in srgb, var(--cp-blue) 8%, transparent), transparent 62%),
-        var(--cp-bg);
+    background-color: var(--cp-bg);
+    background-image:
+        radial-gradient(ellipse at 50% 0%, color-mix(in srgb, var(--cp-emerald) 7%, transparent), transparent 72%),
+        linear-gradient(light-dark(rgb(20 40 38 / 3.5%), #ffffff07) 1px, transparent 1px),
+        linear-gradient(90deg, light-dark(rgb(20 40 38 / 3.5%), #ffffff07) 1px, transparent 1px);
+    background-size: 100% 100%, 64px 64px, 64px 64px;
 }
 
 .topbar {
@@ -86,6 +69,7 @@
     padding: 0 20px;
     background: color-mix(in srgb, var(--cp-nav) 94%, transparent);
     border-bottom: 1px solid var(--cp-line);
+    backdrop-filter: blur(10px);
 }
 
 .topbarLeft,
@@ -129,16 +113,12 @@
     padding: 4px 10px;
     border-radius: 999px;
     border: 1px solid color-mix(in srgb, var(--cp-emerald) 38%, var(--cp-line));
-    background: color-mix(in srgb, var(--cp-emerald) 13%, transparent);
-    color: var(--cp-emerald-soft);
+    background: color-mix(in srgb, var(--cp-emerald) 12%, transparent);
+    color: var(--cp-emerald);
     font-size: 11.5px;
     font-weight: 750;
     letter-spacing: 0.01em;
     white-space: nowrap;
-}
-
-:global(html[data-theme="light"]) .portalBadge {
-    color: var(--cp-emerald);
 }
 
 .breadcrumbPill {
@@ -182,8 +162,8 @@
 }
 
 .localeSwitch button[aria-pressed="true"] {
-    background: var(--cp-action);
-    color: #ffffff;
+    background: var(--cp-primary-pill);
+    color: var(--cp-primary-pill-ink);
 }
 
 .sidebarBackdrop {
@@ -229,13 +209,9 @@
     display: grid;
     gap: 8px;
     padding: 14px;
-    border-radius: 12px;
-    background: linear-gradient(
-        155deg,
-        color-mix(in srgb, var(--cp-emerald) 11%, var(--cp-surface)),
-        var(--cp-surface)
-    );
-    border: 1px solid color-mix(in srgb, var(--cp-emerald) 28%, var(--cp-line));
+    border-radius: 13px;
+    background: var(--cp-surface);
+    border: 1px solid var(--cp-line-strong);
 }
 
 .contractCardTop {
@@ -250,10 +226,6 @@
     font-weight: 750;
     text-transform: uppercase;
     letter-spacing: 0.05em;
-    color: var(--cp-emerald-soft);
-}
-
-:global(html[data-theme="light"]) .stakeholderTag {
     color: var(--cp-emerald);
 }
 
@@ -276,7 +248,7 @@
     align-items: center;
     gap: 6px;
     padding-top: 6px;
-    border-top: 1px solid color-mix(in srgb, var(--cp-line) 75%, transparent);
+    border-top: 1px solid var(--cp-line);
     font-size: 11.5px;
     color: var(--cp-ink-secondary);
 }
@@ -309,7 +281,7 @@
     min-height: 38px;
     padding: 8px 11px;
     border: 1px solid transparent;
-    border-radius: 9px;
+    border-radius: 10px;
     background: transparent;
     color: var(--cp-ink-secondary);
     font: inherit;
@@ -328,19 +300,14 @@
 
 .navItem[data-active="true"],
 .navItem[aria-current="page"] {
-    background: color-mix(in srgb, var(--cp-emerald) 14%, var(--cp-surface-2));
-    border-color: color-mix(in srgb, var(--cp-emerald) 35%, var(--cp-line));
+    background: var(--cp-surface-hover);
+    border-color: var(--cp-line-strong);
     color: var(--cp-ink);
     font-weight: 700;
 }
 
 .navItem[data-active="true"] svg,
 .navItem[aria-current="page"] svg {
-    color: var(--cp-emerald-soft);
-}
-
-:global(html[data-theme="light"]) .navItem[data-active="true"] svg,
-:global(html[data-theme="light"]) .navItem[aria-current="page"] svg {
     color: var(--cp-emerald);
 }
 
@@ -356,8 +323,8 @@
     display: grid;
     gap: 5px;
     padding: 12px;
-    border-radius: 10px;
-    background: var(--cp-surface-2);
+    border-radius: 11px;
+    background: var(--cp-surface);
     border: 1px solid var(--cp-line);
 }
 
@@ -367,10 +334,6 @@
     gap: 7px;
     font-size: 12px;
     font-weight: 750;
-    color: var(--cp-emerald-soft);
-}
-
-:global(html[data-theme="light"]) .sidebarFooterTitle {
     color: var(--cp-emerald);
 }
 
@@ -402,15 +365,15 @@
 }
 
 /* ==========================================================================
-   Client Portal Main Dashboard & Executive Charts
+   Kieu Tien Client Portal Root & Header
    ========================================================================== */
 
 .portalRoot {
-    width: min(100%, 1340px);
+    width: min(100%, 1220px);
     margin: 0 auto;
-    padding: clamp(20px, 3.2vw, 38px) clamp(14px, 3vw, 38px) 76px;
+    padding: clamp(16px, 3vw, 34px) clamp(14px, 3vw, 34px) 72px;
     display: grid;
-    gap: 24px;
+    gap: 20px;
     min-width: 0;
 }
 
@@ -419,20 +382,33 @@
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
-    gap: 18px;
-    padding: clamp(18px, 2.6vw, 26px);
+    flex-wrap: wrap;
+    gap: 16px;
+    padding: clamp(16px, 2.4vw, 24px);
     border-radius: 16px;
-    background:
-        linear-gradient(135deg, color-mix(in srgb, var(--cp-emerald) 10%, var(--cp-surface)), var(--cp-surface));
-    border: 1px solid var(--cp-line);
+    background: var(--cp-surface);
+    border: 1px solid var(--cp-line-strong);
     box-shadow: var(--cp-shadow);
     min-width: 0;
 }
 
 .heroIdentity {
     display: grid;
-    gap: 10px;
+    gap: 8px;
     min-width: 0;
+}
+
+.clientBrandEyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    color: var(--cp-ink-muted);
+    font-size: 12px;
+    font-weight: 650;
+}
+
+.clientBrandEyebrow svg {
+    color: var(--cp-emerald);
 }
 
 .badgeRow {
@@ -456,10 +432,10 @@
 }
 
 .keyPill {
-    background: color-mix(in srgb, var(--cp-blue) 15%, transparent);
-    border: 1px solid color-mix(in srgb, var(--cp-blue) 35%, var(--cp-line));
-    color: var(--cp-blue);
-    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+    background: var(--cp-surface-2);
+    border: 1px solid var(--cp-line-strong);
+    color: var(--cp-ink);
+    font-family: var(--cp-mono);
 }
 
 .statusPill {
@@ -469,23 +445,19 @@
 }
 
 .statusPill[data-tone="emerald"] {
-    background: color-mix(in srgb, var(--cp-emerald) 15%, transparent);
+    background: color-mix(in srgb, var(--cp-emerald) 14%, transparent);
     border-color: color-mix(in srgb, var(--cp-emerald) 38%, var(--cp-line));
-    color: var(--cp-emerald-soft);
-}
-
-:global(html[data-theme="light"]) .statusPill[data-tone="emerald"] {
     color: var(--cp-emerald);
 }
 
 .statusPill[data-tone="amber"] {
-    background: color-mix(in srgb, var(--cp-amber) 15%, transparent);
+    background: color-mix(in srgb, var(--cp-amber) 14%, transparent);
     border-color: color-mix(in srgb, var(--cp-amber) 38%, var(--cp-line));
     color: var(--cp-amber);
 }
 
 .statusPill[data-tone="rose"] {
-    background: color-mix(in srgb, var(--cp-rose) 15%, transparent);
+    background: color-mix(in srgb, var(--cp-rose) 14%, transparent);
     border-color: color-mix(in srgb, var(--cp-rose) 38%, var(--cp-line));
     color: var(--cp-rose);
 }
@@ -494,33 +466,29 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    padding: 4px 11px;
+    padding: 3px 10px;
     border-radius: 999px;
-    font-size: 12px;
+    font-size: 11.5px;
     font-weight: 750;
 }
 
 .healthPill[data-health="on-track"] {
-    background: color-mix(in srgb, var(--cp-emerald) 16%, transparent);
-    border: 1px solid color-mix(in srgb, var(--cp-emerald) 40%, transparent);
-    color: var(--cp-emerald-soft);
-}
-
-:global(html[data-theme="light"]) .healthPill[data-health="on-track"] {
+    background: color-mix(in srgb, var(--cp-emerald) 14%, transparent);
+    border: 1px solid color-mix(in srgb, var(--cp-emerald) 38%, transparent);
     color: var(--cp-emerald);
 }
 
 .healthPill[data-health="at-risk"] {
-    background: color-mix(in srgb, var(--cp-amber) 16%, transparent);
+    background: color-mix(in srgb, var(--cp-amber) 15%, transparent);
     border: 1px solid color-mix(in srgb, var(--cp-amber) 40%, transparent);
     color: var(--cp-amber);
 }
 
 .heroTitle {
     margin: 0;
-    font-size: clamp(1.55rem, 3.2vw, 2.25rem);
+    font-size: clamp(1.5rem, 3vw, 2.15rem);
     font-weight: 800;
-    line-height: 1.12;
+    line-height: 1.15;
     letter-spacing: -0.04em;
     color: var(--cp-ink);
     overflow-wrap: anywhere;
@@ -529,7 +497,7 @@
 .heroObjective {
     margin: 0;
     max-width: 72ch;
-    font-size: 14px;
+    font-size: 13.5px;
     line-height: 1.5;
     color: var(--cp-ink-secondary);
 }
@@ -539,7 +507,7 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 8px 18px;
-    font-size: 12.5px;
+    font-size: 12px;
     color: var(--cp-ink-muted);
 }
 
@@ -553,11 +521,9 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 10px;
-    flex-shrink: 0;
+    gap: 8px;
 }
 
-/* Self-contained buttons so ClientPortal never renders unstyled links */
 .primaryAction,
 .secondaryAction {
     scroll-margin-top: 76px;
@@ -565,64 +531,625 @@
     align-items: center;
     justify-content: center;
     gap: 7px;
-    min-height: 38px;
-    padding: 8px 14px;
-    border-radius: 9px;
+    min-height: 36px;
+    padding: 7px 14px;
+    border-radius: 11px;
     font: inherit;
-    font-size: 13px;
-    font-weight: 700;
+    font-size: 12.5px;
+    font-weight: 650;
     text-decoration: none;
     cursor: pointer;
     white-space: nowrap;
-    transition: transform 0.12s ease, border-color 0.14s ease, background-color 0.14s ease;
+    transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, scale 150ms ease;
 }
 
 .primaryAction {
-    border: 1px solid color-mix(in srgb, var(--cp-emerald) 65%, transparent);
-    background: var(--cp-action);
-    color: #ffffff;
+    border: 1px solid var(--cp-primary-pill);
+    background: var(--cp-primary-pill);
+    color: var(--cp-primary-pill-ink);
 }
 
 .primaryAction:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--cp-action) 88%, #000000);
+    background: light-dark(#07473f, #ffffff);
+    border-color: light-dark(#07473f, #ffffff);
 }
 
 .secondaryAction {
     border: 1px solid var(--cp-line-strong);
-    background: var(--cp-surface-2);
+    background: light-dark(#f4f8f7, #141418);
     color: var(--cp-ink);
 }
 
 .secondaryAction:hover:not(:disabled) {
-    border-color: var(--cp-emerald);
+    border-color: light-dark(#68827c, #62626c);
     background: var(--cp-surface-hover);
 }
 
 .primaryAction:disabled,
 .secondaryAction:disabled {
-    opacity: 0.56;
+    opacity: 0.52;
     cursor: not-allowed;
 }
 
+.clientRefresh:active:not(:disabled) {
+    scale: 0.95;
+}
+
+.clientSpinning {
+    animation: client-spin 500ms ease-out;
+}
+
+@keyframes client-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
 /* ==========================================================================
-   KPI Scorecard Strip
+   Kieu Tien Section Switcher (Milestones | Reports) & 3-Card PortalSummary
+   ========================================================================== */
+
+.clientSectionsBar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.clientSections {
+    display: inline-flex;
+    padding: 3px;
+    gap: 4px;
+    border: 1px solid var(--cp-line-strong);
+    border-radius: 13px;
+    background: var(--cp-inset);
+}
+
+.clientSectionTab {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 34px;
+    padding: 5px 15px;
+    border: 1px solid transparent;
+    border-radius: 9px;
+    background: transparent;
+    color: var(--cp-ink-muted);
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 140ms ease, color 140ms ease;
+}
+
+.clientSectionTab span {
+    font-family: var(--cp-mono);
+    font-size: 11px;
+    opacity: 0.8;
+}
+
+.clientSectionTab:hover:not([aria-pressed="true"]) {
+    color: var(--cp-ink);
+}
+
+.clientSectionTab[aria-pressed="true"] {
+    background: var(--cp-primary-pill);
+    color: var(--cp-primary-pill-ink);
+    font-weight: 700;
+}
+
+.clientSummary {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    margin: 0;
+}
+
+.clientSummary > div {
+    display: grid;
+    align-content: space-between;
+    gap: 6px;
+    min-width: 0;
+    padding: 13px clamp(10px, 2vw, 18px);
+    border: 1px solid var(--cp-line-strong);
+    border-radius: 13px;
+    background: var(--cp-surface);
+}
+
+.clientSummary dt {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--cp-ink-muted);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+}
+
+.clientSummary dt svg {
+    flex: none;
+}
+
+.clientSummary > div[data-tone="amber"] dt svg {
+    color: var(--cp-amber);
+}
+
+.clientSummary > div[data-tone="emerald"] dt svg {
+    color: var(--cp-emerald);
+}
+
+.clientSummary > div[data-tone="rose"] dt svg {
+    color: var(--cp-rose);
+}
+
+.clientSummary dd {
+    margin: 0;
+    color: var(--cp-ink);
+    font: 700 23px var(--cp-mono);
+    font-variant-numeric: tabular-nums;
+}
+
+/* ==========================================================================
+   Kieu Tien Master-Detail MilestoneWorkspace (Left List + Right Review Card)
+   ========================================================================== */
+
+.clientWorkspace {
+    --client-panel-padding: clamp(16px, 2.4vw, 26px);
+    scroll-margin-top: 78px;
+    display: grid;
+    grid-template-columns: minmax(230px, 1fr) minmax(0, 1.85fr);
+    min-width: 0;
+    border: 1px solid var(--cp-line-strong);
+    border-radius: 16px;
+    background: var(--cp-surface);
+    box-shadow: var(--cp-shadow);
+    overflow: hidden;
+}
+
+.clientList {
+    min-width: 0;
+    padding: var(--client-panel-padding) clamp(12px, 2vw, 22px);
+    border-inline-end: 1px solid var(--cp-line);
+    background: var(--cp-inset);
+}
+
+.clientList h2 {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 0 4px 12px;
+    color: var(--cp-ink-muted);
+    font-size: 13px;
+    font-weight: 650;
+}
+
+.clientList h2 span {
+    font: 11px var(--cp-mono);
+}
+
+.clientFilter {
+    display: grid;
+    gap: 5px;
+    margin: 0 0 12px;
+    color: var(--cp-ink-muted);
+    font-size: 12px;
+}
+
+.clientFilter select {
+    width: 100%;
+    min-height: 34px;
+    padding-inline: 9px;
+    border: 1px solid var(--cp-line-strong);
+    border-radius: 8px;
+    background: var(--cp-surface);
+    color: var(--cp-ink);
+    font: inherit;
+    font-size: 12.5px;
+}
+
+.clientListEmpty {
+    margin: 0;
+    padding: 12px 6px;
+    color: var(--cp-ink-muted);
+    font-size: 13px;
+}
+
+.clientList ul {
+    position: relative;
+    display: grid;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.clientList ul:has(li + li)::before {
+    position: absolute;
+    inset: 22px auto 22px 20px;
+    width: 1px;
+    background: var(--cp-line);
+    content: "";
+}
+
+.clientItem {
+    position: relative;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 10px;
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid transparent;
+    border-radius: 12px;
+    background: transparent;
+    color: var(--cp-ink-secondary);
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+    transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.clientItem svg {
+    align-self: center;
+}
+
+.clientItem svg:first-child {
+    color: var(--cp-ink-muted);
+}
+
+.clientItem strong,
+.clientItem small {
+    display: block;
+    overflow-wrap: anywhere;
+}
+
+.clientItem strong {
+    color: var(--cp-ink);
+    font-size: 13.5px;
+    font-weight: 650;
+}
+
+.clientItem small {
+    margin-top: 2px;
+    color: var(--cp-ink-muted);
+    font-size: 11.5px;
+}
+
+.clientItem:hover {
+    background: var(--cp-surface-hover);
+}
+
+.clientItem[aria-current="true"] {
+    border-color: var(--cp-line-strong);
+    background: var(--cp-surface-hover);
+    color: var(--cp-ink);
+}
+
+.clientItem[aria-current="true"] strong,
+.clientItem[aria-current="true"] svg:first-child {
+    color: var(--cp-ink);
+}
+
+.clientItem[aria-current="true"] svg:first-child {
+    fill: currentColor;
+}
+
+.clientDetail {
+    min-width: 0;
+    padding: var(--client-panel-padding);
+}
+
+.clientBack {
+    display: none;
+}
+
+.clientEmpty {
+    margin: 0;
+    padding: 24px;
+    border: 1px solid var(--cp-line);
+    border-radius: 12px;
+    background: var(--cp-inset);
+    color: var(--cp-ink-secondary);
+    font-size: 13.5px;
+}
+
+.clientCard {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-width: 0;
+    width: 100%;
+    font-size: 14px;
+}
+
+.clientCard h2 {
+    margin: 0;
+    color: var(--cp-ink);
+    font-size: clamp(19px, 2.4vw, 25px);
+    line-height: 1.2;
+    letter-spacing: -0.035em;
+    overflow-wrap: anywhere;
+}
+
+.clientCard p {
+    margin: 0;
+}
+
+.clientDetailHeader {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px 12px;
+}
+
+.clientDetailHeader small {
+    display: block;
+    margin-bottom: 4px;
+    color: var(--cp-ink-muted);
+    font: 11px var(--cp-mono);
+}
+
+.clientStatus {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--cp-line-strong);
+    background: var(--cp-inset);
+    color: var(--cp-ink-muted);
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.clientStatus[data-accepted="true"] {
+    border-color: color-mix(in srgb, var(--cp-emerald) 45%, var(--cp-line));
+    background: color-mix(in srgb, var(--cp-emerald) 14%, transparent);
+    color: var(--cp-emerald);
+}
+
+.dates {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    margin: 0;
+    border: 1px solid var(--cp-line-strong);
+    border-radius: 11px;
+    background: var(--cp-inset);
+}
+
+.dates > div {
+    padding: 12px 15px;
+    min-width: 0;
+}
+
+.dates > div + div {
+    border-inline-start: 1px solid var(--cp-line);
+}
+
+.dates dt {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--cp-ink-muted);
+    font-size: 12px;
+}
+
+.dates dt svg {
+    flex: none;
+    color: var(--cp-ink-muted);
+}
+
+.dates dd {
+    margin: 5px 0 0;
+    color: var(--cp-ink);
+    font: 600 14.5px var(--cp-mono);
+    overflow-wrap: anywhere;
+}
+
+.dates dd[data-muted="true"] {
+    color: var(--cp-ink-muted);
+    font-weight: 400;
+}
+
+.clientSection {
+    display: grid;
+    gap: 6px;
+    min-width: 0;
+}
+
+.clientSection h3,
+.clientSection label {
+    margin: 0;
+    color: var(--cp-ink);
+    font-size: 13px;
+    font-weight: 650;
+}
+
+.publicText {
+    color: var(--cp-ink-secondary);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    line-height: 1.5;
+    font-size: 13.5px;
+}
+
+.clientResponse {
+    gap: 7px;
+    padding-top: 12px;
+    border-top: 1px solid var(--cp-line);
+}
+
+.clientResponse textarea {
+    width: 100%;
+    min-width: 0;
+    padding: 10px 12px;
+    resize: vertical;
+    border: 1px solid var(--cp-line-strong);
+    border-radius: 12px;
+    background: var(--cp-inset);
+    color: var(--cp-ink);
+    font: inherit;
+    font-size: 13.5px;
+}
+
+.clientResponse textarea:focus {
+    outline: none;
+    border-color: var(--cp-ink);
+}
+
+.clientResponse small {
+    color: var(--cp-ink-muted);
+    font-size: 12px;
+}
+
+.clientActions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 4px;
+}
+
+.clientConfirm {
+    width: min(440px, calc(100% - 28px));
+    max-height: calc(100dvh - 32px);
+    margin: auto;
+    padding: 22px;
+    border: 1px solid var(--cp-line-strong);
+    border-radius: 16px;
+    background: var(--cp-surface);
+    color: var(--cp-ink);
+    box-shadow: 0 24px 60px rgb(0 0 0 / 50%);
+}
+
+.clientConfirm::backdrop {
+    background: light-dark(rgb(15 23 42 / 48%), rgb(0 0 0 / 68%));
+}
+
+.clientConfirm form {
+    display: grid;
+    gap: 12px;
+}
+
+.clientConfirm h3 {
+    margin: 0;
+    font-size: 18px;
+}
+
+.clientConfirm p {
+    margin: 0;
+    color: var(--cp-ink-secondary);
+    font-size: 13.5px;
+}
+
+.clientConfirmMilestone,
+.clientConfirmComment,
+.clientReceipt {
+    padding: 12px;
+    border: 1px solid var(--cp-line);
+    border-radius: 11px;
+    background: var(--cp-inset);
+    overflow-wrap: anywhere;
+}
+
+.clientConfirmMilestone,
+.clientConfirmComment {
+    display: grid;
+    gap: 3px;
+}
+
+.clientConfirmMilestone small {
+    font: 11px var(--cp-mono);
+    color: var(--cp-ink-muted);
+}
+
+.clientConfirmComment small {
+    font-size: 11.5px;
+    color: var(--cp-ink-muted);
+}
+
+.clientReceipt {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+}
+
+.clientReceipt svg {
+    flex: none;
+    margin-top: 2px;
+    color: var(--cp-emerald);
+}
+
+.clientReceipt time {
+    display: block;
+    margin-top: 3px;
+    color: var(--cp-ink-muted);
+    font-size: 12px;
+}
+
+/* ==========================================================================
+   Kieu Tien Published Reports Tab
+   ========================================================================== */
+
+.clientReportList {
+    scroll-margin-top: 78px;
+    display: grid;
+    align-content: start;
+    gap: 14px;
+    min-width: 0;
+}
+
+.clientReportList h2 {
+    margin: 0;
+    font-size: 1.12rem;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+}
+
+.clientReport {
+    display: grid;
+    gap: 10px;
+    padding: 18px;
+    border: 1px solid var(--cp-line-strong);
+    border-radius: 14px;
+    background: var(--cp-surface);
+    box-shadow: var(--cp-shadow);
+    min-width: 0;
+}
+
+.clientReport h3 {
+    margin: 0;
+    font-size: 15.5px;
+    font-weight: 750;
+}
+
+.clientReport time {
+    color: var(--cp-ink-muted);
+    font-size: 12px;
+}
+
+/* ==========================================================================
+   KPI & Executive Progress Charts Section (#client-analytics)
    ========================================================================== */
 
 .kpiGrid {
     margin: 0;
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 14px;
+    gap: 12px;
 }
 
 .kpiCard {
     display: grid;
     gap: 10px;
-    padding: 18px;
+    padding: 16px;
     border-radius: 14px;
     background: var(--cp-surface);
     border: 1px solid var(--cp-line);
-    box-shadow: var(--cp-shadow);
     min-width: 0;
 }
 
@@ -635,24 +1162,20 @@
 
 .kpiTop dt {
     margin: 0;
-    font-size: 12.5px;
+    font-size: 12px;
     font-weight: 650;
     color: var(--cp-ink-secondary);
 }
 
 .kpiIcon {
     display: inline-grid;
-    width: 32px;
-    height: 32px;
+    width: 30px;
+    height: 30px;
     place-items: center;
-    border-radius: 9px;
+    border-radius: 8px;
     background: color-mix(in srgb, var(--cp-emerald) 14%, transparent);
-    color: var(--cp-emerald-soft);
-    flex-shrink: 0;
-}
-
-:global(html[data-theme="light"]) .kpiIcon {
     color: var(--cp-emerald);
+    flex-shrink: 0;
 }
 
 .kpiIcon[data-tone="blue"] {
@@ -672,7 +1195,7 @@
 
 .kpiValue {
     margin: 0;
-    font-size: clamp(1.45rem, 2.3vw, 1.95rem);
+    font-size: clamp(1.35rem, 2.2vw, 1.85rem);
     font-weight: 800;
     letter-spacing: -0.04em;
     font-variant-numeric: tabular-nums;
@@ -690,7 +1213,7 @@
     width: 100%;
     height: 7px;
     border-radius: 999px;
-    background: var(--cp-surface-2);
+    background: var(--cp-inset);
     overflow: hidden;
 }
 
@@ -714,13 +1237,9 @@
     background: linear-gradient(90deg, var(--cp-amber), #fbbf24);
 }
 
-/* ==========================================================================
-   Project Progress Charts Section
-   ========================================================================== */
-
 .analyticsSection {
     display: grid;
-    gap: 16px;
+    gap: 14px;
     scroll-margin-top: 78px;
 }
 
@@ -734,7 +1253,7 @@
 
 .sectionHeading h2 {
     margin: 0;
-    font-size: 1.12rem;
+    font-size: 1.08rem;
     font-weight: 800;
     letter-spacing: -0.02em;
     color: var(--cp-ink);
@@ -742,24 +1261,23 @@
 
 .sectionHeading p {
     margin: 3px 0 0;
-    font-size: 13px;
+    font-size: 12.5px;
     color: var(--cp-ink-secondary);
 }
 
 .chartsGrid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 16px;
+    gap: 14px;
 }
 
 .chartCard {
     display: grid;
-    gap: 16px;
-    padding: clamp(16px, 2.2vw, 22px);
+    gap: 14px;
+    padding: clamp(15px, 2vw, 20px);
     border-radius: 14px;
     background: var(--cp-surface);
-    border: 1px solid var(--cp-line);
-    box-shadow: var(--cp-shadow);
+    border: 1px solid var(--cp-line-strong);
     min-width: 0;
 }
 
@@ -771,47 +1289,48 @@
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
-    gap: 12px;
+    flex-wrap: wrap;
+    gap: 10px;
 }
 
 .chartHeader h3 {
     margin: 0;
-    font-size: 15px;
+    font-size: 14.5px;
     font-weight: 750;
     color: var(--cp-ink);
 }
 
 .chartHeader p {
     margin: 3px 0 0;
-    font-size: 12.5px;
+    font-size: 12px;
     color: var(--cp-ink-secondary);
 }
 
 .donutLayout {
     display: grid;
-    grid-template-columns: 148px minmax(0, 1fr);
+    grid-template-columns: 140px minmax(0, 1fr);
     align-items: center;
-    gap: 20px;
+    gap: 18px;
 }
 
 .donutWrap {
     position: relative;
-    width: 148px;
-    height: 148px;
+    width: 140px;
+    height: 140px;
     display: grid;
     place-items: center;
     margin: 0 auto;
 }
 
 .donutSvg {
-    width: 148px;
-    height: 148px;
+    width: 140px;
+    height: 140px;
     transform: rotate(-90deg);
 }
 
 .donutTrack {
     fill: none;
-    stroke: var(--cp-surface-2);
+    stroke: var(--cp-inset);
     stroke-width: 15;
 }
 
@@ -827,7 +1346,7 @@
 }
 
 .donutCenter strong {
-    font-size: 23px;
+    font-size: 22px;
     font-weight: 800;
     letter-spacing: -0.04em;
     font-variant-numeric: tabular-nums;
@@ -845,7 +1364,7 @@
     margin: 0;
     padding: 0;
     display: grid;
-    gap: 9px;
+    gap: 8px;
     min-width: 0;
 }
 
@@ -856,8 +1375,9 @@
     gap: 10px;
     padding: 7px 10px;
     border-radius: 9px;
-    background: var(--cp-surface-2);
-    font-size: 12.5px;
+    background: var(--cp-inset);
+    border: 1px solid var(--cp-line);
+    font-size: 12px;
 }
 
 .legendLabel {
@@ -870,8 +1390,8 @@
 }
 
 .legendDot {
-    width: 9px;
-    height: 9px;
+    width: 8px;
+    height: 8px;
     border-radius: 50%;
     flex-shrink: 0;
 }
@@ -907,7 +1427,8 @@
     gap: 2px;
     padding: 8px 10px;
     border-radius: 9px;
-    background: var(--cp-surface-2);
+    background: var(--cp-inset);
+    border: 1px solid var(--cp-line);
 }
 
 .varianceStat span {
@@ -922,62 +1443,12 @@
     color: var(--cp-ink);
 }
 
-/* Milestone Progress Horizontal Bar Breakdown */
-.milestoneBarList {
-    display: grid;
-    gap: 14px;
-}
-
-.milestoneBarRow {
-    display: grid;
-    gap: 8px;
-    padding: 13px 15px;
-    border-radius: 11px;
-    background: var(--cp-surface-2);
-    border: 1px solid var(--cp-line);
-}
-
-.milestoneBarTop {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 8px 12px;
-}
-
-.milestoneBarTitle {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 8px;
-    min-width: 0;
-}
-
-.milestoneBarTitle strong {
-    font-size: 13.5px;
-    font-weight: 700;
-    color: var(--cp-ink);
-}
-
-.milestoneBarRight {
-    display: inline-flex;
-    align-items: center;
-    gap: 10px;
-    font-variant-numeric: tabular-nums;
-}
-
-.milestonePct {
-    font-size: 14px;
-    font-weight: 800;
-    color: var(--cp-ink);
-}
-
 .stackedTrack {
     display: flex;
     width: 100%;
-    height: 10px;
+    height: 9px;
     border-radius: 999px;
-    background: var(--cp-bg);
+    background: var(--cp-inset);
     overflow: hidden;
 }
 
@@ -996,18 +1467,8 @@
     height: 100%;
 }
 
-.milestoneBarMeta {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 6px 14px;
-    font-size: 12px;
-    color: var(--cp-ink-secondary);
-}
-
 .variancePill {
-    background: var(--cp-surface);
+    background: var(--cp-inset);
     border: 1px solid var(--cp-line);
     color: var(--cp-ink-secondary);
 }
@@ -1015,10 +1476,6 @@
 .variancePill[data-variance="ahead"] {
     background: color-mix(in srgb, var(--cp-emerald) 14%, transparent);
     border-color: color-mix(in srgb, var(--cp-emerald) 35%, transparent);
-    color: var(--cp-emerald-soft);
-}
-
-:global(html[data-theme="light"]) .variancePill[data-variance="ahead"] {
     color: var(--cp-emerald);
 }
 
@@ -1029,31 +1486,16 @@
 }
 
 /* ==========================================================================
-   Main Split: Published Roadmap (Left) + Reports & Approvals (Right)
+   Panels, Deadline Alerts, Change Requests & Notices
    ========================================================================== */
-
-.workspaceSplit {
-    display: grid;
-    grid-template-columns: minmax(0, 1.45fr) minmax(290px, 0.85fr);
-    gap: 20px;
-    align-items: start;
-}
-
-.roadmapSection,
-.sideColumn {
-    display: grid;
-    gap: 16px;
-    min-width: 0;
-    scroll-margin-top: 78px;
-}
 
 .panelCard {
     display: grid;
     gap: 14px;
-    padding: clamp(16px, 2.3vw, 22px);
+    padding: clamp(16px, 2.2vw, 22px);
     border-radius: 14px;
     background: var(--cp-surface);
-    border: 1px solid var(--cp-line);
+    border: 1px solid var(--cp-line-strong);
     box-shadow: var(--cp-shadow);
     min-width: 0;
 }
@@ -1066,123 +1508,11 @@
     color: var(--cp-ink);
 }
 
-.timelineList {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: grid;
-    gap: 14px;
-}
-
-.timelineItem {
-    position: relative;
-    padding-left: 24px;
-}
-
-.timelineItem::before {
-    content: "";
-    position: absolute;
-    top: 18px;
-    bottom: -18px;
-    left: 6px;
-    width: 2px;
-    background: var(--cp-line);
-}
-
-.timelineItem:last-child::before {
-    display: none;
-}
-
-.timelineDot {
-    position: absolute;
-    top: 18px;
-    left: 0;
-    width: 14px;
-    height: 14px;
-    border-radius: 50%;
-    background: var(--cp-surface);
-    border: 3px solid var(--cp-blue);
-}
-
-.timelineDot[data-tone="emerald"] {
-    border-color: var(--cp-emerald);
-    background: var(--cp-emerald);
-}
-
-.timelineDot[data-tone="amber"] {
-    border-color: var(--cp-amber);
-}
-
-.milestoneCard {
-    display: grid;
-    gap: 12px;
-    padding: 18px;
-    border-radius: 13px;
-    background: var(--cp-surface);
-    border: 1px solid var(--cp-line);
-    box-shadow: var(--cp-shadow);
-}
-
-.milestoneCardHead {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 8px 12px;
-}
-
-.milestoneCardHead h3 {
-    margin: 0;
-    font-size: 15.5px;
-    font-weight: 750;
-    color: var(--cp-ink);
-}
-
-.milestoneDesc {
-    margin: 0;
-    font-size: 13.5px;
-    line-height: 1.5;
-    color: var(--cp-ink-secondary);
-}
-
-.dateGrid {
-    margin: 0;
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
-    gap: 10px;
-    padding: 11px 13px;
-    border-radius: 10px;
-    background: var(--cp-surface-2);
-}
-
-.dateGrid dt {
-    font-size: 11px;
-    font-weight: 650;
-    color: var(--cp-ink-muted);
-    margin-bottom: 2px;
-}
-
-.dateGrid dd {
-    margin: 0;
-    font-size: 13.5px;
-    font-weight: 750;
-    font-variant-numeric: tabular-nums;
-    color: var(--cp-ink);
-}
-
-.srProgress {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    opacity: 0;
-    pointer-events: none;
-}
-
 .deadlineAlertCard {
-    border-color: color-mix(in srgb, var(--cp-amber) 48%, var(--cp-line));
+    border-color: color-mix(in srgb, var(--cp-amber) 50%, var(--cp-line));
     background: linear-gradient(
         145deg,
-        color-mix(in srgb, var(--cp-amber) 11%, var(--cp-surface)),
+        color-mix(in srgb, var(--cp-amber) 10%, var(--cp-surface)),
         var(--cp-surface)
     );
 }
@@ -1197,7 +1527,7 @@
     gap: 10px;
     padding: 14px;
     border-radius: 11px;
-    background: var(--cp-surface-2);
+    background: var(--cp-inset);
     border: 1px solid var(--cp-line);
 }
 
@@ -1229,11 +1559,8 @@
     line-height: 1.5;
     color: var(--cp-ink-secondary);
     white-space: pre-wrap;
+    overflow-wrap: anywhere;
 }
-
-/* ==========================================================================
-   Change Requests & Modal Dialog
-   ========================================================================== */
 
 .requestsSection {
     scroll-margin-top: 78px;
@@ -1263,10 +1590,11 @@
 .fieldLabel input,
 .fieldLabel textarea {
     width: 100%;
+    min-width: 0;
     padding: 9px 12px;
-    border-radius: 9px;
+    border-radius: 10px;
     border: 1px solid var(--cp-line-strong);
-    background: var(--cp-surface-2);
+    background: var(--cp-inset);
     color: var(--cp-ink);
     font: inherit;
     font-size: 13.5px;
@@ -1281,25 +1609,6 @@
 .fieldLabel textarea:focus {
     outline: 2px solid color-mix(in srgb, var(--cp-emerald) 55%, transparent);
     border-color: var(--cp-emerald);
-}
-
-.dialog {
-    width: min(500px, calc(100% - 28px));
-    padding: 24px;
-    border-radius: 16px;
-    border: 1px solid var(--cp-line-strong);
-    background: var(--cp-surface);
-    color: var(--cp-ink);
-    box-shadow: 0 24px 60px rgb(0 0 0 / 45%);
-}
-
-.dialog::backdrop {
-    background: rgb(5 10 15 / 62%);
-}
-
-.dialog h2 {
-    margin: 0;
-    font-size: 1.15rem;
 }
 
 .mutedText {
@@ -1319,10 +1628,6 @@
     margin: 0;
     font-size: 13px;
     font-weight: 600;
-    color: var(--cp-emerald-soft);
-}
-
-:global(html[data-theme="light"]) .statusText {
     color: var(--cp-emerald);
 }
 
@@ -1360,10 +1665,6 @@
     font-weight: 750;
     text-transform: uppercase;
     letter-spacing: 0.06em;
-    color: var(--cp-emerald-soft);
-}
-
-:global(html[data-theme="light"]) .eyebrow {
     color: var(--cp-emerald);
 }
 
@@ -1393,7 +1694,7 @@
     padding: 22px;
     border-radius: 16px;
     background: var(--cp-surface);
-    border: 1px solid var(--cp-line);
+    border: 1px solid var(--cp-line-strong);
     box-shadow: var(--cp-shadow);
 }
 
@@ -1440,7 +1741,7 @@
     gap: 10px;
     padding: 11px;
     border-radius: 10px;
-    background: var(--cp-surface-2);
+    background: var(--cp-inset);
 }
 
 .portfolioMetaGrid dt {
@@ -1467,8 +1768,7 @@
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 
-    .chartsGrid,
-    .workspaceSplit {
+    .chartsGrid {
         grid-template-columns: minmax(0, 1fr);
     }
 }
@@ -1520,6 +1820,43 @@
     }
 }
 
+@media (max-width: 740px) {
+    .clientWorkspace {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .clientList {
+        border-inline-end: 0;
+    }
+
+    .clientWorkspace[data-mobile-details="true"] .clientList,
+    .clientWorkspace[data-mobile-details="false"] .clientDetail {
+        display: none;
+    }
+
+    .clientBack {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        min-height: 34px;
+        margin-bottom: 10px;
+        padding: 0 8px;
+        border: 0;
+        border-radius: 7px;
+        background: transparent;
+        color: var(--cp-ink-secondary);
+        font: inherit;
+        font-size: 12.5px;
+        font-weight: 600;
+        cursor: pointer;
+    }
+
+    .clientBack:hover {
+        background: var(--cp-surface-hover);
+        color: var(--cp-ink);
+    }
+}
+
 @media (max-width: 560px) {
     .topbar {
         padding: 0 12px;
@@ -1534,15 +1871,21 @@
         flex-direction: column;
     }
 
-    .kpiGrid {
+    .primaryAction,
+    .secondaryAction {
+        white-space: normal;
+    }
+
+    .clientSummary,
+    .kpiGrid,
+    .donutLayout,
+    .varianceSummaryStrip,
+    .dates {
         grid-template-columns: minmax(0, 1fr);
     }
 
-    .donutLayout {
-        grid-template-columns: minmax(0, 1fr);
-    }
-
-    .varianceSummaryStrip {
-        grid-template-columns: minmax(0, 1fr);
+    .dates > div + div {
+        border-inline-start: 0;
+        border-block-start: 1px solid var(--cp-line);
     }
 }

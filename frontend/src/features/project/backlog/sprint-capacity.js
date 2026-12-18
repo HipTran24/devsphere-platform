@@ -14,6 +14,17 @@ export function capacityDeveloperName(person) {
     return person.showEmail ? `${person.displayName} (${person.email})` : person.displayName;
 }
 
+function groupByMap(items, getKey) {
+    const map = new Map();
+    for (const entry of items) {
+        const key = getKey(entry);
+        const list = map.get(key);
+        if (list) list.push(entry);
+        else map.set(key, [entry]);
+    }
+    return map;
+}
+
 export function sprintCapacity(sprint, work, assignees, carryoverIds) {
     const open = work.filter(({ status }) => status !== "Done").map((item) => {
         const estimate = capacityHours(item.estimate);
@@ -21,7 +32,7 @@ export function sprintCapacity(sprint, work, assignees, carryoverIds) {
         const hours = (usesRemaining ? capacityHours(item.progress?.remainingHours) : null) ?? estimate;
         return { item, hours };
     });
-    const childrenByParent = Map.groupBy(open.filter(({ item }) => item.type === "Subtask" && item.parentId), ({ item }) => item.parentId);
+    const childrenByParent = groupByMap(open.filter(({ item }) => item.type === "Subtask" && item.parentId), ({ item }) => item.parentId);
     const excluded = new Set();
     const overlaps = [];
 

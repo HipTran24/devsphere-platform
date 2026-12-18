@@ -2,8 +2,8 @@
     --ink: var(--text-main, var(--color-text));
     --muted: var(--text-muted, var(--color-text-secondary));
     --surface: var(--surface-panel, var(--color-card));
-    --raised: var(--surface-raised, #232625);
-    --line: var(--line-subtle, #363936);
+    --raised: light-dark(var(--surface-raised, #eef3f2), #222221);
+    --line: light-dark(var(--line-subtle, #cbd7d4), #30302e);
     --accent: var(--action-accent, var(--color-primary));
     width: min(100%, 1280px);
     margin: 0 auto;

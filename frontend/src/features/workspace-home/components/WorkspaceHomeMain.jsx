@@ -14,9 +14,18 @@ import WorkspaceHomeNavbar from "./WorkspaceHomeNavbar";
 import WorkspaceHomeFooter from "./WorkspaceHomeFooter";
 import WorkspaceAccountDropdown from "./WorkspaceAccountDropdown";
 import { useAuth } from "../../auth/components/AuthProvider";
-import { apiFetch, fetchProjects } from "../../../lib/api-client";
+import { apiFetch, fetchProjects, getProject } from "../../../lib/api-client";
 import { getNotifications, markAllNotificationsRead, markNotificationRead } from "../../account/account-api";
-import { createWorkspace, listAccountWorkspaces } from "../workspace-project-api";
+import {
+    acceptProjectPm,
+    createWorkspace,
+    declineProjectPm,
+    displayRole,
+    getCurrentProjectPmAssignment,
+    listAccountWorkspaces,
+    listReceivedProjectInvitations,
+    respondReceivedProjectInvitation,
+} from "../workspace-project-api";
 import { createDemoWorkspace, workspaceList } from "../demo-workspaces";
 import { listPersonalProjectPreviews } from "../useWorkspaceProject";
 import useWorkspaceUpdates from "../useWorkspaceUpdates";
@@ -34,6 +43,10 @@ export default function WorkspaceHomeMain({ children }) {
 
 function loadRealNotifications(signal) {
     return getNotifications({ page: 0, unreadOnly: false, signal });
+}
+
+function loadRealReceivedInvitations(signal) {
+    return listReceivedProjectInvitations({ signal });
 }
 
 async function loadClientPortfolio(signal) {
@@ -128,9 +141,11 @@ function RealWorkspaceHome({ children, user }) {
     const router = useRouter();
     const portfolio = useRefreshableResource(loadClientPortfolio, { interval: 0 });
     const resource = useRefreshableResource(loadWorkspaces);
+    const invitesResource = useRefreshableResource(loadRealReceivedInvitations);
     const notifResource = useRefreshableResource(loadRealNotifications);
     const [announcement, setAnnouncement] = useState("");
     const [projectSummaries, setProjectSummaries] = useState({});
+    const [pmAssignments, setPmAssignments] = useState([]);
 
     const isClientOnlyAccount = Boolean(portfolio.data?.clientOnlyAccount);
     const clientContracts = useMemo(() => portfolio.data?.contracts ?? [], [portfolio.data]);
@@ -164,19 +179,87 @@ function RealWorkspaceHome({ children, user }) {
         if (!workspaceIdsKey) return;
         const controller = new AbortController();
         const ids = workspaceIdsKey.split(",");
-        Promise.allSettled(ids.map(async (id) => [id, await fetchProjects(id, { signal: controller.signal })])).then((results) => {
+        Promise.allSettled(ids.map(async (id) => [id, await fetchProjects(id, { signal: controller.signal })])).then(async (results) => {
             if (controller.signal.aborted) return;
             const next = {};
+            const discovered = [];
             for (const res of results) {
                 if (res.status === "fulfilled") {
                     const [id, projects] = res.value;
-                    if (Array.isArray(projects) && projects.length > 0) next[id] = projects[0];
+                    if (Array.isArray(projects) && projects.length > 0) {
+                        next[id] = projects[0];
+                        discovered.push([id, projects[0]]);
+                    }
                 }
             }
             setProjectSummaries(next);
+            const assignmentChecks = await Promise.allSettled(
+                discovered.map(async ([wsId, proj]) => {
+                    const current = await getCurrentProjectPmAssignment(wsId, proj.id, { signal: controller.signal });
+                    return current && current.candidateUserId === user.id ? { wsId, proj, current } : null;
+                }),
+            );
+            if (controller.signal.aborted) return;
+            const matched = [];
+            for (const check of assignmentChecks) {
+                if (check.status === "fulfilled" && check.value) {
+                    const { wsId, proj, current } = check.value;
+                    const ws = workspaces.find((item) => item.id === wsId);
+                    matched.push({
+                        id: current.id,
+                        workspaceId: wsId,
+                        slug: ws?.slug ?? "",
+                        workspaceName: ws?.name ?? "",
+                        projectId: proj.id,
+                        projectName: proj.name,
+                        projectKey: proj.projectKey,
+                        status: current.status,
+                    });
+                }
+            }
+            setPmAssignments(matched);
         });
         return () => controller.abort();
-    }, [workspaceIdsKey]);
+    }, [workspaceIdsKey, user.id, workspaces]);
+
+    const realInvitations = useMemo(
+        () => (invitesResource.data ?? []).map((item) => ({
+            id: item.id,
+            workspace: item.projectName,
+            workspaceName: item.workspaceName,
+            slug: item.workspaceSlug,
+            inviter: item.inviterName,
+            role: displayRole(item.role),
+            position: item.position,
+            status: item.status,
+            expiresAt: item.expiresAt,
+            shared: true,
+            real: true,
+        })),
+        [invitesResource.data],
+    );
+
+    const handleRespondRealInvitation = useCallback(async (invitationId, accept) => {
+        await respondReceivedProjectInvitation(invitationId, accept);
+        invitesResource.reload();
+        if (accept) resource.reload();
+    }, [invitesResource, resource]);
+
+    const handleRespondRealPmAssignment = useCallback(async (assignment, accept) => {
+        if (accept) {
+            const latest = await getProject(assignment.workspaceId, assignment.projectId);
+            await acceptProjectPm(assignment.workspaceId, assignment.projectId, assignment.id, {
+                expectedVersion: latest.version,
+            });
+        } else {
+            await declineProjectPm(assignment.workspaceId, assignment.projectId, assignment.id);
+        }
+        setPmAssignments((prev) => prev.map((item) => (
+            item.id === assignment.id ? { ...item, status: accept ? "ACCEPTED" : "DECLINED" } : item
+        )));
+        resource.reload();
+        notifResource.reload();
+    }, [resource, notifResource]);
 
     const handleMarkNotificationRead = useCallback(async (id) => {
         await markNotificationRead(id);
@@ -223,7 +306,14 @@ function RealWorkspaceHome({ children, user }) {
                 <WorkspaceHomeContent workspaces={workspaces} currentUser={user} demo={false}
                     loading={resource.loading} error={resource.error} onRetry={resource.reload}
                     onCreateWorkspace={undefined}
+                    pendingInvitations={realInvitations}
+                    invitationsLoading={invitesResource.loading}
+                    invitationsError={invitesResource.error}
+                    onRetryInvitations={invitesResource.reload}
+                    onRespondRealInvitation={handleRespondRealInvitation}
                     projectSummaries={projectSummaries}
+                    realPmAssignments={pmAssignments}
+                    onRespondRealPmAssignment={handleRespondRealPmAssignment}
                     realNotifications={notifResource.data ?? []}
                     notificationsLoading={notifResource.loading}
                     notificationsError={notifResource.error}

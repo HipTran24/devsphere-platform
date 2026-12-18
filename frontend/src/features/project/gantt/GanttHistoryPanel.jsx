@@ -3,7 +3,6 @@ import { useLocale } from "../../appearance/LocaleProvider";
 import { scheduleChanges } from "./gantt-history";
 import { dateDay, dayLabel, scheduleLabel } from "./gantt-schedule";
 import styles from "./ProjectGantt.module.css";
-import GanttScheduleProposals from "./GanttScheduleProposals";
 
 const exclusionLabels = {
     cycle: "circular dependency",
@@ -18,11 +17,10 @@ function savedFinish(value, emptyText, locale = "en") {
 }
 
 export default function GanttHistoryPanel({ history, currentEntries, committedDeadline, projectFinish, forecast,
-    comparison, pending, error, onBaseline, onCompare, criticalPath, onToggleCriticalPath, proposal, openProposals, proposalLoading }) {
+    comparison, pending, error, onBaseline, onCompare, criticalPath, onToggleCriticalPath, onOpenProposals, proposalsUnavailable }) {
     const { locale, t, formatDateTime } = useLocale();
     const [selectedNumber, setSelectedNumber] = useState(comparison);
     const [confirmBaseline, setConfirmBaseline] = useState(false);
-    const [showProposals, setShowProposals] = useState(Boolean(openProposals));
     const versions = history?.versions ?? [];
     const currentVersion = versions.at(-1);
     const selected = versions.find(({ number }) => number === selectedNumber) ?? currentVersion;
@@ -63,17 +61,14 @@ export default function GanttHistoryPanel({ history, currentEntries, committedDe
                         {projectFinish.unscheduled} open {projectFinish.unscheduled === 1 ? "item needs" : "items need"} dates
                     </p>}
                 </div>}
-                {(proposal || onToggleCriticalPath) && <div className={styles.historyViewActions}>
-                    {proposal && <button type="button" className="devsphere-button" aria-expanded={showProposals}
-                        aria-label="Schedule proposals" onClick={() => setShowProposals((shown) => !shown)}>Proposals</button>}
+                {(onOpenProposals || onToggleCriticalPath) && <div className={styles.historyViewActions}>
+                    {onOpenProposals && <button type="button" className="devsphere-button" aria-haspopup="dialog"
+                        aria-label={t("Schedule proposals")} onClick={onOpenProposals}>{t("Proposals")}</button>}
                     {onToggleCriticalPath &&
                         <button type="button" className="devsphere-button" aria-pressed={criticalPath.shown}
-                            onClick={onToggleCriticalPath}>Critical path</button>}
+                            onClick={onToggleCriticalPath}>{t("Critical path")}</button>}
                 </div>}
-                {proposal && showProposals && <GanttScheduleProposals {...proposal} />}
-                {openProposals && !proposal && <p role="status">
-                    {proposalLoading ? "Loading schedule proposals…" : "Schedule proposals are unavailable for this project."}
-                </p>}
+                {proposalsUnavailable && <p role="status">{t("Schedule proposals are unavailable for this project.")}</p>}
                 {onToggleCriticalPath && criticalPath.shown && <section className={styles.historyCriticalPath} aria-label="Critical path analysis">
                     {criticalPath.error && <p role="alert">{criticalPath.error}</p>}
                     {!criticalPath.result && !criticalPath.error && <p role="status">Analyzing current schedule…</p>}

@@ -246,7 +246,13 @@ export default function TaskComments({ comments = [], authorEmail, mentionMember
     const [replyTarget, setReplyTarget] = useState(null);
     const composerId = useId();
     const composerField = useRef(null);
-    const threads = Map.groupBy(comments, ({ replyTo }) => replyTo ?? null);
+    const threads = new Map();
+    for (const comment of comments) {
+        const parentKey = comment.replyTo ?? null;
+        const list = threads.get(parentKey);
+        if (list) list.push(comment);
+        else threads.set(parentKey, [comment]);
+    }
 
     useEffect(() => {
         const isAvailable = (id) => comments.some((comment) => comment.id === id && !comment.deletedAt);

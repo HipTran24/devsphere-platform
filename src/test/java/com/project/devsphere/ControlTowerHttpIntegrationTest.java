@@ -718,4 +718,104 @@ public class ControlTowerHttpIntegrationTest {
                     .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
         }
     }
+
+    // =========================================================================
+    // 4. Alert Rule Evaluation Tests (Real PostgreSQL Schema Verification)
+    // =========================================================================
+    @Nested
+    @DisplayName("4. Alert Rule Evaluation API Tests")
+    class AlertRuleEvaluationTests {
+
+        @Test
+        @DisplayName("POST /alerts/evaluate evaluates blocked, overdue, deadline breach, and missing criteria rules without SQL or VARCHAR(255) errors")
+        void testEvaluateAlerts_triggersAndDeduplicatesAllRulesAgainstRealSchema() throws Exception {
+            UUID pmUser = createUser("pm-ae1@example.test", "PM AE1", "ACTIVE", "USER", true);
+            UUID devUser = createUser("dev-ae1@example.test", "Dev AE1", "ACTIVE", "USER", true);
+            String pmToken = issueAccessToken(pmUser);
+            String devToken = issueAccessToken(devUser);
+
+            UUID workspaceId = createWorkspace(pmUser, "ws-ae1", "Workspace AE1");
+            addWorkspaceMember(workspaceId, devUser, "MEMBER");
+            UUID projectId = createProject(workspaceId, "AE1", "Project AE1", pmUser);
+            addProjectMemberWithRole(projectId, workspaceId, devUser, "DEVELOPER", pmUser);
+
+            // 1. Blocked task with an extra-long blocked_reason (>300 chars) to test work_items columns + alerts.title VARCHAR(255) cap
+            String longBlockedReason = "Blocked waiting on upstream OAuth gateway firewall allowlist and staging certificate rotation: "
+                    + "x".repeat(260);
+            UUID blockedTask = createWorkItem(projectId, "AE1-1", "Blocked Gateway Integration", "IN_PROGRESS", "CODE", 120, 90, BigDecimal.ZERO, devUser);
+            jdbc.update("UPDATE work_items SET is_blocked = true, blocked_reason = ? WHERE id = ?", longBlockedReason, blockedTask);
+            createCriterion(projectId, blockedTask, 1, "Gateway handshake succeeds", "MANUAL", 1.0, "NOT_MET", null);
+
+            // 2. Active IN_PROGRESS task lacking acceptance criteria -> PROGRESS_EVIDENCE_MISSING
+            UUID missingEvidenceTask = createWorkItem(projectId, "AE1-2", "Unverified Feature", "IN_PROGRESS", "NON_CODE", 90, 45, BigDecimal.ZERO, devUser);
+
+            // 3. Active schedule baseline with an overdue schedule entry + forecast_finish after committed_deadline (2026-12-31)
+            UUID scheduleVersionId = UUID.randomUUID();
+            jdbc.update("""
+                    INSERT INTO schedule_versions (
+                        id, project_id, version_no, source, approved_by, approved_at,
+                        planned_finish, forecast_finish, milestone_delays, baseline_snapshot, created_at
+                    ) VALUES (
+                        ?, ?, 1, 'MANUAL', ?, now(),
+                        '2027-01-10', '2027-01-15', '{"schemaVersion":1}'::jsonb, '{"schemaVersion":1}'::jsonb, now()
+                    )
+                    """, scheduleVersionId, projectId, pmUser);
+            jdbc.update("""
+                    INSERT INTO schedule_entries (
+                        id, project_id, schedule_version_id, work_item_id, assignee_id,
+                        start_at, finish_at, remaining_minutes_snapshot, frozen, created_at
+                    ) VALUES (
+                        gen_random_uuid(), ?, ?, ?, ?,
+                        now() - interval '6 hours', now() - interval '3 hours', 45, false, now()
+                    )
+                    """, projectId, scheduleVersionId, missingEvidenceTask, devUser);
+            jdbc.update("UPDATE projects SET active_schedule_version_id = ? WHERE id = ?", scheduleVersionId, projectId);
+
+            // First evaluation by PM triggers all 4 alert rules
+            mvc.perform(post("/api/v1/workspaces/{w}/projects/{p}/alerts/evaluate", workspaceId, projectId)
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + pmToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.length()").value(4));
+
+            // Second evaluation by DEVELOPER deduplicates open alerts instead of creating duplicates
+            mvc.perform(post("/api/v1/workspaces/{w}/projects/{p}/alerts/evaluate", workspaceId, projectId)
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + devToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.length()").value(4));
+
+            Integer persistedCount = jdbc.queryForObject(
+                    "SELECT count(*) FROM alerts WHERE project_id = ? AND status = 'NEW'",
+                    Integer.class,
+                    projectId
+            );
+            assertThat(persistedCount).isEqualTo(4);
+
+            String blockedAlertTitle = jdbc.queryForObject(
+                    "SELECT title FROM alerts WHERE project_id = ? AND alert_code = 'TASK_BLOCKED'",
+                    String.class,
+                    projectId
+            );
+            assertThat(blockedAlertTitle).isNotNull();
+            assertThat(blockedAlertTitle.length()).isLessThanOrEqualTo(255);
+            assertThat(blockedAlertTitle).endsWith("...");
+        }
+
+        @Test
+        @DisplayName("CLIENT role caller is forbidden from evaluating project alert rules")
+        void testEvaluateAlerts_clientRoleForbidden() throws Exception {
+            UUID pmUser = createUser("pm-ae2@example.test", "PM AE2", "ACTIVE", "USER", true);
+            UUID clientUser = createUser("cl-ae2@example.test", "Client AE2", "ACTIVE", "USER", true);
+            String clientToken = issueAccessToken(clientUser);
+
+            UUID workspaceId = createWorkspace(pmUser, "ws-ae2", "Workspace AE2");
+            addWorkspaceMember(workspaceId, clientUser, "MEMBER");
+            UUID projectId = createProject(workspaceId, "AE2", "Project AE2", pmUser);
+            addProjectMemberWithRole(projectId, workspaceId, clientUser, "CLIENT", pmUser);
+
+            mvc.perform(post("/api/v1/workspaces/{w}/projects/{p}/alerts/evaluate", workspaceId, projectId)
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + clientToken))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+        }
+    }
 }

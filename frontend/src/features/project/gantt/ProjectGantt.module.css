@@ -2674,3 +2674,40 @@
         display: inline;
     }
 }
+
+.planningLink {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    text-decoration: none;
+    white-space: nowrap;
+}
+
+.milestonePortalBar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 10px;
+    padding-top: 8px;
+    border-top: 1px solid var(--gantt-border);
+    font-size: 12px;
+}
+
+.milestonePortalStatus {
+    color: var(--color-text-secondary);
+}
+
+.milestonePublishBtn {
+    border-color: light-dark(#171717, #ffffff);
+    background: light-dark(#171717, #ffffff);
+    color: light-dark(#ffffff, #111111);
+    font-weight: 600;
+}
+
+.milestonePortalError {
+    margin: 6px 0 0;
+    color: var(--color-danger, #ef4444);
+    font-size: 12px;
+}

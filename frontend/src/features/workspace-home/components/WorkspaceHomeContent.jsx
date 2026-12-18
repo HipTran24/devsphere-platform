@@ -2,22 +2,25 @@
 
 import { useLocale } from "../../appearance/LocaleProvider";
 import {
+    AlertCircle,
     ArrowDown,
     ArrowUp,
     ArrowUpRight,
+    AtSign,
     Bell,
     BriefcaseBusiness,
-    CalendarRange,
     Check,
+    CheckCheck,
     ChevronLeft,
     ChevronRight,
     CircleCheck,
+    ClipboardList,
     Clock,
     FolderCode,
+    GitPullRequest,
     Inbox,
-    Kanban,
+    KeyRound,
     MailPlus,
-    MessageSquare,
     RotateCcw,
     Search,
     ShieldCheck,
@@ -29,6 +32,7 @@ import { safeNotificationLink } from "../../account/account-api";
 import tableDimensions from "../../../styles/WorkspaceTableDimensions.module.css";
 import { filterProjectInvitations, InvitationExpiry, InvitationPagination, invitationPageSize, InvitationStatus } from "../../project/shared/ProjectInvitationPresentation";
 import { demoPeopleByName, projectRoles, receivedProjectInvitations, respondToProjectInvitation, sampleWorkspaces } from "../demo-workspaces";
+import { projectRoleOptions } from "../workspace-project-api";
 import WorkspaceNotifications from "./WorkspaceNotifications";
 import LoadingState from "../../../components/ui/LoadingState";
 import ErrorState from "../../../components/ui/ErrorState";
@@ -51,87 +55,30 @@ const sampleInvitations = [
     { id: "developer-hub", workspace: "Developer Hub", inviter: "Linh Pham", role: "Developer", expiresAt: "2026-12-08T18:00:00Z" },
 ];
 
-function RealCommandStrip({ workspaces, projectSummaries, realNotifications, currentUser }) {
-    const { t, formatDate, formatNumber } = useLocale();
-    const projects = useMemo(
-        () => workspaces
-            .map((ws) => ({ workspace: ws, project: projectSummaries?.[ws.id] }))
-            .filter(({ project }) => Boolean(project)),
-        [workspaces, projectSummaries],
-    );
-    const unreadCount = useMemo(
-        () => (realNotifications ?? []).filter((item) => !item.readAt).length,
-        [realNotifications],
-    );
-    const isAdmin = currentUser?.systemRole?.toUpperCase() === "ADMIN";
-
-    return (
-        <section className={styles.commandStrip} aria-label={t("Active overview")}>
-            <div className={styles.commandHeader}>
-                <div className={styles.commandTitleBlock}>
-                    <h2>{t("Active overview")}</h2>
-                    <p>{t("Jump directly into your active projects, schedules, and unread updates.")}</p>
-                </div>
-                <dl className={styles.commandStats}>
-                    <div>
-                        <dt>{t("Workspaces")}</dt>
-                        <dd>{formatNumber(workspaces.length)}</dd>
-                    </div>
-                    <div>
-                        <dt>{t("Projects")}</dt>
-                        <dd>{formatNumber(projects.length)}</dd>
-                    </div>
-                    <div>
-                        <dt>{t("Unread notifications")}</dt>
-                        <dd>{formatNumber(unreadCount)}</dd>
-                    </div>
-                </dl>
-                {isAdmin && (
-                    <Link href="/admin" className="devsphere-button">
-                        <ShieldCheck size={15} aria-hidden="true" />
-                        {t("System administration")}
-                    </Link>
-                )}
-            </div>
-            {projects.length > 0 && (
-                <ul className={styles.projectCards}>
-                    {projects.map(({ workspace, project }) => {
-                        const base = `/w/${encodeURIComponent(workspace.slug)}/projects`;
-                        return (
-                            <li key={workspace.id} className={styles.projectQuickCard}>
-                                <div className={styles.projectQuickMeta}>
-                                    <span className={styles.projectKeyChip}>{project.projectKey}</span>
-                                    <Link href={base} className={styles.projectQuickTitle}>{project.name}</Link>
-                                    <span className={styles.projectQuickStatus}>{t(project.status === "PLANNING" ? "Planning" : project.status === "ACTIVE" ? "Active" : project.status)}</span>
-                                    {project.committedDeadline && (
-                                        <span className={styles.projectQuickDeadline}>
-                                            {t("Deadline")}: {formatDate(project.committedDeadline)}
-                                        </span>
-                                    )}
-                                </div>
-                                <div className={styles.projectQuickActions}>
-                                    <Link href={base} className={styles.quickActionPill}>{t("Overview")}</Link>
-                                    <Link href={`${base}?section=board`} className={styles.quickActionPill}>
-                                        <Kanban size={13} aria-hidden="true" /> {t("Board")}
-                                    </Link>
-                                    <Link href={`${base}?section=gantt`} className={styles.quickActionPill}>
-                                        <CalendarRange size={13} aria-hidden="true" /> {t("Gantt")}
-                                    </Link>
-                                    <Link href={`${base}?section=chat`} className={styles.quickActionPill}>
-                                        <MessageSquare size={13} aria-hidden="true" /> {t("Chat")}
-                                    </Link>
-                                </div>
-                            </li>
-                        );
-                    })}
-                </ul>
-            )}
-        </section>
-    );
+function resolveRealNotificationVisual(item) {
+    const signal = `${item.type || ""} ${item.category || ""} ${item.title || ""}`.toUpperCase();
+    if (signal.includes("GITHUB") || signal.includes("PR") || signal.includes("PULL") || signal.includes("COMMIT")) {
+        return { Icon: GitPullRequest, category: "GitHub" };
+    }
+    if (signal.includes("ALERT") || signal.includes("RISK") || signal.includes("BLOCK") || signal.includes("SLA")) {
+        return { Icon: AlertCircle, category: "Alerts" };
+    }
+    if (signal.includes("MENTION") || signal.includes("CHAT") || signal.includes("MESSAGE")) {
+        return { Icon: AtSign, category: "Chat" };
+    }
+    if (signal.includes("PLAN") || signal.includes("SPRINT") || signal.includes("PROPOSAL")) {
+        return { Icon: ClipboardList, category: "Planning" };
+    }
+    if (signal.includes("TASK") || signal.includes("WORK_ITEM") || signal.includes("DEADLINE")) {
+        return { Icon: ClipboardList, category: "Task" };
+    }
+    return { Icon: Bell, category: "Notifications" };
 }
 
 function RealWorkspaceNotifications({
     items,
+    pmAssignments = [],
+    onRespondPmAssignment,
     loading,
     error,
     onRetry,
@@ -139,14 +86,39 @@ function RealWorkspaceNotifications({
     onMarkAllRead,
 }) {
     const { t, formatDateTime, formatNumber } = useLocale();
-    const [filter, setFilter] = useState("all");
+    const [unreadOnly, setUnreadOnly] = useState(false);
     const [busy, setBusy] = useState(false);
+    const [respondingAssignmentId, setRespondingAssignmentId] = useState(null);
+    const [assignmentError, setAssignmentError] = useState("");
 
-    const unreadCount = useMemo(() => items.filter((item) => !item.readAt).length, [items]);
-    const visible = useMemo(
-        () => (filter === "unread" ? items.filter((item) => !item.readAt) : items).slice(0, 6),
-        [items, filter],
+    const unreadItemsCount = useMemo(() => items.filter((item) => !item.readAt).length, [items]);
+    const pendingAssignmentsCount = useMemo(
+        () => pmAssignments.filter((item) => item.status === "PENDING").length,
+        [pmAssignments],
     );
+    const unreadCount = unreadItemsCount + pendingAssignmentsCount;
+    const visibleAssignments = useMemo(
+        () => pmAssignments.filter((item) => !unreadOnly || item.status === "PENDING"),
+        [pmAssignments, unreadOnly],
+    );
+
+    const groups = useMemo(() => {
+        const filtered = unreadOnly ? items.filter((item) => !item.readAt) : items;
+        const startOfToday = new Date();
+        startOfToday.setHours(0, 0, 0, 0);
+        const todayMs = startOfToday.getTime();
+        const todayItems = [];
+        const earlierItems = [];
+        for (const item of filtered) {
+            const createdMs = item.createdAt ? new Date(item.createdAt).getTime() : 0;
+            if (createdMs >= todayMs) todayItems.push(item);
+            else earlierItems.push(item);
+        }
+        return [
+            { label: "Today", visibleRows: 3, items: todayItems },
+            { label: "Earlier", visibleRows: 2, items: earlierItems },
+        ].filter((group) => group.items.length > 0);
+    }, [items, unreadOnly]);
 
     async function handleSingleRead(id) {
         if (!onMarkRead || busy) return;
@@ -160,75 +132,173 @@ function RealWorkspaceNotifications({
         try { await onMarkAllRead(); } finally { setBusy(false); }
     }
 
+    async function handleRespondAssignment(assignment, accept) {
+        if (!onRespondPmAssignment || respondingAssignmentId) return;
+        setRespondingAssignmentId(assignment.id);
+        setAssignmentError("");
+        try {
+            await onRespondPmAssignment(assignment, accept);
+        } catch (failure) {
+            setAssignmentError(formatUiError(failure, "Unable to load project setup.").message);
+        } finally {
+            setRespondingAssignmentId(null);
+        }
+    }
+
     return (
-        <section id="notifications" className={styles.realNotificationsContent} aria-labelledby="workspace-notifications-title">
+        <section id="notifications" className={styles.notificationsContent} aria-label={t("Notifications")}>
             <div className={styles.notificationHeader}>
-                <div className={styles.notificationHeadingGroup}>
-                    <h2 id="workspace-notifications-title">{t("Notifications")}</h2>
-                    <div className={styles.notificationFilters} role="group" aria-label={t("Filter notifications")}>
-                        <button type="button" aria-pressed={filter === "all"} onClick={() => setFilter("all")}>
-                            {t("All")} · {formatNumber(items.length)}
-                        </button>
-                        <button type="button" aria-pressed={filter === "unread"} onClick={() => setFilter("unread")}>
-                            {t("Unread")} · {formatNumber(unreadCount)}
-                        </button>
-                    </div>
+                <div className={styles.notificationFilters} role="group" aria-label={t("Filter notifications")}>
+                    <button type="button" aria-pressed={!unreadOnly} onClick={() => setUnreadOnly(false)}>
+                        {t("All")}
+                    </button>
+                    <button type="button" aria-pressed={unreadOnly} onClick={() => setUnreadOnly(true)}>
+                        {t("Unread")} · {formatNumber(unreadCount)}
+                    </button>
                 </div>
                 <div className={styles.notificationActionsBar}>
-                    <button type="button" className="devsphere-button" disabled={busy || unreadCount === 0} onClick={handleAllRead}>
-                        {t("Mark all as read")}
-                    </button>
-                    <Link href="/notifications" className="devsphere-button">{t("View all notifications")}</Link>
+                    {!loading && !error && (
+                        <button
+                            type="button"
+                            className={styles.markAllReadButton}
+                            disabled={busy || unreadItemsCount === 0}
+                            onClick={handleAllRead}
+                        >
+                            <CheckCheck size={15} aria-hidden="true" />
+                            <span>{t("Mark all as read")}</span>
+                        </button>
+                    )}
+                    <Link href="/notifications" className={styles.markAllReadButton}>
+                        {t("View all notifications")}
+                    </Link>
                 </div>
             </div>
 
+            {assignmentError && <p role="alert">{t(assignmentError)}</p>}
+            {!loading && !error && visibleAssignments.map((assignment) => (
+                <article className={styles.assignmentCard} key={assignment.id}>
+                    <h3>{t("Project manager assignment")}</h3>
+                    <p>{assignment.projectName} · {assignment.projectKey}</p>
+                    {assignment.workspaceName && <p>{assignment.workspaceName}</p>}
+                    {assignment.status === "PENDING" ? (
+                        <div className={styles.assignmentActions}>
+                            <button
+                                type="button"
+                                className="devsphere-button"
+                                disabled={respondingAssignmentId === assignment.id}
+                                onClick={() => handleRespondAssignment(assignment, false)}
+                            >
+                                {t("Decline")}
+                            </button>
+                            <button
+                                type="button"
+                                className="devsphere-button devsphere-button-primary"
+                                disabled={respondingAssignmentId === assignment.id}
+                                onClick={() => handleRespondAssignment(assignment, true)}
+                            >
+                                {t("Accept PM role")}
+                            </button>
+                        </div>
+                    ) : (
+                        <div className={styles.assignmentActions}>
+                            <span role="status">
+                                {t(assignment.status === "ACCEPTED" ? "PM role accepted" : "PM assignment declined")}
+                            </span>
+                            {assignment.status === "ACCEPTED" && assignment.slug && (
+                                <Link
+                                    className="devsphere-button devsphere-button-primary"
+                                    href={`/w/${encodeURIComponent(assignment.slug)}/projects`}
+                                >
+                                    {t("Open project")}
+                                </Link>
+                            )}
+                        </div>
+                    )}
+                </article>
+            ))}
+
             {loading ? (
-                <LoadingState variant="list" label={t("Loading notifications…")} count={2} />
+                <LoadingState variant="list" label={t("Loading notifications…")} count={3} />
             ) : error ? (
-                <ErrorState compact title={formatUiError(error).title}
+                <ErrorState
+                    compact
+                    title={formatUiError(error).title}
                     message={formatUiError(error, "Unable to load notifications.").message}
-                    code={formatUiError(error).code} onRetry={onRetry} retryLabel={t("Retry")} />
-            ) : visible.length === 0 ? (
-                <EmptyState compact icon={Bell} className={styles.emptyNotifications}
-                    title={t(filter === "unread" ? "You’re all caught up." : "No notifications yet")}
-                    description={t(filter === "unread" ? "Unread updates across your projects appear here." : "Activity updates across your workspaces will appear here.")} />
-            ) : (
-                <ul className={styles.realNotificationList}>
-                    {visible.map((item) => {
-                        const unread = !item.readAt;
-                        const link = safeNotificationLink(item.deeplink);
-                        return (
-                            <li key={item.id}>
-                                <article className={styles.notificationItem} data-unread={unread}>
-                                    <span className={styles.notificationIcon} aria-hidden="true">
-                                        <Bell size={17} />
-                                    </span>
-                                    <div className={styles.notificationText}>
-                                        <h3>{item.title}</h3>
-                                        <p>{item.body}</p>
-                                        {link && (
-                                            <Link href={link} className={styles.notificationTaskLink}>
-                                                {t("View update")}
-                                            </Link>
-                                        )}
-                                    </div>
-                                    <div className={styles.notificationMeta}>
-                                        <time dateTime={item.createdAt}>{formatDateTime(item.createdAt)}</time>
-                                        {unread && (
-                                            <button type="button" className="devsphere-button" disabled={busy}
-                                                aria-label={`${t("Mark as read")}: ${item.title}`}
-                                                title={t("Mark as read")}
-                                                onClick={() => handleSingleRead(item.id)}>
-                                                <Check size={15} aria-hidden="true" />
-                                            </button>
-                                        )}
-                                    </div>
-                                </article>
-                            </li>
-                        );
-                    })}
-                </ul>
-            )}
+                    code={formatUiError(error).code}
+                    onRetry={onRetry}
+                    retryLabel={t("Retry")}
+                />
+            ) : groups.length === 0 && visibleAssignments.length === 0 ? (
+                <EmptyState
+                    compact
+                    icon={Bell}
+                    className={styles.emptyNotifications}
+                    title={t(unreadOnly ? "You’re all caught up." : "No notifications yet")}
+                    description={t(unreadOnly
+                        ? "Unread updates across your projects appear here."
+                        : "Activity updates across your workspaces will appear here.")}
+                    actionLabel={unreadOnly ? t("Show all notifications") : undefined}
+                    onAction={unreadOnly ? () => setUnreadOnly(false) : undefined}
+                />
+            ) : groups.length > 0 ? (
+                groups.map(({ label, visibleRows, items: groupItems }) => (
+                    <div className={styles.notificationGroup} key={label}>
+                        <h2>{t(label)}</h2>
+                        <div
+                            className={styles.notificationScroll}
+                            style={{ "--notification-visible-rows": visibleRows }}
+                            role="region"
+                            aria-label={`${t(label)} ${t("notifications")}`}
+                            tabIndex={0}
+                        >
+                            <ul>
+                                {groupItems.map((item) => {
+                                    const unread = !item.readAt;
+                                    const link = safeNotificationLink(item.deeplink);
+                                    const { Icon, category } = resolveRealNotificationVisual(item);
+                                    return (
+                                        <li key={item.id} className={styles.notificationItem} data-unread={unread}>
+                                            <span className={styles.notificationIcon} aria-hidden="true">
+                                                <Icon size={18} />
+                                            </span>
+                                            <div className={styles.notificationText}>
+                                                <h3>{item.title}</h3>
+                                                <p>{item.body}</p>
+                                                <small className={styles.notificationContext}>
+                                                    {t(category)}
+                                                </small>
+                                                {link && (
+                                                    <Link
+                                                        href={link}
+                                                        className={styles.notificationTaskLink}
+                                                        onClick={() => unread && handleSingleRead(item.id)}
+                                                    >
+                                                        {t("View update")}
+                                                    </Link>
+                                                )}
+                                            </div>
+                                            <div className={styles.notificationMeta}>
+                                                <time dateTime={item.createdAt}>{formatDateTime(item.createdAt)}</time>
+                                                {unread && (
+                                                    <button
+                                                        type="button"
+                                                        disabled={busy}
+                                                        aria-label={`${t("Mark as read")}: ${item.title}`}
+                                                        title={t("Mark as read")}
+                                                        onClick={() => handleSingleRead(item.id)}
+                                                    >
+                                                        <Check size={16} aria-hidden="true" />
+                                                    </button>
+                                                )}
+                                            </div>
+                                        </li>
+                                    );
+                                })}
+                            </ul>
+                        </div>
+                    </div>
+                ))
+            ) : null}
         </section>
     );
 }
@@ -246,7 +316,10 @@ export default function WorkspaceHomeContent({
     invitationsLoading = false,
     invitationsError = null,
     onRetryInvitations,
+    onRespondRealInvitation,
     projectSummaries,
+    realPmAssignments = [],
+    onRespondRealPmAssignment,
     realNotifications = [],
     notificationsLoading = false,
     notificationsError = null,
@@ -254,8 +327,12 @@ export default function WorkspaceHomeContent({
     onMarkNotificationRead,
     onMarkAllNotificationsRead,
 }) {
-    const { locale, t } = useLocale();
-    const invitationDateFormat = new Intl.DateTimeFormat(locale === "vi" ? "vi-VN" : "en-GB", { dateStyle: "medium", timeZone: "UTC" });
+    const { t } = useLocale();
+    const isAdmin = !demo && currentUser?.systemRole?.toUpperCase() === "ADMIN";
+    const availableInviteRoles = useMemo(
+        () => (demo ? projectRoles : projectRoleOptions.map(({ name }) => name)),
+        [demo],
+    );
     const invitationGradientPrefix = useId();
     const workspaceGradientPrefix = useId();
     const [invitationResponses, setInvitationResponses] = useState({});
@@ -317,6 +394,18 @@ export default function WorkspaceHomeContent({
     }
 
     async function respondToInvitation(invite, response) {
+        if (invite.real && onRespondRealInvitation) {
+            setRespondingId(invite.id);
+            setInviteError("");
+            try {
+                await onRespondRealInvitation(invite.id, response === "ACCEPTED");
+            } catch (failure) {
+                setInviteError(formatUiError(failure, "Unable to load invitations.").message);
+            } finally {
+                setRespondingId(null);
+            }
+            return;
+        }
         if (!invite.shared) {
             setInvitationResponses((previous) => ({ ...previous, [invite.id]: response }));
             return;
@@ -387,19 +476,17 @@ export default function WorkspaceHomeContent({
             </nav>
 
             <div className={styles.contentColumn}>
-                {!demo && !loading && !error && (
-                    <RealCommandStrip
-                        workspaces={workspaces}
-                        projectSummaries={projectSummaries}
-                        realNotifications={realNotifications}
-                        currentUser={currentUser}
-                    />
-                )}
                 <div
                     id="my-workspaces"
                     className={styles.workspaceContent}
                 >
                     <div className={styles.workspaceToolbar}>
+                        {isAdmin && (
+                            <Link href="/admin" className={styles.adminToolbarLink}>
+                                <ShieldCheck size={15} aria-hidden="true" />
+                                <span>{t("System administration")}</span>
+                            </Link>
+                        )}
                         <div className={styles.workspaceSearch}>
                             <button
                                 ref={searchButtonRef}
@@ -481,7 +568,6 @@ export default function WorkspaceHomeContent({
                             <>
                                 <div
                                     className={styles.workspaceTableFrame}
-                                    data-adaptive={!demo ? "true" : undefined}
                                     style={{ "--workspaces-per-page": workspacesPerPage }}
                                     role="region"
                                     aria-label={t("My Workspaces")}
@@ -624,11 +710,11 @@ export default function WorkspaceHomeContent({
                 </div>
 
                 {children}
-                {demo ? <section id="invitations" className={styles.invitesContent} aria-labelledby="workspace-invitations-title">
+                <section id="invitations" className={styles.invitesContent} aria-labelledby="workspace-invitations-title">
                     <div className={styles.inviteIntro}>
                         <div>
                             <h2 id="workspace-invitations-title">{t("My invitations")}</h2>
-                            <p>Accept or decline invitations to join a project.</p>
+                            <p>{t("Accept or decline invitations to join a project.")}</p>
                         </div>
                         <div className={styles.inviteSearchFilters}>
                             <input type="search" aria-label={t("Search invitations by project or inviter")}
@@ -640,27 +726,33 @@ export default function WorkspaceHomeContent({
                                 setInviteRole(event.target.value);
                                 setInvitePage(1);
                             }}>
-                                <option value="">All roles</option>
-                                {projectRoles.map((role) => <option key={role}>{role}</option>)}
+                                <option value="">{t("All roles")}</option>
+                                {availableInviteRoles.map((role) => <option key={role} value={role}>{t(role)}</option>)}
                             </select>
                         </div>
                         <div className={styles.inviteFilters} role="group" aria-label={t("Filter invitations")}>
-                            {inviteFilters.map(({ key, label, invitations }) => (
+                            {inviteFilters.map(({ key, label, invitations: filteredGroup }) => (
                                 <button
                                     key={key}
                                     type="button"
                                     aria-pressed={inviteFilter === key}
                                     onClick={() => selectInviteFilter(key)}
                                 >
-                                    <strong className={styles.inviteFilterCount}>{invitations.length}</strong>
+                                    <strong className={styles.inviteFilterCount}>{filteredGroup.length}</strong>
                                     <span>{t(label)}</span>
                                 </button>
                             ))}
                         </div>
+                        {!demo && (
+                            <Link href="/workspace-invitations" className={styles.inviteCodeLink}>
+                                <KeyRound size={14} aria-hidden="true" />
+                                <span>{t("Enter a workspace invitation code")}</span>
+                            </Link>
+                        )}
                     </div>
 
                     <div className={styles.inviteList}>
-                        {inviteError && <p role="alert">{inviteError}</p>}
+                        {inviteError && <p role="alert">{t(inviteError)}</p>}
                         {invitationsLoading ? (
                             <LoadingState variant="list" label={t("Loading invitations…")} count={2} />
                         ) : invitationsError ? (
@@ -679,19 +771,19 @@ export default function WorkspaceHomeContent({
                                 headingLevel="h3"
                                 className={styles.inviteStatePanel}
                                 icon={Inbox}
-                                title={selectedInviteFilter.invitations.length
+                                title={t(selectedInviteFilter.invitations.length
                                     ? "No invitations match your search or filters"
-                                    : selectedInviteFilter.emptyMessage}
+                                    : selectedInviteFilter.emptyMessage)}
                                 description={
                                     invitations.length === 0
-                                        ? "New project invitations will appear here."
+                                        ? t("New project invitations will appear here.")
                                         : undefined
                                 }
                             />
                         ) : (
                             <>
                                 {visibleInvites.map((invite) => {
-                                    const { id, workspace, inviter, expiresAt, slug, shared, status } = invite;
+                                    const { id, workspace, workspaceName, inviter, expiresAt, slug, shared, status } = invite;
                                     const gradientId = `${invitationGradientPrefix}-${id}`;
 
                                     return (
@@ -712,20 +804,23 @@ export default function WorkspaceHomeContent({
                                             </MailPlus>
                                             <div className={styles.inviteInfo}>
                                                 <div className={styles.inviteTitle}>
-                                                    <h3>Join {workspace}</h3>
+                                                    <h3>{t("Join {workspace}", { workspace })}</h3>
                                                     <InvitationStatus status={status} className={styles.inviteStatus} />
                                                 </div>
-                                                <p>Invited by {inviter}</p>
+                                                <p>
+                                                    {t("Invited by {inviter}", { inviter })}
+                                                    {workspaceName ? ` · ${workspaceName}` : ""}
+                                                </p>
                                             </div>
 
                                             <div className={styles.inviteDetails}>
                                                 <dl className={styles.inviteFacts}>
                                                     <div>
-                                                        <dt>Role</dt>
-                                                        <dd>{invite.role ?? "Member"}</dd>
+                                                        <dt>{t("Role")}</dt>
+                                                        <dd>{t(invite.role ?? "Member")}</dd>
                                                     </div>
                                                     <div>
-                                                        <dt>Expires</dt>
+                                                        <dt>{t("Expires")}</dt>
                                                         <dd><InvitationExpiry value={expiresAt} /></dd>
                                                     </div>
                                                 </dl>
@@ -735,18 +830,18 @@ export default function WorkspaceHomeContent({
                                                         <>
                                                             <button type="button" className={`devsphere-button ${styles.inviteAccept}`}
                                                                 disabled={respondingId !== null} onClick={() => respondToInvitation(invite, "ACCEPTED")}>
-                                                                Accept
+                                                                {t("Accept")}
                                                             </button>
                                                             <button type="button" className={`devsphere-button ${styles.inviteDecline}`}
                                                                 disabled={respondingId !== null} onClick={() => respondToInvitation(invite, "DECLINED")}>
-                                                                Decline
+                                                                {t("Decline")}
                                                             </button>
                                                         </>
                                                     )}
                                                     {status !== "PENDING" && (!shared || status === "ACCEPTED") && (
                                                         <div className={styles.inviteResponse}>
-                                                            {shared && status === "ACCEPTED" && (
-                                                                <Link className="devsphere-button" href={`/w/${encodeURIComponent(slug)}/projects`}>Open Project</Link>
+                                                            {shared && status === "ACCEPTED" && slug && (
+                                                                <Link className="devsphere-button" href={`/w/${encodeURIComponent(slug)}/projects`}>{t("Open Project")}</Link>
                                                             )}
                                                             {!shared && <button
                                                                 type="button"
@@ -754,7 +849,7 @@ export default function WorkspaceHomeContent({
                                                                 onClick={() => respondToInvitation(invite, null)}
                                                             >
                                                                 <RotateCcw size={12} aria-hidden="true" />
-                                                                Undo
+                                                                {t("Undo")}
                                                             </button>}
                                                         </div>
                                                     )}
@@ -767,15 +862,7 @@ export default function WorkspaceHomeContent({
                             </>
                         )}
                     </div>
-                </section> : (
-                    <section id="invitations" className={styles.invitesContent} data-compact="true" aria-labelledby="workspace-invitations-title">
-                        <div className={styles.compactInviteBody}>
-                            <h2 id="workspace-invitations-title">{t("My invitations")}</h2>
-                            <p>{t("Open the link in your invitation email to accept or decline it.")}</p>
-                        </div>
-                        <Link href="/workspace-invitations" className="devsphere-button">{t("Enter a workspace invitation code")}</Link>
-                    </section>
-                )}
+                </section>
 
                 {demo ? <WorkspaceNotifications
                     currentUser={currentUser}
@@ -786,6 +873,8 @@ export default function WorkspaceHomeContent({
                 /> : (
                     <RealWorkspaceNotifications
                         items={realNotifications}
+                        pmAssignments={realPmAssignments}
+                        onRespondPmAssignment={onRespondRealPmAssignment}
                         loading={notificationsLoading}
                         error={notificationsError}
                         onRetry={onRetryNotifications}

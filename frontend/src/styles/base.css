@@ -26,7 +26,7 @@
   --color-background: var(--color-black);
   --color-text: var(--color-white);
 
-  --font-family-base: var(--font-plus-jakarta-sans), Arial, sans-serif;
+  --font-family-base: var(--font-inter), Arial, sans-serif;
   --floating-control-size: 44px;
   --floating-control-inset: 16px;
 

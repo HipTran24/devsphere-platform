@@ -38,6 +38,34 @@
 .body :is(p, dl) { margin: 0; }
 .muted, .rowMeta, .facts dt { color: var(--tower-muted); }
 
+.sync, .syncProblem, .retainedNote { display: grid; gap: 5px; }
+.syncHeader {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 8px;
+}
+.syncHeader strong { font-size: 12px; }
+.syncHeader p { font-size: 11px; margin: 2px 0 0; }
+.syncHeader button { flex: none; }
+.syncProblem {
+    padding: 8px 10px;
+    border: 1px solid color-mix(in srgb, #f2bb73 35%, var(--tower-line));
+    border-radius: 7px;
+    background: color-mix(in srgb, #f2bb73 7%, var(--tower-surface));
+    color: var(--color-text);
+}
+.syncProblem a { width: fit-content; text-decoration: underline; }
+.retainedNote textarea {
+    width: 100%;
+    padding: 7px;
+    border: 1px solid var(--tower-line);
+    border-radius: 7px;
+    background: var(--tower-canvas);
+    color: var(--color-text);
+    font: inherit;
+}
+
 .button {
     display: inline-flex;
     align-items: center;
@@ -196,6 +224,43 @@
 
 .cardStatus { flex: none; text-decoration: underline; text-underline-offset: 4px; }
 
+.liveAlertCard {
+    cursor: default;
+}
+
+.liveAlertCard h3.cardTitle {
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.3;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.liveCardActions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding-top: 6px;
+    border-top: 1px solid var(--tower-line);
+}
+
+.liveCardActions button {
+    min-height: 27px;
+    padding: 3px 8px;
+    border: 1px solid var(--tower-line);
+    border-radius: 6px;
+    background: transparent;
+    color: var(--color-text);
+    font: inherit;
+    font-size: 11.5px;
+    cursor: pointer;
+}
+
+.liveCardActions button:hover:not(:disabled) {
+    background: var(--tower-hover);
+}
+
 @media (prefers-reduced-motion: reduce) {
     .alertCard, .cardMark { transition: none; }
     .alertCard:hover { translate: none; }
@@ -208,9 +273,59 @@
 .path li { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
 .facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 5px 10px; }
 .facts dd { margin: 0; overflow-wrap: anywhere; }
+.impactMetrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin: 0; }
+.impactMetrics > div { min-width: 0; padding: 8px 10px; border-radius: 8px; background: var(--tower-surface); }
+.impactMetrics dt, .impactVersion { color: var(--tower-muted); font-size: 11px; }
+.impactMetrics dd { margin: 2px 0 0; font-weight: 650; overflow-wrap: anywhere; }
+.impactMetrics > .impactMetricWide {
+    display: flex;
+    grid-column: 1 / -1;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+}
+.impactStatus {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 9px 10px;
+    border: 1px solid var(--tower-line);
+    border-radius: 8px;
+    background: var(--tower-surface);
+}
+.impactStatus > div { flex: 1 1 175px; min-width: 0; overflow-wrap: anywhere; }
+.impactStatus p { color: var(--tower-muted); margin-top: 2px; }
 .impactNotice { display: grid; gap: 4px; color: var(--tower-muted); overflow-wrap: anywhere; }
 .impactNotice strong { color: var(--color-text); }
 .impactExclusions { margin: 0; padding-inline-start: 16px; }
+.impactActions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--tower-line);
+}
+.impactProposalLink {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 32px;
+    color: var(--tower-muted);
+    text-decoration: none;
+}
+.impactProposalLink:is(:hover, :focus-visible) { color: var(--tower-bright); text-decoration: underline; }
+.impactProposalLink svg { flex: none; }
+.panel[data-detail="true"] .impactActions .primaryAction:disabled {
+    border-color: var(--tower-line);
+    background: var(--tower-surface);
+    color: var(--tower-muted);
+    opacity: 1;
+}
 
 .panel[data-detail="true"] {
     width: min(400px, calc(100% - 24px));

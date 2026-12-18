@@ -15,7 +15,6 @@ import ProjectMembers from "./members/ProjectMembers";
 import { connectPersonalProject } from "./members/project-invitations-api";
 import ProjectBacklog from "./backlog/ProjectBacklog";
 import ProjectGantt from "./gantt/ProjectGantt";
-import ProjectSchedule from "./gantt/ProjectSchedule";
 import ProjectControlTower from "./control-tower/ProjectControlTower";
 import { readDemoBacklog } from "./backlog/sample-backlog";
 import LoadingState from "../../components/ui/LoadingState";
@@ -25,10 +24,8 @@ import { formatUiError } from "../../components/ui/uiStateHelpers";
 import useWorkspaceProject, { listPersonalProjectPreviews } from "../workspace-home/useWorkspaceProject";
 import { projectMembersWithProfiles } from "../workspace-home/workspace-project-api";
 import useResource from "../governance/useResource";
-import ProjectGitHub from "./tools/ProjectGitHub";
-import ProjectReports from "./tools/ProjectReports";
-import ProjectDelivery from "./delivery/ProjectDelivery";
-import ProjectMilestones from "./delivery/ProjectMilestones";
+import ProjectGitHub from "./github/ProjectGitHub";
+import ProjectReports from "./reports/ProjectReports";
 import ProjectChat from "./tools/ProjectChat";
 import ProjectAIAssistant from "./ai/ProjectAIAssistant";
 import ProjectPlanning from "../governance/ProjectPlanning";
@@ -53,11 +50,11 @@ export default function ProjectPage(props) {
     return <DemoProjectPage key={scope} {...props} session={session} />;
 }
 
-function RealProjectPage({ slug, section, user, projectSelection }) {
+function RealProjectPage({ slug, section, user, projectSelection, linkedTaskId, focusLinkedComments, openScheduleProposals }) {
     const { t } = useLocale();
     const { connection, loading, error, retry } = useWorkspaceProject(slug, user.id);
     const showProfiles = connection?.roles.length && !connection.isClientOnly &&
-        ["Overview", "Backlog", "Board", "Chat"].includes(section);
+        ["Overview", "Requirements", "Backlog", "Board", "Sprints", "Gantt", "Milestones", "Control Tower", "GitHub", "Reports", "Chat"].includes(section);
     const roster = useResource(showProfiles ? `/api/v1/workspaces/${encodeURIComponent(connection.workspace.id)}/members` : null);
     const projectHref = routeToProject(slug);
     const setupHref = `/w/${encodeURIComponent(slug)}/setup`;
@@ -109,9 +106,11 @@ function RealProjectPage({ slug, section, user, projectSelection }) {
     if (roles.length === 0) {
         return <ProjectAssignmentEntry connection={connection} user={user} section={section} onAccepted={retry} />;
     }
-    const names = new Map(roster.data?.map(({ userId, displayName }) => [userId, displayName]));
+    const profiles = new Map(roster.data?.map((profile) => [profile.userId, profile]));
     const members = activeMembers.map((member) => ({
-        ...member, displayName: names.get(member.userId) ?? member.displayName,
+        ...member,
+        displayName: profiles.get(member.userId)?.displayName ?? member.displayName,
+        email: profiles.get(member.userId)?.email ?? member.email,
     }));
     const tools = { workspaceId: workspace.id, projectId: project.id, workspace,
         userId: user.id, roles, project, members, slug };
@@ -171,18 +170,42 @@ function RealProjectPage({ slug, section, user, projectSelection }) {
                     hasProjectManager={activeMembers.some((member) => member.roles.includes("PM"))} />
             ) : section === "Members" ? (
                 <RealProjectMembers connection={connection} user={user} onMemberRemoved={retry} />
+            ) : section === "Requirements" ? (
+                <ProjectRequirements {...tools} canEdit={roles.includes("PM")} />
+            ) : section === "Backlog" ? (
+                <ProjectBacklog key="real-backlog" {...tools} view="backlog" currentUser={user}
+                    linkedTaskId={projectSelection?.task ?? linkedTaskId}
+                    focusLinkedComments={focusLinkedComments}
+                    sprintsHref={sectionLinks.Sprints} />
+            ) : section === "Board" ? (
+                <ProjectBacklog key="real-board" {...tools} view="board" currentUser={user}
+                    linkedTaskId={projectSelection?.task ?? linkedTaskId}
+                    focusLinkedComments={focusLinkedComments}
+                    sprintsHref={sectionLinks.Sprints} />
+            ) : section === "Sprints" ? (
+                <ProjectBacklog key="real-sprints" {...tools} view="sprints" currentUser={user}
+                    sprintsHref={sectionLinks.Sprints} />
             ) : section === "AI Planning" && sectionLinks["AI Planning"] ? (
                 <ProjectPlanning key={projectSelection?.proposal ?? "planning"} {...tools} requestedProposal={projectSelection?.proposal} />
             ) : section === "Gantt" ? (
-                <ProjectSchedule {...tools} planningHref={sectionLinks["AI Planning"]} />
+                <ProjectGantt key="real-gantt" {...tools} currentUser={user}
+                    planningHref={sectionLinks["AI Planning"]}
+                    openScheduleProposals={openScheduleProposals}
+                    scheduleTaskId={linkedTaskId ?? projectSelection?.task} />
             ) : section === "Milestones" && sectionLinks.Milestones ? (
-                <ProjectMilestones {...tools} />
+                <ProjectGantt key="real-milestones" {...tools} currentUser={user}
+                    planningHref={sectionLinks["AI Planning"]}
+                    initialMilestonesOpen />
+            ) : section === "Control Tower" ? (
+                <ProjectControlTower {...tools} currentUser={user}
+                    planningHref={sectionLinks["AI Planning"]} />
             ) : section === "GitHub" ? (
                 <ProjectGitHub {...tools} />
             ) : section === "Reports" ? (
                 <ProjectReports {...tools} />
             ) : section === "AI Assistant" && isProjectCreator ? (
-                <ProjectAIAssistant workspaceId={workspace.id} projectId={project.id} project={project} currentUserName={user.displayName} />
+                <ProjectAIAssistant workspaceId={workspace.id} projectId={project.id} project={project}
+                    currentUserName={user.displayName} sectionLinks={sectionLinks} />
             ) : section === "Chat" ? (
                 <ProjectChat {...tools} currentUserName={user.displayName} currentPosition={currentPosition}
                     onSpecialtyChange={retry} requestedChannel={projectSelection?.channel}
@@ -197,8 +220,6 @@ function RealProjectPage({ slug, section, user, projectSelection }) {
                 <WorkspaceGovernance {...tools} onTransfer={retry} />
             ) : section === "Capacity" && sectionLinks.Capacity ? (
                 <ProjectCapacity {...tools} />
-            ) : ["Requirements", "Backlog", "Board", "Sprints", "Control Tower"].includes(section) ? (
-                <ProjectDelivery {...tools} section={section} linkedTaskId={projectSelection?.task} />
             ) : (
                 <main className={styles.page} id="main-content" tabIndex={-1}>
                     <EmptyState title={`${section} is unavailable`}
@@ -395,6 +416,10 @@ function DemoProjectPage({ slug, section: requestedSection, linkedTaskId, focusL
                         currentUser={session.user} storageEmail={storageEmail} shared={shared} slug={slug} project={project}
                         members={workspace.members ?? []} developerId={member?.id} canEdit={canEdit} isSampleProject={isSampleProject}
                         scheduleTaskId={linkedTaskId} localBackend={localGantt} openScheduleProposals={openScheduleProposals} />
+                ) : section === "GitHub" ? (
+                    <ProjectGitHub slug={slug} canManage={canEdit} roles={demoRoles} />
+                ) : section === "Reports" ? (
+                    <ProjectReports project={project} slug={slug} />
                 ) : (
                     <ProjectBacklog key={JSON.stringify([section, linkedTaskId, focusLinkedComments])} view={section === "Board" ? "board" : "backlog"}
                         linkedTaskId={canViewBoard ? linkedTaskId : null}

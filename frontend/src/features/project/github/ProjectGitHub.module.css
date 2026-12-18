@@ -1,0 +1,739 @@
+/* Kieu Tien GitHub & CI Obsidian/Amber/Teal Design with light-dark() theme support */
+
+.page {
+    --gh-panel: light-dark(#ffffff, #101015);
+    --gh-inset: light-dark(#f4f8f7, #0b0b0e);
+    --gh-elevated: light-dark(#eef4f2, #15151a);
+    --gh-tab-bg: light-dark(#edf3f1, #16161d);
+    --gh-border: light-dark(#cbd9d4, #36363f);
+    --gh-border-subtle: light-dark(#dbe6e2, #2b2b34);
+    --gh-muted: light-dark(#48615c, #a3a5b0);
+    --gh-ink: light-dark(#142826, #fafafa);
+    --gh-ink-soft: light-dark(#243b38, #d1d1d8);
+    --gh-active-fill: light-dark(#142826, #fafafa);
+    --gh-active-ink: light-dark(#ffffff, #101015);
+    --gh-amber: light-dark(#844309, #ffd675);
+    --gh-amber-border: light-dark(#d8a95b, #685123);
+    --gh-good: light-dark(#155c36, #a4dbba);
+    --gh-good-border: light-dark(#7bc09a, #37614a);
+    --gh-bad: light-dark(#922428, #ffa4ad);
+    --gh-bad-border: light-dark(#d88b92, #783f49);
+    --gh-teal: light-dark(#095c4e, #2dd4bf);
+
+    display: grid;
+    gap: 18px;
+    width: 100%;
+    min-width: 0;
+    padding: clamp(14px, 3vw, 34px);
+    color: var(--gh-ink);
+    background-color: light-dark(#f3f7f6, #08080a);
+    background-image:
+        radial-gradient(circle, light-dark(rgb(20 40 38 / 10%), #51515a70) 0.7px, transparent 1px),
+        linear-gradient(light-dark(rgb(20 40 38 / 4%), #24242b45) 1px, transparent 1px),
+        linear-gradient(90deg, light-dark(rgb(20 40 38 / 4%), #24242b45) 1px, transparent 1px);
+    background-size: 28px 28px;
+    background-position: 0 0, 14px 14px, 14px 14px;
+}
+
+.page :is(h1, h2, h3, p),
+.list {
+    margin: 0;
+}
+
+.page h1 {
+    font-size: clamp(26px, 3vw, 38px);
+    line-height: 1.15;
+    letter-spacing: -0.045em;
+}
+
+.page h2 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 16px;
+}
+
+.heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.heading p {
+    margin-top: 6px;
+}
+
+.heading p,
+.panel > p,
+.meta,
+.repoFacts span,
+.empty {
+    color: var(--gh-muted);
+    font-size: 13px;
+}
+
+.notice {
+    margin: 0;
+    padding: 9px 12px;
+    border: 1px solid color-mix(in srgb, var(--gh-teal) 45%, var(--gh-border));
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--gh-teal) 10%, var(--gh-panel));
+    color: var(--gh-ink);
+    font-size: 13px;
+}
+
+.notice:empty {
+    display: none;
+}
+
+.panel {
+    display: grid;
+    gap: 14px;
+    min-width: 0;
+    padding: clamp(12px, 2vw, 20px);
+    border: 1px solid var(--gh-border);
+    border-radius: 16px;
+    background: var(--gh-panel);
+}
+
+.repoFacts {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 14px;
+}
+
+.repoFacts > div {
+    display: grid;
+    gap: 5px;
+    min-width: 0;
+    padding: 12px;
+    border: 1px solid var(--gh-border-subtle);
+    border-radius: 10px;
+    background: var(--gh-inset);
+}
+
+.repoFacts a {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    width: fit-content;
+    color: var(--gh-ink);
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.setup,
+.linkForm {
+    display: grid;
+    gap: 12px;
+    padding: 14px;
+    border: 1px solid var(--gh-border-subtle);
+    border-radius: 12px;
+    background: var(--gh-inset);
+}
+
+.setupGrid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 10px;
+}
+
+.setup label,
+.gateForm label {
+    display: grid;
+    gap: 5px;
+    min-width: 0;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.setup :is(input:not([type="checkbox"]), select),
+.linkForm select,
+.repoPicker select {
+    min-width: 0;
+    max-width: 100%;
+    min-height: 36px;
+    padding: 6px 10px;
+    font: inherit;
+    font-weight: 400;
+    color: var(--gh-ink);
+    background: var(--gh-panel);
+    border: 1px solid var(--gh-border);
+    border-radius: 8px;
+}
+
+.checkLabel {
+    display: inline-flex !important;
+    align-items: center;
+    gap: 8px;
+    align-self: end;
+    min-height: 36px;
+    cursor: pointer;
+}
+
+.repoPicker {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--gh-muted);
+}
+
+.tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.tabs button {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 37px;
+    padding-inline: 11px;
+    border: 1px solid var(--gh-border);
+    border-radius: 8px;
+    background: var(--gh-tab-bg);
+    color: var(--gh-ink);
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+    transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.tabs button:hover:not([aria-pressed="true"]) {
+    border-color: var(--gh-muted);
+}
+
+.tabs button[aria-pressed="true"] {
+    background: var(--gh-active-fill);
+    border-color: var(--gh-active-fill);
+    color: var(--gh-active-ink);
+    font-weight: 650;
+}
+
+.tabs button span {
+    opacity: 0.72;
+    font-variant-numeric: tabular-nums;
+}
+
+.empty {
+    display: grid;
+    gap: 8px;
+    min-height: 96px;
+    place-content: center;
+    justify-items: center;
+    text-align: center;
+}
+
+.activityWorkspace {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+    min-width: 0;
+}
+
+.activityColumn {
+    display: grid;
+    gap: 12px;
+    min-width: 0;
+}
+
+.list {
+    display: grid;
+    padding: 0;
+    min-width: 0;
+    list-style: none;
+    border: 1px solid var(--gh-border-subtle);
+    border-radius: 10px;
+    background: var(--gh-inset);
+    overflow: hidden;
+}
+
+.list li {
+    display: grid;
+    gap: 7px;
+    padding: 10px 12px;
+    min-width: 0;
+    transition: background-color 140ms ease;
+}
+
+.list li[data-selected="true"] {
+    background: color-mix(in srgb, var(--gh-teal) 11%, var(--gh-elevated));
+}
+
+.list li + li {
+    border-top: 1px solid var(--gh-border-subtle);
+}
+
+.activity {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 6px 10px;
+    min-width: 0;
+}
+
+.activity > div:first-child {
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.activitySelectButton {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--gh-ink);
+    font: inherit;
+    font-size: 13.5px;
+    font-weight: 650;
+    text-align: start;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+}
+
+.activitySelectButton svg {
+    flex-shrink: 0;
+    color: var(--gh-muted);
+}
+
+.activitySelectButton[aria-pressed="true"] svg {
+    color: var(--gh-teal);
+}
+
+.activitySelectButton:hover,
+.activityTitle:hover,
+.task:hover,
+.repoFacts a:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+.activityTitle {
+    font-weight: 650;
+}
+
+.externalIconLink {
+    display: inline-grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border: 1px solid var(--gh-border);
+    border-radius: 7px;
+    background: var(--gh-panel);
+    color: var(--gh-muted);
+    text-decoration: none;
+}
+
+.externalIconLink:hover {
+    color: var(--gh-ink);
+    border-color: var(--gh-muted);
+}
+
+.badge {
+    display: inline-flex;
+    align-items: center;
+    align-self: flex-start;
+    padding: 3px 8px;
+    border-radius: 18px;
+    border: 1px solid light-dark(#b9cbc5, #3d3d46);
+    background: light-dark(#eef4f2, #16161d);
+    color: light-dark(#334b47, #b3b3bc);
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: capitalize;
+    white-space: nowrap;
+}
+
+.badge[data-status="success"],
+.badge[data-status="passed"],
+.badge[data-status="pass"],
+.badge[data-status="approved"],
+.badge[data-status="connected"],
+.badge[data-status="merged"],
+.badge[data-status="committed"] {
+    color: var(--gh-good);
+    border-color: var(--gh-good-border);
+}
+
+.badge[data-status="failure"],
+.badge[data-status="failed"],
+.badge[data-status="fail"],
+.badge[data-status="requires_changes"],
+.badge[data-status="changes_requested"],
+.badge[data-status="cancelled"],
+.badge[data-status="timed_out"] {
+    color: var(--gh-bad);
+    border-color: var(--gh-bad-border);
+}
+
+.badge[data-status="in_progress"],
+.badge[data-status="running"],
+.badge[data-status="pending"],
+.badge[data-status="pending_evidence"],
+.badge[data-status="open"],
+.badge[data-status="queued"] {
+    color: var(--gh-amber);
+    border-color: var(--gh-amber-border);
+}
+
+.task {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 5px;
+    width: fit-content;
+    font-size: 12px;
+    color: var(--gh-ink-soft);
+}
+
+.task small {
+    color: var(--gh-muted);
+}
+
+.error {
+    color: var(--gh-bad);
+    font-size: 13px;
+}
+
+.warning {
+    color: var(--gh-amber);
+    font-size: 12.5px;
+}
+
+.health,
+.filters,
+.filters form,
+.pagination,
+.rowActions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.health {
+    padding-block-start: 11px;
+    border-top: 1px solid var(--gh-border-subtle);
+    gap: 10px 20px;
+}
+
+.health > div {
+    display: grid;
+    gap: 3px;
+    min-width: 0;
+    font-size: 12px;
+}
+
+.health > div span,
+.pagination span {
+    color: var(--gh-muted);
+    font-size: 12px;
+}
+
+.healthActions {
+    margin-inline-start: auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.confirmBox {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 12px;
+    border: 1px solid var(--gh-bad-border);
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--gh-bad) 8%, var(--gh-inset));
+    font-size: 13px;
+}
+
+.filters {
+    justify-content: space-between;
+}
+
+.filters input,
+.filters select {
+    min-width: 0;
+    min-height: 36px;
+    padding-inline: 10px;
+    border: 1px solid var(--gh-border);
+    border-radius: 8px;
+    background: var(--gh-inset);
+    color: var(--gh-ink);
+    font: inherit;
+    font-size: 13px;
+}
+
+.filters label {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12px;
+    color: var(--gh-muted);
+}
+
+.filters input {
+    inline-size: clamp(170px, 24vw, 280px);
+}
+
+.pagination {
+    justify-content: flex-end;
+}
+
+.pagination span {
+    margin-inline-end: auto;
+}
+
+.activity > .rowActions {
+    display: flex;
+    justify-content: flex-end;
+    flex-shrink: 0;
+}
+
+.smallAction {
+    min-height: 29px;
+    justify-self: start;
+    font-size: 12px;
+}
+
+/* Activity Inspection & Evidence Panel (GitHubDetails) */
+.inspectorPanel {
+    display: grid;
+    gap: 14px;
+    min-width: 0;
+    border: 1px solid var(--gh-border);
+    border-radius: 14px;
+    background: var(--gh-inset);
+    overflow: hidden;
+}
+
+.detailHeader {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--gh-border-subtle);
+    background: var(--gh-elevated);
+}
+
+.detailHeader h3 {
+    font-size: 15.5px;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+}
+
+.detailEyebrow {
+    display: block;
+    margin-bottom: 3px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--gh-muted);
+}
+
+.detailBody {
+    display: grid;
+    gap: 14px;
+    min-width: 0;
+    padding: 0 16px 16px;
+}
+
+.detailBody h4 {
+    margin: 0;
+    font-size: 13.5px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+}
+
+.detailGroup {
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+    padding-top: 12px;
+    border-top: 1px solid var(--gh-border-subtle);
+}
+
+.detailGroup :is(code, strong) {
+    overflow-wrap: anywhere;
+    min-width: 0;
+}
+
+.detailFacts {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px;
+    margin: 0;
+}
+
+.detailFacts > div {
+    min-width: 0;
+    display: grid;
+    gap: 3px;
+    padding: 9px 10px;
+    background: var(--gh-elevated);
+    border: 1px solid var(--gh-border-subtle);
+    border-radius: 8px;
+}
+
+.detailFacts > div.fullSpan {
+    grid-column: 1 / -1;
+}
+
+.detailFacts dt {
+    color: var(--gh-muted);
+    font-size: 11px;
+}
+
+.detailFacts dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+    font-size: 12.5px;
+}
+
+.shaValue {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12px;
+    color: var(--gh-ink);
+    word-break: break-all;
+}
+
+.aiBox {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 11px 12px;
+    border: 1px solid color-mix(in srgb, var(--gh-teal) 35%, var(--gh-border-subtle));
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--gh-teal) 7%, var(--gh-elevated));
+}
+
+.aiBoxCopy {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+}
+
+.gateSteps {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.gateSteps li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 10px;
+    border: 1px solid var(--gh-border-subtle);
+    border-radius: 8px;
+    background: var(--gh-elevated);
+    font-size: 12px;
+}
+
+.reviewHeading {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px 12px;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.reviewNote {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-size: 13px;
+}
+
+.reviewHistory {
+    display: grid;
+    gap: 7px;
+    min-width: 0;
+}
+
+.reviewHistory summary {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--gh-ink-soft);
+    cursor: pointer;
+}
+
+.gateForm {
+    display: grid;
+    gap: 10px;
+    margin-top: 8px;
+    padding: 12px;
+    border: 1px solid var(--gh-border-subtle);
+    border-radius: 10px;
+    background: var(--gh-elevated);
+}
+
+.gateForm :is(input:not([type="checkbox"]), select, textarea) {
+    min-width: 0;
+    width: 100%;
+    padding: 7px 10px;
+    color: var(--gh-ink);
+    background: var(--gh-panel);
+    border: 1px solid var(--gh-border);
+    border-radius: 8px;
+    font: inherit;
+    font-weight: 400;
+}
+
+.gateForm textarea {
+    resize: vertical;
+}
+
+@media (max-width: 980px) {
+    .activityWorkspace {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+@media (max-width: 600px) {
+    .repoFacts,
+    .detailFacts,
+    .gateSteps {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .filters form {
+        width: 100%;
+    }
+
+    .filters input {
+        flex: 1;
+        inline-size: auto;
+    }
+
+    .activity > .rowActions {
+        flex-direction: column;
+        align-items: flex-end;
+    }
+
+    .healthActions {
+        margin-inline-start: 0;
+    }
+}

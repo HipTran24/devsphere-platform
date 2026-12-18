@@ -1,12 +1,22 @@
 import { projectMemberRole } from "../../workspace-home/demo-workspaces";
 
+function groupByName(list) {
+    const map = new Map();
+    for (const entry of list) {
+        const bucket = map.get(entry.displayName) ?? [];
+        bucket.push(entry);
+        map.set(entry.displayName, bucket);
+    }
+    return map;
+}
+
 export function workItemAssignees(project, members) {
     const activeMembers = members.filter(({ status }) => status === "ACTIVE");
-    const byName = Map.groupBy(activeMembers, ({ displayName }) => displayName);
+    const byName = groupByName(activeMembers);
     const developers = activeMembers.filter((member) => member.id && projectMemberRole(project, member) === "Developer");
-    const duplicateNames = Map.groupBy(developers, ({ displayName }) => displayName);
+    const duplicateNames = groupByName(developers);
     const choices = developers.map((person) => ({
-        ...person, showEmail: duplicateNames.get(person.displayName).length > 1,
+        ...person, showEmail: (duplicateNames.get(person.displayName)?.length ?? 0) > 1,
     }));
     const byId = new Map(choices.map((person) => [person.id, person]));
 

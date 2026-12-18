@@ -535,6 +535,27 @@
     font-weight: 650;
 }
 
+.aiToggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: .42rem;
+    min-height: 40px;
+    padding: 0 .88rem;
+    border-radius: 9px;
+    border: 1px solid color-mix(in srgb, var(--tools-focus) 42%, var(--tools-line));
+    background: color-mix(in srgb, var(--tools-focus) 12%, var(--tools-panel));
+    color: var(--tools-focus);
+    font-size: .84rem;
+    font-weight: 650;
+    text-decoration: none;
+    white-space: nowrap;
+    transition: background-color .15s ease, border-color .15s ease;
+}
+.aiToggle:hover {
+    background: color-mix(in srgb, var(--tools-focus) 19%, var(--tools-panel));
+    border-color: var(--tools-focus);
+}
 .composer .aiToggle { gap: .35rem; font-size: .82rem; }
 .composer .aiToggle[aria-pressed="true"], .messageList li[data-ai="true"] .messageAvatar {
     background: var(--tools-selected);

@@ -88,8 +88,13 @@ public class AlertService {
         Optional<Alert> openOpt = alertRepository.findFirstByProjectIdAndFingerprintAndStatusNot(
                 projectId, fingerprint, Alert.Status.RESOLVED);
 
+        String safeTitle = normalizeAlertTitle(title, alertCode);
+
         if (openOpt.isPresent()) {
             Alert existing = openOpt.get();
+            if (title != null && !title.isBlank()) {
+                existing.setTitle(safeTitle);
+            }
             if (evidence != null && !evidence.isEmpty()) {
                 existing.setEvidence(new LinkedHashMap<>(evidence));
             }
@@ -120,7 +125,7 @@ public class AlertService {
         newAlert.setAlertCode(alertCode);
         newAlert.setSeverity(severity != null ? severity : Alert.Severity.MEDIUM);
         newAlert.setStatus(Alert.Status.NEW);
-        newAlert.setTitle(title != null ? title : ("Alert: " + alertCode));
+        newAlert.setTitle(safeTitle);
         newAlert.setEvidence(evidence != null ? new LinkedHashMap<>(evidence) : new LinkedHashMap<>(Map.of("schemaVersion", 1)));
         newAlert.setImpactSnapshot(impactSnapshot != null ? new LinkedHashMap<>(impactSnapshot) : new LinkedHashMap<>(Map.of("schemaVersion", 1)));
         newAlert.setDetectedAt(Instant.now());
@@ -326,5 +331,10 @@ public class AlertService {
             return;
         }
         publisher.publishAlert(workspaceId, projectId, eventType, response);
+    }
+
+    private static String normalizeAlertTitle(String title, String alertCode) {
+        String candidate = (title != null && !title.isBlank()) ? title.replaceAll("\\s+", " ").trim() : ("Alert: " + alertCode);
+        return candidate.length() <= 255 ? candidate : candidate.substring(0, 252) + "...";
     }
 }
