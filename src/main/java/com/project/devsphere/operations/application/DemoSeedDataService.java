@@ -257,6 +257,11 @@ public class DemoSeedDataService {
                         """,
                         spec.id(), spec.email(), hash, spec.displayName(), spec.systemRole(), now, now, now
                 );
+            } else {
+                jdbcTemplate.update(
+                        "UPDATE users SET status = 'ACTIVE' WHERE id = ? AND status <> 'ACTIVE'",
+                        spec.id()
+                );
             }
         }
 
@@ -310,7 +315,9 @@ public class DemoSeedDataService {
         jdbcTemplate.update("""
                 INSERT INTO workspace_members (workspace_id, user_id, role, status, joined_at, created_at, updated_at, version)
                 VALUES (?, ?, ?, 'ACTIVE', ?, ?, ?, 0)
-                ON CONFLICT (workspace_id, user_id) DO NOTHING
+                ON CONFLICT (workspace_id, user_id) DO UPDATE
+                    SET status = 'ACTIVE'
+                    WHERE workspace_members.status <> 'ACTIVE'
                 """,
                 WORKSPACE_ID, userId, role, now, now, now
         );
@@ -352,7 +359,9 @@ public class DemoSeedDataService {
         jdbcTemplate.update("""
                 INSERT INTO project_members (id, project_id, workspace_id, user_id, status, joined_at, created_at, updated_at, version)
                 VALUES (?, ?, ?, ?, 'ACTIVE', ?, ?, ?, 0)
-                ON CONFLICT (project_id, user_id) DO NOTHING
+                ON CONFLICT (project_id, user_id) DO UPDATE
+                    SET status = 'ACTIVE'
+                    WHERE project_members.status <> 'ACTIVE'
                 """,
                 memberId, PROJECT_ID, WORKSPACE_ID, userId, now, now, now
         );
@@ -366,16 +375,22 @@ public class DemoSeedDataService {
             UUID acceptedBy,
             OffsetDateTime acceptedAt,
             OffsetDateTime now) {
-        if (existsById("project_member_roles", roleId)) {
+        Integer activeCount = jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM project_member_roles WHERE project_id = ? AND project_member_id = ? AND role = ? AND revoked_at IS NULL",
+                Integer.class,
+                PROJECT_ID, projectMemberId, role
+        );
+        if (activeCount != null && activeCount > 0) {
             return;
         }
+        UUID targetId = existsById("project_member_roles", roleId) ? UUID.randomUUID() : roleId;
         jdbcTemplate.update("""
                 INSERT INTO project_member_roles (
                     id, project_id, project_member_id, role, granted_by, granted_at, accepted_by, accepted_at, created_at
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT DO NOTHING
                 """,
-                roleId, PROJECT_ID, projectMemberId, role, grantedBy, now, acceptedBy, acceptedAt, now
+                targetId, PROJECT_ID, projectMemberId, role, grantedBy, now, acceptedBy, acceptedAt, now
         );
     }
 

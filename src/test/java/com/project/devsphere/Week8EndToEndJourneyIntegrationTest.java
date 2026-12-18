@@ -139,6 +139,7 @@ class Week8EndToEndJourneyIntegrationTest {
     @Autowired private AlertService alertService;
     @Autowired private WorkspaceMembershipService workspaceMembershipService;
     @Autowired private AiTaskRouter aiTaskRouter;
+    @Autowired private DemoSeedDataService demoSeedDataService;
     @Autowired private GitHubInstallationTokenService installationTokenService;
     @MockitoBean private JavaMailSender mailSender;
     @MockitoBean private AttachmentScanner scanner;
@@ -338,6 +339,12 @@ class Week8EndToEndJourneyIntegrationTest {
         GITHUB_JWT_VERIFIED.set(false);
         GITHUB_TOKEN_EXCHANGES.set(0);
         installationTokenService.invalidateToken(DemoSeedDataService.DEMO_GITHUB_INSTALLATION_ID);
+        var publicTables = jdbc.queryForList(
+                "SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> 'flyway_schema_history'",
+                String.class
+        );
+        jdbc.execute("TRUNCATE TABLE " + String.join(",", publicTables) + " CASCADE");
+        demoSeedDataService.seedDemoData();
 
         // =========================================================================
         // PHASE 1: DemoSeedRunner startup + CSRF/Bearer Auth + Idempotent /seed-demo
@@ -492,6 +499,14 @@ class Week8EndToEndJourneyIntegrationTest {
             // =========================================================================
             // PHASE 3: AI Config, TC-21, TC-22 (SELF_HOST_ONLY), TC-23, TC-24, TC-25, @ProjectAI
             // =========================================================================
+            HttpResponse<String> resetPrivacy = sendJson(
+                    "PUT",
+                    "/api/v1/workspaces/" + workspaceId + "/ai/config/privacy",
+                    ownerToken,
+                    Map.of("privacyPolicy", "CLOUD_ALLOWED")
+            );
+            assertThat(resetPrivacy.statusCode()).isEqualTo(200);
+
             HttpResponse<String> putConns = sendJson(
                     "PUT",
                     "/api/v1/workspaces/" + workspaceId + "/ai/config/connections",

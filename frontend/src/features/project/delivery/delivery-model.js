@@ -5,7 +5,10 @@ export const workPriorities = ["LOW", "MEDIUM", "HIGH", "CRITICAL"];
 export const workStatuses = ["TO_DO", "IN_PROGRESS", "IN_REVIEW", "DONE"];
 
 export function boardLanes(items) {
-    const grouped = Object.groupBy(items, (item) => item.status);
+    const grouped = Object.create(null);
+    for (const item of items) {
+        (grouped[item.status] ??= []).push(item);
+    }
     return workStatuses.map((status) => ({ status, lane: grouped[status] ?? [] }));
 }
 

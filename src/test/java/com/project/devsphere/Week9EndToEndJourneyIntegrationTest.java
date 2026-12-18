@@ -146,6 +146,7 @@ class Week9EndToEndJourneyIntegrationTest {
     @Autowired private SessionService sessionService;
     @Autowired private SessionTokens sessionTokens;
     @Autowired private OutboxDispatcherService dispatcher;
+    @Autowired private DemoSeedDataService demoSeedDataService;
     @Autowired private RedisRespClient redisClient;
     @Autowired private DevSphereCacheManager cacheManager;
     @Autowired @Qualifier("cpSatSchedulingSolver") @MockitoSpyBean private SchedulingSolver cpSatSolver;
@@ -161,6 +162,12 @@ class Week9EndToEndJourneyIntegrationTest {
         REDIS_SERVER.clearAll();
         cacheManager.evictAll();
         assertThat(redisClient.ping()).isEqualTo("PONG");
+        var publicTables = jdbc.queryForList(
+                "SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> 'flyway_schema_history'",
+                String.class
+        );
+        jdbc.execute("TRUNCATE TABLE " + String.join(",", publicTables) + " CASCADE");
+        demoSeedDataService.seedDemoData();
 
         // =========================================================================
         // PHASE 1: Demo Seed + Auth + System Admin Overview/Users/Webhooks/AI/Ops

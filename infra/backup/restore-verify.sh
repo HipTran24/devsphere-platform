@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Production PostgreSQL automated restore and integrity verification script.
 # Decrypts an AES-256 encrypted dump, verifies SHA-256 integrity, creates an isolated
-# temporary database, performs full restore, and verifies the V010 through V016 schema,
+# temporary database, performs full restore, and verifies the V010 through V017 schema,
 # measures Recovery Time Objective (RTO), and cleans up all temporary resources.
 #
 # Usage:

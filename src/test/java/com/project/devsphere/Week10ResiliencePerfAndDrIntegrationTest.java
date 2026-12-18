@@ -271,6 +271,11 @@ class Week10ResiliencePerfAndDrIntegrationTest {
     @DisplayName("Scenario 1: AI & GitHub circuit breakers trip on 503s, fail fast with 0 downstream hits, preserve core APIs, and self-heal after cooldown")
     void scenario1AiAndGithubChaosFailFastAndSelfHealing() throws Exception {
         assertThat(redisClient.ping()).isEqualTo("PONG");
+        var publicTables = jdbc.queryForList(
+                "SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> 'flyway_schema_history'",
+                String.class
+        );
+        jdbc.execute("TRUNCATE TABLE " + String.join(",", publicTables) + " CASCADE");
         demoSeedDataService.seedDemoData();
 
         String adminToken = loginToken(DemoSeedDataService.ADMIN_EMAIL, DemoSeedDataService.DEFAULT_DEMO_PASSPHRASE);

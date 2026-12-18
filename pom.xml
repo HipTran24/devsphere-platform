@@ -192,6 +192,7 @@
 				<groupId>org.apache.maven.plugins</groupId>
 				<artifactId>maven-surefire-plugin</artifactId>
 				<configuration>
+					<runOrder>alphabetical</runOrder>
 					<systemPropertyVariables>
 						<!-- Background schedulers stay in standby during tests; dedicated tests opt in explicitly. -->
 						<DEVSPHERE_QUARTZ_AUTO_STARTUP>false</DEVSPHERE_QUARTZ_AUTO_STARTUP>
