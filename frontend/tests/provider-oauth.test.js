@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { matchCallback, validateProviderStart } from "../src/features/auth/provider-oauth.js";
+import { loopbackRedirectOrigin, matchCallback, validateProviderStart } from "../src/features/auth/provider-oauth.js";
 import { safeSignInDestination } from "../src/features/auth/sign-in-destination.js";
 
 const origin = "https://devsphere.example.test";
-function google(target = "https://accounts.google.com/o/oauth2/v2/auth") {
+function google(target = "https://accounts.google.com/o/oauth2/v2/auth", redirectOrigin = origin) {
     const url = new URL(target);
     url.searchParams.set("state", "fixture-state");
-    url.searchParams.set("redirect_uri", origin + "/oauth/google/callback");
+    url.searchParams.set("redirect_uri", redirectOrigin + "/oauth/google/callback");
     return { provider: "GOOGLE", state: "fixture-state", expiresInSeconds: 180, authorizationUrl: url.href };
 }
 
@@ -16,6 +16,29 @@ test("provider handoff limits authorization to the exact provider and local call
     assert.throws(() => validateProviderStart("google", google("https://accounts.google.com.example.test/o/oauth2/v2/auth"), origin));
     assert.throws(() => validateProviderStart("google", google(), "https://another.example.test"));
     assert.throws(() => validateProviderStart("google", google("https://accounts.google.com/another-path"), origin));
+});
+
+test("loopbackRedirectOrigin bridges localhost and 127.0.0.1 only on the exact same HTTP port", () => {
+    assert.equal(
+        loopbackRedirectOrigin("google", google("https://accounts.google.com/o/oauth2/v2/auth", "http://127.0.0.1:3000"), "http://localhost:3000"),
+        "http://127.0.0.1:3000",
+    );
+    assert.equal(
+        loopbackRedirectOrigin("google", google("https://accounts.google.com/o/oauth2/v2/auth", "http://localhost:3000"), "http://127.0.0.1:3000"),
+        "http://localhost:3000",
+    );
+    assert.equal(
+        loopbackRedirectOrigin("google", google("https://accounts.google.com/o/oauth2/v2/auth", "http://127.0.0.1:3000"), "http://127.0.0.1:3000"),
+        null,
+    );
+    assert.equal(
+        loopbackRedirectOrigin("google", google("https://accounts.google.com/o/oauth2/v2/auth", "http://127.0.0.1:3001"), "http://localhost:3000"),
+        null,
+    );
+    assert.equal(
+        loopbackRedirectOrigin("google", google("https://accounts.google.com/o/oauth2/v2/auth", "https://devsphere.example.test"), "http://localhost:3000"),
+        null,
+    );
 });
 
 test("provider return rejects duplicate parameters, wrong tab and expired or mismatched state", () => {

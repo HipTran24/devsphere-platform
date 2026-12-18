@@ -6,10 +6,41 @@ const providers = {
     google: { origin: "https://accounts.google.com", path: "/o/oauth2/v2/auth", next: "/workspace-home" },
     github: { origin: "https://github.com", path: "/login/oauth/authorize", next: "/account/github" },
 };
+const loopbackHosts = new Set(["localhost", "127.0.0.1"]);
 const marker = (provider) => "devsphere.oauth.state." + provider;
 
 export function providerConfig(provider) {
     return Object.hasOwn(providers, provider) ? providers[provider] : null;
+}
+
+export function loopbackRedirectOrigin(provider, start, browserOrigin) {
+    const config = providerConfig(provider);
+    if (!config || start?.provider !== provider.toUpperCase() || typeof start.state !== "string" || !start.state
+        || !Number.isSafeInteger(start.expiresInSeconds) || start.expiresInSeconds < 1) {
+        return null;
+    }
+    try {
+        const target = new URL(start.authorizationUrl);
+        if (target.origin !== config.origin || target.pathname !== config.path || target.username || target.password || target.hash
+            || target.searchParams.getAll("state").length !== 1 || target.searchParams.get("state") !== start.state) {
+            return null;
+        }
+        const rawRedirect = target.searchParams.get("redirect_uri");
+        if (!rawRedirect) return null;
+        const redirectUrl = new URL(rawRedirect);
+        const currentUrl = new URL(browserOrigin);
+        const expectedPath = "/oauth/" + provider + "/callback";
+        if (currentUrl.protocol !== "http:" || redirectUrl.protocol !== "http:"
+            || !loopbackHosts.has(currentUrl.hostname) || !loopbackHosts.has(redirectUrl.hostname)
+            || currentUrl.hostname === redirectUrl.hostname || currentUrl.port !== redirectUrl.port
+            || redirectUrl.pathname !== expectedPath || redirectUrl.search || redirectUrl.hash
+            || redirectUrl.username || redirectUrl.password) {
+            return null;
+        }
+        return redirectUrl.origin;
+    } catch {
+        return null;
+    }
 }
 
 export function validateProviderStart(provider, start, browserOrigin) {
@@ -30,6 +61,21 @@ export function validateProviderStart(provider, start, browserOrigin) {
 export async function redirectToProvider(provider, returnTo, rememberMe = false) {
     if (!providerConfig(provider)) throw new Error("Unsupported sign-in provider.");
     const start = await apiFetch("/api/v1/auth/" + provider + "/start", { cache: "no-store" });
+    if (provider === "google") {
+        const loopbackOrigin = loopbackRedirectOrigin(provider, start, window.location.origin);
+        if (loopbackOrigin) {
+            const handoff = new URL(window.location.pathname + window.location.search, loopbackOrigin);
+            handoff.searchParams.set("oauth", "google");
+            if (rememberMe) handoff.searchParams.set("remember", "1");
+            else handoff.searchParams.delete("remember");
+            const safeDest = safeSignInDestination(returnTo);
+            if (safeDest && !handoff.searchParams.has("returnTo") && !handoff.searchParams.has("invitation")) {
+                handoff.searchParams.set("returnTo", safeDest);
+            }
+            window.location.replace(handoff.href);
+            return;
+        }
+    }
     const target = validateProviderStart(provider, start, window.location.origin);
     sessionStorage.setItem(marker(provider), JSON.stringify({
         state: start.state,

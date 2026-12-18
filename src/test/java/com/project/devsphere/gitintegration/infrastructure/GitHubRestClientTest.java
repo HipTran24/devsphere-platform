@@ -369,4 +369,49 @@ class GitHubRestClientTest {
                 "https://api.github.com", false, host -> new InetAddress[]{publicGithubIp});
         assertThat(valid.toString()).isEqualTo("https://api.github.com");
     }
+
+    @Test
+    @DisplayName("Public repository fallback fetches commits and diffs without App credentials when visibility is public")
+    void publicRepositoryFallback_worksWhenAppDisabledForPublicRepoOnly() {
+        String head = "c".repeat(40);
+        server.createContext("/repos/pub/demo", exchange -> {
+            String auth = exchange.getRequestHeaders().getFirst("Authorization");
+            lastAuthHeader.set(auth);
+            String path = exchange.getRequestURI().getPath();
+            String body;
+            if (path.equals("/repos/pub/demo")) {
+                body = "{\"id\":99,\"full_name\":\"pub/demo\",\"private\":false,\"visibility\":\"public\"}";
+            } else if (path.equals("/repos/pub/demo/commits")) {
+                body = "[{\"sha\":\"" + head + "\"}]";
+            } else if (path.equals("/repos/pub/demo/commits/" + head)) {
+                body = "{\"sha\":\"" + head + "\",\"files\":[{\"filename\":\"src/App.js\",\"patch\":\"@@ -1 +1 @@\\n+ok\"}]}";
+            } else {
+                body = "[]";
+            }
+            byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, bytes.length);
+            try (OutputStream out = exchange.getResponseBody()) {
+                out.write(bytes);
+            }
+        });
+
+        GitHubAppProperties disabledProps = new GitHubAppProperties();
+        disabledProps.setEnabled(false);
+        disabledProps.setApiBaseUrl("http://127.0.0.1:" + server.getAddress().getPort());
+        disabledProps.setAllowLoopbackApi(true);
+        Clock clock = Clock.systemUTC();
+        GitHubInstallationTokenService tokenService = new GitHubInstallationTokenService(
+                disabledProps, new GitHubAppJwtSigner(disabledProps, clock), null, clock);
+        GitHubRestClient publicClient = new GitHubRestClient(disabledProps, tokenService, null, clock);
+
+        publicClient.verifyPublicRepository(99L, "pub", "demo");
+        assertThat(publicClient.listCommits(0L, "pub", "demo", true)).hasSize(1);
+        assertThat(publicClient.reviewFiles(0L, 99L, "pub/demo", null, head, false)).hasSize(1);
+        assertThat(lastAuthHeader.get()).isNull();
+        assertThat(tokenCalls.get()).isZero();
+
+        // Private mode (allowPublicUnauthenticated=false) still fails when GitHub App is disabled
+        assertThatThrownBy(() -> publicClient.listCommits(0L, "pub", "demo", false))
+                .isInstanceOf(GitHubApiUnavailableException.class);
+    }
 }

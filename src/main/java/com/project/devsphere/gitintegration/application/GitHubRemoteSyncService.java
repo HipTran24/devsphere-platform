@@ -159,14 +159,18 @@ public class GitHubRemoteSyncService {
     }
 
     private RemoteSnapshot fetchRemoteSnapshot(RepoTarget target) {
-        if (!properties.isEnabled()) {
+        boolean publicFallback = !properties.isEnabled() && !target.privateRepository();
+        if (!properties.isEnabled() && !publicFallback) {
             throw new GitHubApiUnavailableException("GitHub App integration is disabled");
+        }
+        if (publicFallback) {
+            restClient.verifyPublicRepository(target.githubRepoId(), target.owner(), target.repo());
         }
 
         List<Map<String, Object>> pullRequests = restClient.listPullRequests(
-                target.installationId(), target.owner(), target.repo());
+                target.installationId(), target.owner(), target.repo(), publicFallback);
         List<Map<String, Object>> commits = restClient.listCommits(
-                target.installationId(), target.owner(), target.repo());
+                target.installationId(), target.owner(), target.repo(), publicFallback);
 
         Set<String> checkRunShas = new LinkedHashSet<>();
         Map<String, Integer> shaToPrNumber = new LinkedHashMap<>();
@@ -183,7 +187,7 @@ public class GitHubRemoteSyncService {
             }
             if (prNumber != null) {
                 List<Map<String, Object>> reviews = restClient.listPullRequestReviews(
-                        target.installationId(), target.owner(), target.repo(), prNumber);
+                        target.installationId(), target.owner(), target.repo(), prNumber, publicFallback);
                 reviewsByPr.put(prNumber, reviews);
             }
         }
@@ -198,7 +202,7 @@ public class GitHubRemoteSyncService {
         List<CheckRunBatch> checkRunBatches = new ArrayList<>();
         for (String sha : checkRunShas) {
             List<Map<String, Object>> runs = restClient.listCheckRuns(
-                    target.installationId(), target.owner(), target.repo(), sha);
+                    target.installationId(), target.owner(), target.repo(), sha, publicFallback);
             checkRunBatches.add(new CheckRunBatch(sha, shaToPrNumber.get(sha), runs));
         }
 
@@ -304,6 +308,8 @@ public class GitHubRemoteSyncService {
                 repo.getId(),
                 repo.getProjectId(),
                 repo.getGithubInstallationId(),
+                repo.getGithubRepoId(),
+                Boolean.TRUE.equals(repo.getPrivateRepository()),
                 owner,
                 repoName,
                 repo.getDefaultBranch()
@@ -359,6 +365,8 @@ public class GitHubRemoteSyncService {
             UUID repositoryId,
             UUID projectId,
             long installationId,
+            long githubRepoId,
+            boolean privateRepository,
             String owner,
             String repo,
             String defaultBranch

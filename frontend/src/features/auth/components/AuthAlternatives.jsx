@@ -3,7 +3,7 @@
 import { useLocale } from "../../appearance/LocaleProvider";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAuth } from "./AuthProvider";
 import { isAuthMock } from "../api";
 import { redirectToProvider } from "../provider-oauth";
@@ -16,6 +16,26 @@ export default function AuthAlternatives({ mode = "register", disabled = false, 
     const router = useRouter();
     const lock = useRef(false);
     const [pending, setPending] = useState(false);
+
+    useEffect(() => {
+        if (isAuthMock || typeof window === "undefined") return;
+        const expectedPath = isLogin ? "/login" : "/register";
+        if (window.location.pathname !== expectedPath) return;
+        if (window.location.hostname !== "localhost" && window.location.hostname !== "127.0.0.1") return;
+        const params = new URLSearchParams(window.location.search);
+        if (params.get("oauth") !== "google" || lock.current) return;
+        const remember = params.get("remember") === "1";
+        const destination = returnTo || params.get("returnTo") || undefined;
+        params.delete("oauth");
+        params.delete("remember");
+        const query = params.toString();
+        window.history.replaceState(null, "", window.location.pathname + (query ? `?${query}` : ""));
+        lock.current = true;
+        setPending(true);
+        redirectToProvider("google", destination, remember)
+            .catch((error) => { onError?.(error); })
+            .finally(() => { lock.current = false; setPending(false); });
+    }, [isLogin, onError, returnTo]);
 
     return (
         <>

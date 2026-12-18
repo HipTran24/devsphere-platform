@@ -144,18 +144,43 @@ public class GitHubRestClient {
      * Fetches recent pull requests via {@code GET /repos/{owner}/{repo}/pulls?state=all&per_page=30}.
      */
     public List<Map<String, Object>> listPullRequests(long installationId, String owner, String repo) {
+        return listPullRequests(installationId, owner, repo, false);
+    }
+
+    public List<Map<String, Object>> listPullRequests(long installationId, String owner, String repo, boolean allowPublicUnauthenticated) {
         String path = "/repos/" + encodeSegment(owner, "owner") + "/" + encodeSegment(repo, "repo")
                 + "/pulls?state=all&per_page=30";
-        return getJsonList(installationId, path);
+        return getJsonList(installationId, path, allowPublicUnauthenticated);
     }
 
     /**
      * Fetches recent commits via {@code GET /repos/{owner}/{repo}/commits?per_page=30}.
      */
     public List<Map<String, Object>> listCommits(long installationId, String owner, String repo) {
+        return listCommits(installationId, owner, repo, false);
+    }
+
+    public List<Map<String, Object>> listCommits(long installationId, String owner, String repo, boolean allowPublicUnauthenticated) {
         String path = "/repos/" + encodeSegment(owner, "owner") + "/" + encodeSegment(repo, "repo")
                 + "/commits?per_page=30";
-        return getJsonList(installationId, path);
+        return getJsonList(installationId, path, allowPublicUnauthenticated);
+    }
+
+    /**
+     * Verifies a public repository's numeric ID, full name, and public visibility when syncing without a GitHub App token.
+     */
+    public void verifyPublicRepository(long expectedRepositoryId, String owner, String repo) {
+        String path = "/repos/" + encodeSegment(owner, "owner") + "/" + encodeSegment(repo, "repo");
+        Map<String, Object> metadata = getJsonObject(0L, path, true);
+        String expectedFullName = owner.trim() + "/" + repo.trim();
+        boolean publicVisible = "public".equalsIgnoreCase(Objects.toString(metadata.get("visibility"), ""))
+                || Boolean.FALSE.equals(metadata.get("private"));
+        if (!(metadata.get("id") instanceof Number id)
+                || id.longValue() != expectedRepositoryId
+                || !expectedFullName.equalsIgnoreCase(Objects.toString(metadata.get("full_name"), ""))
+                || !publicVisible) {
+            throw new GitHubApiUnavailableException("Public GitHub repository verification failed for " + expectedFullName);
+        }
     }
 
     /** Read the selected revision, never a moving branch or a URL from a webhook payload. */
@@ -168,23 +193,24 @@ public class GitHubRestClient {
         String[] names = fullName.split("/", -1);
         if (names.length != 2) throw new GitHubApiUnavailableException("Invalid repository name");
         String path = "/repos/" + encodeSegment(names[0], "owner") + "/" + encodeSegment(names[1], "repo");
+        boolean allowPublicFallback = !properties.isEnabled() && !verifiedInstallation;
         // IDs and names entered by a PM can be mismatched or stale after a repository transfer.
-        Map<String, Object> repo = getJsonObject(installationId, path);
+        Map<String, Object> repo = getJsonObject(installationId, path, allowPublicFallback);
         if (!(repo.get("id") instanceof Number id) || id.longValue() != repositoryId
                 || !fullName.equalsIgnoreCase(Objects.toString(repo.get("full_name"), ""))
                 || (!verifiedInstallation && !"public".equals(repo.get("visibility")))) {
             return List.of();
         }
         String revision = baseSha == null ? "/commits/" + headSha : "/compare/" + baseSha + "..." + headSha;
-        Map<String, Object> comparison = getJsonObject(installationId, path + revision + "?per_page=10");
+        Map<String, Object> comparison = getJsonObject(installationId, path + revision + "?per_page=10", allowPublicFallback);
         if (baseSha == null && !headSha.equals(comparison.get("sha"))) return List.of();
         if (baseSha != null && (!(comparison.get("base_commit") instanceof Map<?, ?> base)
                 || !baseSha.equals(base.get("sha")))) return List.of();
         return comparison.get("files") instanceof List<?> files ? files : List.of();
     }
 
-    private Map<String, Object> getJsonObject(long installationId, String path) {
-        String body = executeGetWithAuthRetry(installationId, path);
+    private Map<String, Object> getJsonObject(long installationId, String path, boolean allowPublicUnauthenticated) {
+        String body = executeGetWithAuthRetry(installationId, path, allowPublicUnauthenticated);
         try {
             Map<String, Object> result = objectMapper.readValue(body, new TypeReference<>() {});
             return result == null ? Map.of() : result;
@@ -196,8 +222,12 @@ public class GitHubRestClient {
     /**
      * Fetches check runs for a commit ref via {@code GET /repos/{owner}/{repo}/commits/{ref}/check-runs}.
      */
-    @SuppressWarnings("unchecked")
     public List<Map<String, Object>> listCheckRuns(long installationId, String owner, String repo, String ref) {
+        return listCheckRuns(installationId, owner, repo, ref, false);
+    }
+
+    @SuppressWarnings("unchecked")
+    public List<Map<String, Object>> listCheckRuns(long installationId, String owner, String repo, String ref, boolean allowPublicUnauthenticated) {
         if (ref == null || ref.isBlank()) {
             throw new GitHubApiUnavailableException("Commit ref must not be blank");
         }
@@ -208,7 +238,7 @@ public class GitHubRestClient {
         }
         String path = "/repos/" + encodeSegment(owner, "owner") + "/" + encodeSegment(repo, "repo")
                 + "/commits/" + URLEncoder.encode(cleanRef, StandardCharsets.UTF_8) + "/check-runs";
-        String body = executeGetWithAuthRetry(installationId, path);
+        String body = executeGetWithAuthRetry(installationId, path, allowPublicUnauthenticated);
         try {
             Object parsed = objectMapper.readValue(body, Object.class);
             if (parsed instanceof Map<?, ?> map) {
@@ -231,12 +261,16 @@ public class GitHubRestClient {
      * Fetches pull request reviews via {@code GET /repos/{owner}/{repo}/pulls/{prNumber}/reviews}.
      */
     public List<Map<String, Object>> listPullRequestReviews(long installationId, String owner, String repo, int prNumber) {
+        return listPullRequestReviews(installationId, owner, repo, prNumber, false);
+    }
+
+    public List<Map<String, Object>> listPullRequestReviews(long installationId, String owner, String repo, int prNumber, boolean allowPublicUnauthenticated) {
         if (prNumber <= 0) {
             throw new GitHubApiUnavailableException("Pull request number must be positive");
         }
         String path = "/repos/" + encodeSegment(owner, "owner") + "/" + encodeSegment(repo, "repo")
                 + "/pulls/" + prNumber + "/reviews";
-        return getJsonList(installationId, path);
+        return getJsonList(installationId, path, allowPublicUnauthenticated);
     }
 
     @FunctionalInterface
@@ -341,8 +375,8 @@ public class GitHubRestClient {
         throw new GitHubApiUnavailableException("GitHub apiBaseUrl must use https");
     }
 
-    private List<Map<String, Object>> getJsonList(long installationId, String pathAndQuery) {
-        String body = executeGetWithAuthRetry(installationId, pathAndQuery);
+    private List<Map<String, Object>> getJsonList(long installationId, String pathAndQuery, boolean allowPublicUnauthenticated) {
+        String body = executeGetWithAuthRetry(installationId, pathAndQuery, allowPublicUnauthenticated);
         try {
             return objectMapper.readValue(body, new TypeReference<>() {});
         } catch (Exception ex) {
@@ -350,13 +384,18 @@ public class GitHubRestClient {
         }
     }
 
-    private String executeGetWithAuthRetry(long installationId, String pathAndQuery) {
-        if (!properties.isEnabled()) {
+    private String executeGetWithAuthRetry(long installationId, String pathAndQuery, boolean allowPublicUnauthenticated) {
+        boolean usePublicUnauthenticated = !properties.isEnabled() && allowPublicUnauthenticated;
+        if (!properties.isEnabled() && !usePublicUnauthenticated) {
             throw new GitHubApiUnavailableException("GitHub App integration is disabled");
         }
         boolean effectiveAllowLoopback = isEffectiveAllowLoopbackApi(properties, environment);
         URI baseUri = validateApiBaseUrl(properties.getApiBaseUrl(), effectiveAllowLoopback);
         URI targetUri = URI.create(baseUri.toString() + pathAndQuery);
+
+        if (usePublicUnauthenticated) {
+            return executeSingleGet(targetUri, pathAndQuery, null, false).body();
+        }
 
         String token = tokenService.getInstallationToken(installationId);
         AttemptOutcome attempt = executeSingleGet(targetUri, pathAndQuery, token, true);
@@ -462,14 +501,15 @@ public class GitHubRestClient {
 
     private HttpResponse<InputStream> sendGet(URI targetUri, String installationToken) {
         long requestMs = Math.max(1000L, properties.getRequestTimeoutMs());
-        HttpRequest request = HttpRequest.newBuilder(targetUri)
+        HttpRequest.Builder builder = HttpRequest.newBuilder(targetUri)
                 .timeout(Duration.ofMillis(requestMs))
                 .header("Accept", ACCEPT_HEADER)
                 .header("X-GitHub-Api-Version", API_VERSION)
-                .header("Authorization", "Bearer " + installationToken)
-                .header("User-Agent", USER_AGENT)
-                .GET()
-                .build();
+                .header("User-Agent", USER_AGENT);
+        if (installationToken != null && !installationToken.isBlank()) {
+            builder.header("Authorization", "Bearer " + installationToken);
+        }
+        HttpRequest request = builder.GET().build();
 
         try {
             return httpClient.send(request, HttpResponse.BodyHandlers.ofInputStream());
