@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Production PostgreSQL automated restore and integrity verification script.
 # Decrypts an AES-256 encrypted dump, verifies SHA-256 integrity, creates an isolated
-# temporary database, performs full restore, and verifies the V010, V011, V012 or V013 schema,
+# temporary database, performs full restore, and verifies the V010 through V016 schema,
 # measures Recovery Time Objective (RTO), and cleans up all temporary resources.
 #
 # Usage:
@@ -14,7 +14,7 @@ source "${SCRIPT_DIR}/backup-common.sh"
 
 BACKUP_FILE=""
 KEEP_TEMP_DB=0
-TARGET_DIR="${BACKUP_DIR:-/tmp/devsphere-backup}"
+TARGET_DIR="${BACKUP_DIR:-$(env_default BACKUP_HOST_DIR /var/backups/devsphere)}"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -170,13 +170,13 @@ case "${FLYWAY_STATUS}" in
   010:t|010:true|10:t|10:true)
     [[ "${TABLE_COUNT}" == "36" ]] || die "Restore verification FAILED: V010 requires 36 domain tables, found ${TABLE_COUNT}"
     ;;
-  011:t|011:true|11:t|11:true|012:t|012:true|12:t|12:true|013:t|013:true|13:t|13:true)
-    [[ "${TABLE_COUNT}" == "37" ]] || die "Restore verification FAILED: V011 through V013 require 37 domain tables, found ${TABLE_COUNT}"
-    [[ "${INVITATION_TABLE_COUNT}" == "1" ]] || die "Restore verification FAILED: V011 through V013 require public.project_invitations"
+  011:t|011:true|11:t|11:true|012:t|012:true|12:t|12:true|013:t|013:true|13:t|13:true|014:t|014:true|14:t|14:true|015:t|015:true|15:t|15:true|016:t|016:true|16:t|16:true|017:t|017:true|17:t|17:true)
+    [[ "${TABLE_COUNT}" == "37" ]] || die "Restore verification FAILED: V011 through V017 require 37 domain tables, found ${TABLE_COUNT}"
+    [[ "${INVITATION_TABLE_COUNT}" == "1" ]] || die "Restore verification FAILED: V011 through V017 require public.project_invitations"
     log "Verified public.project_invitations"
     ;;
   *)
-    die "Restore verification FAILED: Expected successful Flyway V010 through V013 (found ${FLYWAY_STATUS})"
+    die "Restore verification FAILED: Expected successful Flyway V010 through V017 (found ${FLYWAY_STATUS})"
     ;;
 esac
 

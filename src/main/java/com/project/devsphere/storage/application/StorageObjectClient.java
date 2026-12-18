@@ -6,6 +6,9 @@ package com.project.devsphere.storage.application;
  */
 public interface StorageObjectClient {
 
+    /** Read exactly the declared number of bytes, without following redirects. */
+    byte[] readObject(String presignedUrl, int expectedSize);
+
     /**
      * Issues a {@code HEAD} request against {@code presignedUrl}.
      *

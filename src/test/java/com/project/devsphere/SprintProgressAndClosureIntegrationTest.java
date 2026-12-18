@@ -248,6 +248,13 @@ public class SprintProgressAndClosureIntegrationTest {
             UUID item1 = createWorkItemViaApi(workspaceId, projectId, pmToken, "Item 1", 3.0, 120);
             UUID item2 = createWorkItemViaApi(workspaceId, projectId, pmToken, "Item 2", 5.0, 180);
 
+            mvc.perform(post("/api/v1/workspaces/" + workspaceId + "/projects/" + projectId + "/sprints/" + sprintId + "/items")
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + pmToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(json.writeValueAsString(Map.of("action", "REMVOE", "itemIds", List.of(item1)))))
+                    .andExpect(status().isBadRequest());
+            assertThat(jdbc.queryForObject("SELECT sprint_id FROM work_items WHERE id = ?", UUID.class, item1)).isNull();
+
             // 1. Assign both items to sprint
             Map<String, Object> addReq = Map.of(
                     "action", "ADD",

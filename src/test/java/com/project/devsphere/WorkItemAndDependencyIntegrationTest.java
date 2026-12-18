@@ -195,6 +195,36 @@ public class WorkItemAndDependencyIntegrationTest {
     class MonotonicItemKeysTests {
 
         @Test
+        void clearEstimateIsExplicitAndPmOnly() throws Exception {
+            UUID pm = createUser("pm-clear@example.test", "PM", "ACTIVE", "USER", true);
+            UUID dev = createUser("dev-clear@example.test", "Developer", "ACTIVE", "USER", true);
+            UUID workspace = createWorkspace(pm, "ws-clear", "Clear");
+            addWorkspaceMember(workspace, dev, "MEMBER");
+            UUID project = createProject(workspace, "CLEAR", "Clear Estimate", pm);
+            addProjectMemberWithRole(project, workspace, dev, "DEVELOPER", pm);
+            String auth = "Bearer " + issueAccessToken(pm);
+            String path = "/api/v1/workspaces/" + workspace + "/projects/" + project + "/work-items";
+            var created = mvc.perform(post(path).header(HttpHeaders.AUTHORIZATION, auth)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(json.writeValueAsString(Map.of("type", "TASK", "title", "Estimate",
+                                    "estimateMinutes", 90, "assigneeId", dev))))
+                    .andExpect(status().isCreated()).andReturn();
+            path += "/" + json.readTree(created.getResponse().getContentAsString()).get("id").asText();
+            mvc.perform(patch(path).header(HttpHeaders.AUTHORIZATION, auth).contentType(MediaType.APPLICATION_JSON)
+                            .content(json.writeValueAsString(Map.of("title", "Still estimated", "expectedVersion", 0))))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.estimateMinutes").value(90));
+            String clear = json.writeValueAsString(Map.of("clearEstimateMinutes", true, "expectedVersion", 1));
+            mvc.perform(patch(path).header(HttpHeaders.AUTHORIZATION, "Bearer " + issueAccessToken(dev))
+                            .contentType(MediaType.APPLICATION_JSON).content(clear))
+                    .andExpect(status().isForbidden());
+            mvc.perform(patch(path).header(HttpHeaders.AUTHORIZATION, auth)
+                            .contentType(MediaType.APPLICATION_JSON).content(clear))
+                    .andExpect(status().isOk());
+            mvc.perform(get(path).header(HttpHeaders.AUTHORIZATION, auth))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.estimateMinutes").doesNotExist());
+        }
+
+        @Test
         @DisplayName("Sequential work item creation generates monotonic item keys via trigger ds_work_item_key")
         void sequentialCreationGeneratesMonotonicKeys() throws Exception {
             UUID ownerId = createUser("owner-key@example.test", "Owner Key", "ACTIVE", "USER", true);
@@ -561,7 +591,7 @@ public class WorkItemAndDependencyIntegrationTest {
                     .andExpect(status().isConflict())
                     .andExpect(jsonPath("$.code").value("INVALID_STATE_TRANSITION"));
 
-            // 3. Valid transition: TO_DO -> IN_PROGRESS
+            // 3. Valid transition: TO_DO -> IN_PROGRESS, then return IN_PROGRESS -> TO_DO, then resume IN_PROGRESS
             MvcResult progRes = mvc.perform(patch("/api/v1/workspaces/" + workspaceId + "/projects/" + projectId + "/work-items/" + taskId + "/status")
                             .header(HttpHeaders.AUTHORIZATION, "Bearer " + devToken)
                             .contentType(MediaType.APPLICATION_JSON)
@@ -571,7 +601,25 @@ public class WorkItemAndDependencyIntegrationTest {
                     .andReturn();
             version = json.readTree(progRes.getResponse().getContentAsString()).get("version").asLong();
 
-            // 4. Valid transition: IN_PROGRESS -> IN_REVIEW
+            MvcResult backToTodoRes = mvc.perform(patch("/api/v1/workspaces/" + workspaceId + "/projects/" + projectId + "/work-items/" + taskId + "/status")
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + devToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(json.writeValueAsString(Map.of("status", "TO_DO", "expectedVersion", version))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.status").value("TO_DO"))
+                    .andReturn();
+            version = json.readTree(backToTodoRes.getResponse().getContentAsString()).get("version").asLong();
+
+            MvcResult resumeProgRes = mvc.perform(patch("/api/v1/workspaces/" + workspaceId + "/projects/" + projectId + "/work-items/" + taskId + "/status")
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + devToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(json.writeValueAsString(Map.of("status", "IN_PROGRESS", "expectedVersion", version))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.status").value("IN_PROGRESS"))
+                    .andReturn();
+            version = json.readTree(resumeProgRes.getResponse().getContentAsString()).get("version").asLong();
+
+            // 4. Valid transition: IN_PROGRESS -> IN_REVIEW -> IN_PROGRESS -> IN_REVIEW
             MvcResult revRes = mvc.perform(patch("/api/v1/workspaces/" + workspaceId + "/projects/" + projectId + "/work-items/" + taskId + "/status")
                             .header(HttpHeaders.AUTHORIZATION, "Bearer " + devToken)
                             .contentType(MediaType.APPLICATION_JSON)
@@ -579,11 +627,36 @@ public class WorkItemAndDependencyIntegrationTest {
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.status").value("IN_REVIEW"))
                     .andReturn();
+            version = json.readTree(revRes.getResponse().getContentAsString()).get("version").asLong();
+
+            MvcResult pullBackRes = mvc.perform(patch("/api/v1/workspaces/" + workspaceId + "/projects/" + projectId + "/work-items/" + taskId + "/status")
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + devToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(json.writeValueAsString(Map.of("status", "IN_PROGRESS", "expectedVersion", version))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.status").value("IN_PROGRESS"))
+                    .andReturn();
+            version = json.readTree(pullBackRes.getResponse().getContentAsString()).get("version").asLong();
+
+            MvcResult revAgainRes = mvc.perform(patch("/api/v1/workspaces/" + workspaceId + "/projects/" + projectId + "/work-items/" + taskId + "/status")
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + devToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(json.writeValueAsString(Map.of("status", "IN_REVIEW", "expectedVersion", version))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.status").value("IN_REVIEW"))
+                    .andReturn();
+            version = json.readTree(revAgainRes.getResponse().getContentAsString()).get("version").asLong();
 
             // 5. Non-PM attempting to accept task to DONE receives 403 ACCESS_DENIED
             mvc.perform(post("/api/v1/workspaces/" + workspaceId + "/projects/" + projectId + "/work-items/" + taskId + "/accept")
                             .header(HttpHeaders.AUTHORIZATION, "Bearer " + devToken))
                     .andExpect(status().isForbidden());
+
+            mvc.perform(post("/api/v1/workspaces/" + workspaceId + "/projects/" + projectId + "/work-items/" + taskId + "/reject")
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + pmToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(json.writeValueAsString(Map.of("expectedVersion", version - 1))))
+                    .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PLAN_STALE"));
 
             // 6. PM rejects task back to IN_PROGRESS with rejection reason
             MvcResult rejRes = mvc.perform(post("/api/v1/workspaces/" + workspaceId + "/projects/" + projectId + "/work-items/" + taskId + "/reject")
@@ -592,6 +665,7 @@ public class WorkItemAndDependencyIntegrationTest {
                             .content(json.writeValueAsString(Map.of("rejectionReason", "Missing unit tests"))))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.status").value("IN_PROGRESS"))
+                    .andExpect(jsonPath("$.rejectionReason").value("Missing unit tests"))
                     .andReturn();
             version = json.readTree(rejRes.getResponse().getContentAsString()).get("version").asLong();
 
@@ -601,7 +675,8 @@ public class WorkItemAndDependencyIntegrationTest {
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(json.writeValueAsString(Map.of("status", "IN_REVIEW", "expectedVersion", version))))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.status").value("IN_REVIEW"));
+                    .andExpect(jsonPath("$.status").value("IN_REVIEW"))
+                    .andExpect(jsonPath("$.rejectionReason").doesNotExist());
 
             // 8. PM accepts task to DONE
             mvc.perform(post("/api/v1/workspaces/" + workspaceId + "/projects/" + projectId + "/work-items/" + taskId + "/accept")
@@ -813,6 +888,19 @@ public class WorkItemAndDependencyIntegrationTest {
                             .header(HttpHeaders.AUTHORIZATION, "Bearer " + pmToken))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.length()").value(1));
+
+            // Deleting B removes both incident links from the graph and the cycle check.
+            String base = "/api/v1/workspaces/" + workspaceId + "/projects/" + projectId;
+            mvc.perform(post(base + "/dependencies").header(HttpHeaders.AUTHORIZATION, "Bearer " + pmToken)
+                            .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(edgeBC)))
+                    .andExpect(status().isCreated());
+            mvc.perform(delete(base + "/work-items/" + itemB).header(HttpHeaders.AUTHORIZATION, "Bearer " + pmToken))
+                    .andExpect(status().isNoContent());
+            mvc.perform(get(base + "/dependencies").header(HttpHeaders.AUTHORIZATION, "Bearer " + pmToken))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+            mvc.perform(post(base + "/dependencies").header(HttpHeaders.AUTHORIZATION, "Bearer " + pmToken)
+                            .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(edgeCA)))
+                    .andExpect(status().isCreated());
         }
     }
 

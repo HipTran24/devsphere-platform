@@ -276,7 +276,7 @@ public class SprintController {
         HttpStatus status = HttpStatus.CONFLICT;
         String code = "DATA_INTEGRITY_VIOLATION";
 
-        if (msg.contains("uq_project_active_sprint") || msg.contains("ACTIVE")) {
+        if (msg.contains("uq_project_active_sprint")) {
             code = "ACTIVE_SPRINT_EXISTS";
             msg = "Active sprint already exists in project";
         } else if (msg.contains("Closed Sprint metrics and dates are immutable")) {
@@ -285,6 +285,8 @@ public class SprintController {
         } else if (msg.contains("DONE Work Item scope and schedule are frozen") || msg.contains("DONE scope is immutable")) {
             code = "SCOPE_LOCKED";
             msg = "DONE Work Item scope and schedule are frozen";
+        } else {
+            msg = "Sprint change conflicts with existing data";
         }
 
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, msg);

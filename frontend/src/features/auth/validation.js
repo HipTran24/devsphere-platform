@@ -6,7 +6,9 @@ export function validateEmail(value) {
 
 export function validatePassword(value) {
     if (!value) return "Enter a password.";
-    if (value.length < 12) return "Use at least 12 characters.";
+    const length = Array.from(value).length;
+    if (length < 12) return "Use at least 12 characters.";
+    if (length > 128) return "Use no more than 128 characters.";
     return "";
 }
 
@@ -57,6 +59,7 @@ export function validateLogin({ email, password }, localAdminEmail) {
     const emailError = !resolvedEmail ? "Enter your email." : validateEmail(resolvedEmail) ? "Enter a valid email." : "";
     if (emailError) errors.email = emailError;
     if (!password) errors.password = "Enter your password.";
+    else if (Array.from(password).length > 128) errors.password = "Use no more than 128 characters.";
     return errors;
 }
 

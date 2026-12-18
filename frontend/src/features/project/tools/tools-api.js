@@ -25,12 +25,25 @@ export function projectToolsPath(workspaceId, projectId) {
     return `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/projects/${encodeURIComponent(projectId)}`;
 }
 
+export function gitReviewType(activity, canReview) {
+    if (!canReview || !activity?.id) return null;
+    const pr = activity.kind === "PULL_REQUEST";
+    const sha = pr ? activity.prHeadSha : activity.commitSha;
+    if (!/^[a-f0-9]{40}$/.test(sha) || sha === "0".repeat(40)) return null;
+    if (pr) return activity.prNumber > 0 ? "PR_REVIEW" : null;
+    return activity.kind === "COMMIT" || activity.kind === "BRANCH" ? "PUSH_REVIEW" : null;
+}
+
 export function toolsRead(scope, path, signal) {
     return apiFetch(`${scope}${path}`, { signal, cache: "no-store", redirect: "error" });
 }
 
 export function toolsPost(scope, path, body, signal) {
     return apiFetch(`${scope}${path}`, { method: "POST", body, signal, cache: "no-store", redirect: "error" });
+}
+
+export function toolsPatch(scope, path, body, signal) {
+    return apiFetch(`${scope}${path}`, { method: "PATCH", body, signal, cache: "no-store", redirect: "error" });
 }
 
 export async function downloadReport(scope, reportId, format, signal, { clientView = false } = {}) {

@@ -92,6 +92,13 @@ public class AiValidationGate {
             return new ValidationResult(false, AiJob.ValidationStatus.INVALID, report);
         }
 
+        if (ProjectAiAction.VERSION.equals(job.getPromptVersion())
+                && !hasUsableResult(job, outputJson)) {
+            report.put("valid", false);
+            report.put("error", "The project analysis did not match its required result format");
+            return new ValidationResult(false, AiJob.ValidationStatus.INVALID, report);
+        }
+
         // 4. Job-type specific output validation
         AiJob.JobType jobType = job.getJobType();
         if (jobType == AiJob.JobType.REQUIREMENT_PLAN) {
@@ -104,6 +111,12 @@ public class AiValidationGate {
             if (reviewFailure != null) {
                 return reviewFailure;
             }
+        } else if (jobType == AiJob.JobType.AI_CRITIQUE) {
+            if (!(outputJson.get("critique") instanceof String critique) || critique.isBlank()) {
+                report.put("valid", false);
+                report.put("error", "AI_CRITIQUE requires a non-empty critique");
+                return new ValidationResult(false, AiJob.ValidationStatus.INVALID, report);
+            }
         } else if (jobType == AiJob.JobType.REPORT_SUMMARY) {
             ValidationResult reportFailure = validateReportSummary(outputJson, projectId, report);
             if (reportFailure != null) {
@@ -114,6 +127,36 @@ public class AiValidationGate {
         report.put("valid", true);
         report.put("findings", List.of());
         return new ValidationResult(true, AiJob.ValidationStatus.VALID, report);
+    }
+
+    private static boolean hasUsableResult(AiJob job, Map<String, Object> output) {
+        return switch (job.getJobType()) {
+            case REQUIREMENT_PLAN -> {
+                if (!(output.get("items") instanceof List<?> items) || items.isEmpty() || items.size() > 20) yield false;
+                var keys = new HashSet<String>();
+                boolean wellFormed = true;
+                for (Object raw : items) {
+                    if (!(raw instanceof Map<?, ?> item) || !(item.get("key") instanceof String key)
+                            || key.isBlank() || keys.contains(key) || !(item.get("title") instanceof String title)
+                            || title.isBlank() || parseWholeInt(item.get("estimateMinutes")) == null
+                            || !(item.get("dependsOn") instanceof List<?> deps) || !keys.containsAll(deps)) {
+                        wellFormed = false;
+                        break;
+                    }
+                    keys.add(key);
+                }
+                yield wellFormed;
+            }
+            case PR_REVIEW, PUSH_REVIEW -> output.get("summary") instanceof String summary && !summary.isBlank()
+                    && output.get("findings") instanceof List<?> list
+                    && (!"metadata".equals(job.getInputRefs().get("reviewScope")) || list.isEmpty())
+                    && list.stream().allMatch(raw -> raw instanceof Map<?, ?> finding
+                        && finding.get("message") instanceof String message && !message.isBlank());
+            case CHAT_ANSWER -> List.of("answer", "reply", "text", "content", "message", "summary").stream()
+                    .anyMatch(key -> output.get(key) instanceof String value && !value.isBlank());
+            case AI_CRITIQUE -> output.get("critique") instanceof String critique && !critique.isBlank();
+            default -> output.get("summary") instanceof String summary && !summary.isBlank();
+        };
     }
 
     private ValidationResult validateRequirementPlan(Map<String, Object> outputJson, Map<String, Object> report) {

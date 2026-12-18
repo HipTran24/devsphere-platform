@@ -217,6 +217,8 @@ public class SessionSecurityConfiguration {
         config.setAllowedHeaders(List.of(
                 "Authorization",
                 "X-CSRF-TOKEN",
+                "X-DevSphere-Tab",
+                "X-DevSphere-Remember",
                 "Content-Type",
                 "Accept",
                 "Origin",

@@ -21,9 +21,16 @@ public record ChatMessageResponse(
         Instant editedAt,
         Instant deletedAt,
         Instant createdAt,
-        Long version
+        Long version,
+        String senderDisplayName,
+        String senderRole,
+        String senderPosition
 ) {
     public static ChatMessageResponse from(ChatMessage m) {
+        return from(m, null, null, null);
+    }
+
+    public static ChatMessageResponse from(ChatMessage m, String senderDisplayName, String senderRole, String senderPosition) {
         return new ChatMessageResponse(
                 m.getId(),
                 m.getWorkspaceId(),
@@ -38,7 +45,10 @@ public record ChatMessageResponse(
                 m.getEditedAt(),
                 m.getDeletedAt(),
                 m.getCreatedAt(),
-                m.getVersion()
+                m.getVersion(),
+                senderDisplayName,
+                senderRole,
+                senderPosition
         );
     }
 }

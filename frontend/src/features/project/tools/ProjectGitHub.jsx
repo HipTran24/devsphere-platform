@@ -3,9 +3,10 @@
 import { useState } from "react";
 import { GitBranch, GitCommit, GitPullRequest, Plus, RefreshCw, ShieldCheck, Workflow } from "lucide-react";
 import { useLocale } from "../../appearance/LocaleProvider";
+import ProjectAIAction from "../ai/ProjectAIAction";
 import EmptyState from "../../../components/ui/EmptyState";
 import {
-    displayDate, enumLabel, projectToolsAccess, projectToolsPath, selectHeadEvidence, toolsPost,
+    displayDate, enumLabel, gitReviewType, projectToolsAccess, projectToolsPath, selectHeadEvidence, toolsPost,
 } from "./tools-api.js";
 import {
     StructuredValue, ToolsActionError, ToolsDenied, ToolsHeading, ToolsResource, ToolsStatus, useToolsAction, useToolsResource,
@@ -47,7 +48,7 @@ function GitHub({ scope, access }) {
                             </label>
                         </div>
                         <RepositoryEvidence key={current.id} scope={scope} repository={current} canManage={access.manage}
-                            onChanged={repos.refresh} onNotice={setNotice} />
+                            canReview={access.contribute && current.active} onChanged={repos.refresh} onNotice={setNotice} />
                     </>
                 ) : <EmptyState icon={GitBranch} compact title="No GitHub repository connected"
                     description={access.manage ? "Connect a repository from an existing GitHub App installation to start collecting evidence." : "A project manager can connect a repository."} />}
@@ -102,7 +103,7 @@ function ConnectRepository({ scope, onCancel, onSuccess }) {
     );
 }
 
-function RepositoryEvidence({ scope, repository, canManage, onChanged, onNotice }) {
+function RepositoryEvidence({ scope, repository, canManage, canReview, onChanged, onNotice }) {
     const { locale, t } = useLocale();
     const [selected, setSelected] = useState(null);
     const [confirm, setConfirm] = useState(false);
@@ -111,12 +112,17 @@ function RepositoryEvidence({ scope, repository, canManage, onChanged, onNotice 
     const rows = activities.data?.filter((activity) => activity.repositoryId === repository.id) ?? [];
     const activity = rows.find((row) => row.id === selected) ?? rows[0];
 
+    function refreshEvidence() {
+        activities.refresh();
+        onChanged();
+    }
+
     function change(operation) {
         onNotice("");
         action.run((signal) => toolsPost(scope, `/github/repositories/${repository.id}/${operation}`, undefined, signal),
             () => {
                 onNotice(operation === "sync" ? "Repository sync complete." : "Repository disconnected.");
-                onChanged();
+                refreshEvidence();
             },
         );
     }
@@ -130,7 +136,7 @@ function RepositoryEvidence({ scope, repository, canManage, onChanged, onNotice 
                     <span>{repository.lastSyncedAt ? `${t("Last synced")} ${displayDate(repository.lastSyncedAt, locale)}` : t("No completed sync recorded")}</span>
                 </div>
                 <div className={styles.actions}>
-                    <button type="button" disabled={action.pending} onClick={onChanged}><RefreshCw size={15} /> {t("Refresh evidence")}</button>
+                    <button type="button" disabled={action.pending} onClick={refreshEvidence}><RefreshCw size={15} /> {t("Refresh evidence")}</button>
                     {canManage && repository.active && (
                         <>
                             <button type="button" className={styles.primary} disabled={action.pending || confirm} onClick={() => change("sync")}>{t(action.pending && !confirm ? "Syncing…" : "Sync repository")}</button>
@@ -164,7 +170,8 @@ function RepositoryEvidence({ scope, repository, canManage, onChanged, onNotice 
                                 </li>
                             ))}</ul>
                         </section>
-                        <EvidenceChain key={activity.id} scope={scope} activity={activity} />
+                        <EvidenceChain key={activity.id} scope={scope} activity={activity}
+                            reviewType={gitReviewType(activity, canReview && !action.pending)} />
                     </div>
                 ) : <EmptyState icon={GitCommit} compact title="No activity recorded for this repository" description={repository.active ? "Activity appears after a webhook or a successful sync." : "There is no recorded activity for this disconnected repository."} />}
             </ToolsResource>
@@ -172,7 +179,7 @@ function RepositoryEvidence({ scope, repository, canManage, onChanged, onNotice 
     );
 }
 
-function EvidenceChain({ scope, activity }) {
+function EvidenceChain({ scope, activity, reviewType }) {
     const { locale, t } = useLocale();
     const head = activity.prHeadSha || activity.commitSha;
     const filter = activity.prNumber != null ? `?prNumber=${activity.prNumber}`
@@ -192,6 +199,7 @@ function EvidenceChain({ scope, activity }) {
                     {activity.actorLogin && <span>{activity.actorLogin}</span>}
                 </div>
                 {head ? <p>Head SHA <code>{head}</code></p> : <p>{t("Head SHA is unavailable.")}</p>}
+                {reviewType && <ProjectAIAction key={head} scope={scope} type={reviewType} targetId={activity.id} />}
             </EvidenceStep>
             <EvidenceStep icon={Workflow} title={t("CI evidence")}>
                 <ToolsResource resource={ci} label="CI evidence">

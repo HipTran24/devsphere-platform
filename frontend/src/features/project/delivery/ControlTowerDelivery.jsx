@@ -1,5 +1,7 @@
 "use client";
 
+import ProjectAIAction from "../ai/ProjectAIAction";
+
 import { useState } from "react";
 import Link from "next/link";
 import { useLocale } from "../../appearance/LocaleProvider";
@@ -70,6 +72,7 @@ export default function ControlTowerDelivery({ api, access, slug }) {
                                     <li key={item.id}>
                                         <div className={styles.toolbar}>
                                             <h3>{item.title}</h3><Status value={item.severity} /><Status value={item.status} />
+                                            {(access.pm || access.developer) && <ProjectAIAction scope={api.scope} type="ALERT_EXPLAIN" targetId={item.id} />}
                                         </div>
                                         <p className={styles.subtle}>{t(label(item.alertCode))} · {displayDate(item.detectedAt, locale)}</p>
                                         {access.pm && (

@@ -136,7 +136,7 @@ function DemoProjectSetup({ slug, session }) {
     );
 
     return (
-        <main className={styles.page} aria-label={t("Project setup")}>
+        <main className={styles.page} id="main-content" tabIndex={-1} aria-label={t("Project setup")}>
             {!canSetUp ? (
                 <>
                     <h1>{t("Project setup is unavailable")}</h1>

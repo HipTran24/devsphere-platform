@@ -109,7 +109,7 @@ public class ChatController {
         );
         return ResponseEntity.status(HttpStatus.CREATED)
                 .cacheControl(CacheControl.noStore())
-                .body(ChatMessageResponse.from(message));
+                .body(chatService.toMessageResponse(projectId, message));
     }
 
     @GetMapping("/{channelId}/messages")
@@ -129,7 +129,7 @@ public class ChatController {
         );
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
-                .body(messages.getContent().stream().map(ChatMessageResponse::from).toList());
+                .body(chatService.toMessageResponses(projectId, messages.getContent()));
     }
 
     @ExceptionHandler(ChatException.class)

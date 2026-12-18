@@ -24,7 +24,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: cd-deploy-${{ github.ref_name }}
+  group: cd-deploy-${{ inputs.environment || 'production' }}
   cancel-in-progress: false
 
 jobs:
@@ -58,6 +58,9 @@ jobs:
     needs: verify-gates
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    outputs:
+      backend_image: ${{ steps.image-meta.outputs.backend }}@${{ steps.backend.outputs.digest }}
+      frontend_image: ${{ steps.image-meta.outputs.frontend }}@${{ steps.frontend.outputs.digest }}
     permissions:
       contents: read
       packages: write
@@ -83,6 +86,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build & Push Backend Image (Immutable SHA + SPDX SBOM)
+        id: backend
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -94,6 +98,7 @@ jobs:
             ${{ steps.image-meta.outputs.backend }}:${{ github.sha }}
 
       - name: Build & Push Frontend Image (Immutable SHA + SPDX SBOM)
+        id: frontend
         uses: docker/build-push-action@v6
         with:
           context: ./frontend
@@ -109,12 +114,12 @@ jobs:
       - name: Inspect Published Images & Export SBOM/Provenance Metadata
         run: |
           mkdir -p artifacts/sbom
-          docker buildx imagetools inspect --format '{{json .}}' "${{ steps.image-meta.outputs.backend }}:${{ github.sha }}" > artifacts/sbom/backend-imagetools.spdx.json
-          docker buildx imagetools inspect --format '{{json .}}' "${{ steps.image-meta.outputs.frontend }}:${{ github.sha }}" > artifacts/sbom/frontend-imagetools.spdx.json
+          docker buildx imagetools inspect --format '{{json .}}' "${{ steps.image-meta.outputs.backend }}@${{ steps.backend.outputs.digest }}" > artifacts/sbom/backend-imagetools.spdx.json
+          docker buildx imagetools inspect --format '{{json .}}' "${{ steps.image-meta.outputs.frontend }}@${{ steps.frontend.outputs.digest }}" > artifacts/sbom/frontend-imagetools.spdx.json
           {
             echo "### Published Immutable Release Images (\`${{ github.sha }}\`)"
-            echo "- Backend: \`${{ steps.image-meta.outputs.backend }}:${{ github.sha }}\`"
-            echo "- Frontend: \`${{ steps.image-meta.outputs.frontend }}:${{ github.sha }}\`"
+            echo "- Backend: \`${{ steps.image-meta.outputs.backend }}@${{ steps.backend.outputs.digest }}\`"
+            echo "- Frontend: \`${{ steps.image-meta.outputs.frontend }}@${{ steps.frontend.outputs.digest }}\`"
             echo "- Attestations: SPDX SBOM (\`sbom: true\`) & Provenance (\`provenance: true\`)"
           } >> "${GITHUB_STEP_SUMMARY}"
 
@@ -130,31 +135,53 @@ jobs:
     runs-on: ubuntu-latest
     environment: ${{ inputs.environment || 'production' }}
     timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read
+    env:
+      DEPLOY_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+      APP_DIR: ${{ vars.AWS_EC2_APP_DIR || '/opt/devsphere' }}
+      SSH_TARGET: ${{ secrets.AWS_EC2_USER }}@${{ secrets.AWS_EC2_HOST }}
     steps:
       - name: Configure Ephemeral SSH Key
+        env:
+          SSH_KEY: ${{ secrets.AWS_EC2_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.AWS_EC2_KNOWN_HOSTS }}
         run: |
+          [[ -n "$KNOWN_HOSTS" && -n "$SSH_KEY" ]]
           install -d -m 700 "${RUNNER_TEMP}/.ssh"
-          printf '%s\n' "${{ secrets.AWS_EC2_SSH_KEY }}" > "${RUNNER_TEMP}/.ssh/deploy_key"
+          printf '%s\n' "$KNOWN_HOSTS" > "${RUNNER_TEMP}/.ssh/known_hosts"
+          printf '%s\n' "$SSH_KEY" > "${RUNNER_TEMP}/.ssh/deploy_key"
           chmod 600 "${RUNNER_TEMP}/.ssh/deploy_key"
 
       - name: Deploy Release & Run Edge Health/Login Smoke Checks
+        id: deploy
+        env:
+          BACKEND_IMAGE: ${{ needs.build-and-publish-images.outputs.backend_image }}
+          FRONTEND_IMAGE: ${{ needs.build-and-publish-images.outputs.frontend_image }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_USER: ${{ github.actor }}
+          SECRET_ID: ${{ secrets.AWS_SECRETS_MANAGER_ID }}
         run: |
-          ssh -i "${RUNNER_TEMP}/.ssh/deploy_key" \
-            -o BatchMode=yes \
-            -o ConnectTimeout=15 \
-            -o StrictHostKeyChecking=accept-new \
-            "${{ secrets.AWS_EC2_USER }}@${{ secrets.AWS_EC2_HOST }}" \
-            "cd '${{ vars.AWS_EC2_APP_DIR || '/opt/devsphere' }}' && SECRETS_MANAGER_SECRET_ID='${{ secrets.AWS_SECRETS_MANAGER_ID }}' IMAGE_TAG=${{ github.sha }} ./infra/aws/deploy.sh --from-secrets-manager \"${{ secrets.AWS_SECRETS_MANAGER_ID }}\" && curl -fsS --max-time 10 http://localhost/healthz >/dev/null && curl -kfsS --max-time 10 https://localhost/login >/dev/null"
+          set -euo pipefail
+          [[ "$APP_DIR" =~ ^/[a-zA-Z0-9_./-]+$ ]]
+          [[ "$SECRET_ID" =~ ^[A-Za-z0-9/_+=.@:-]{1,512}$ ]]
+          [[ "$GHCR_USER" =~ ^[A-Za-z0-9_-]+(\[bot\])?$ ]]
+          [[ "$BACKEND_IMAGE" =~ ^ghcr\.io/[a-z0-9_-]+/devsphere-backend@sha256:[0-9a-f]{64}$ ]]
+          [[ "$FRONTEND_IMAGE" =~ ^ghcr\.io/[a-z0-9_-]+/devsphere-frontend@sha256:[0-9a-f]{64}$ ]]
+          printf '%s\n' "$GHCR_TOKEN" | ssh -i "${RUNNER_TEMP}/.ssh/deploy_key" \
+            -o BatchMode=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=yes -o UserKnownHostsFile="${RUNNER_TEMP}/.ssh/known_hosts" \
+            "$SSH_TARGET" \
+            "cd '$APP_DIR' && DEPLOY_RUN_ID='$DEPLOY_RUN_ID' GHCR_USER='$GHCR_USER' BACKEND_IMAGE='$BACKEND_IMAGE' FRONTEND_IMAGE='$FRONTEND_IMAGE' IMAGE_TAG=${{ github.sha }} ./infra/aws/deploy.sh --from-secrets-manager '$SECRET_ID' --published && curl -fsS --max-time 10 http://localhost/healthz >/dev/null && curl -kfsS --max-time 10 https://localhost/login >/dev/null"
 
       - name: Rollback AWS EC2 Deployment on Failure
-        if: failure() && (inputs.run_rollback_on_failure != false)
+        if: failure() && (inputs.run_rollback_on_failure != false) && steps.deploy.outcome == 'failure'
         run: |
+          [[ "$APP_DIR" =~ ^/[a-zA-Z0-9_./-]+$ ]]
           ssh -i "${RUNNER_TEMP}/.ssh/deploy_key" \
-            -o BatchMode=yes \
-            -o ConnectTimeout=15 \
-            -o StrictHostKeyChecking=accept-new \
-            "${{ secrets.AWS_EC2_USER }}@${{ secrets.AWS_EC2_HOST }}" \
-            "cd '${{ vars.AWS_EC2_APP_DIR || '/opt/devsphere' }}' && ./infra/aws/deploy.sh --rollback"
+            -o BatchMode=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=yes -o UserKnownHostsFile="${RUNNER_TEMP}/.ssh/known_hosts" \
+            "$SSH_TARGET" \
+            "cd '$APP_DIR' && DEPLOY_RUN_ID='$DEPLOY_RUN_ID' ./infra/aws/deploy.sh --rollback --published"
 
       - name: Clean Up Ephemeral SSH Key
         if: always()

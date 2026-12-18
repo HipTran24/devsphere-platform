@@ -14,6 +14,7 @@ import com.project.devsphere.solver.application.SchedulingSolver;
 import com.project.devsphere.solver.domain.SolverInputSnapshot;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.quartz.JobDataMap;
 import org.quartz.JobExecutionContext;
 import org.quartz.Scheduler;
@@ -28,7 +29,11 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.security.SecureRandom;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -54,6 +59,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 class ActuatorAndPrometheusIntegrationTest {
 
+    @TempDir static Path backupDir;
     @Autowired private MockMvc mvc;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private SessionTokens sessionTokens;
@@ -75,6 +81,7 @@ class ActuatorAndPrometheusIntegrationTest {
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry registry) {
         DevsphereApplicationTests.database(registry);
+        registry.add("devsphere.backup.directory", () -> backupDir.toString());
     }
 
     @BeforeEach
@@ -160,6 +167,12 @@ class ActuatorAndPrometheusIntegrationTest {
     void prometheusScrapeExposesEveryOperationsMetric() throws Exception {
         // Generate one sample for every operations meter through the real code paths.
         auditLogService.record(adminId, "METRICS_PROBE", "actuator_test", null, Map.of());
+        Path dump = Files.writeString(backupDir.resolve("devsphere_backup_probe.dump.enc"), "abc");
+        Files.writeString(backupDir.resolve("devsphere_backup_probe.dump.enc.sha256"),
+                "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  " + dump.getFileName());
+        long timestamp = Instant.now().getEpochSecond() - 3600;
+        Files.setLastModifiedTime(dump, FileTime.from(Instant.ofEpochSecond(timestamp)));
+        Files.writeString(backupDir.resolve("notes.txt"), "newer than the backup");
         assertThat(scanService.enqueueBackupCheck()).isEqualTo(1);
         dispatcher.dispatchKind(BackgroundJob.JobKind.BACKUP_CHECK, 1);
         assertThatThrownBy(() -> webhookService.verifySignature("{}".getBytes(StandardCharsets.UTF_8), "sha256=00", null))
@@ -201,7 +214,11 @@ class ActuatorAndPrometheusIntegrationTest {
         assertThat(scrape).contains("job=\"nightlyBackupCheck\"", "quartz_job=\"nightlyBackupCheck\"",
                 "outcome=\"success\"", "kind=\"BACKUP_CHECK\"",
                 "reason=\"invalid_signature\"", "solver=\"cp-sat\"", "application=\"devsphere\"");
-        assertThat(scrape).doesNotContain(OperationsMetrics.PROMETHEUS_BACKUP_LAST_SUCCESS + "{application=\"devsphere\"} 0.0");
+        String sample = scrape.lines()
+                .filter(line -> line.startsWith(OperationsMetrics.PROMETHEUS_BACKUP_LAST_SUCCESS + "{"))
+                .findFirst().orElseThrow();
+        assertThat(Double.parseDouble(sample.substring(sample.indexOf("} ") + 2))).isEqualTo((double) timestamp);
+
 
         mvc.perform(get("/actuator/metrics/" + OperationsMetrics.JOBS_QUEUED).header(HttpHeaders.AUTHORIZATION, adminToken))
                 .andExpect(status().isOk())

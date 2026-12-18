@@ -30,14 +30,16 @@ import ProjectReports from "./tools/ProjectReports";
 import ProjectDelivery from "./delivery/ProjectDelivery";
 import ProjectMilestones from "./delivery/ProjectMilestones";
 import ProjectChat from "./tools/ProjectChat";
+import ProjectAIAssistant from "./ai/ProjectAIAssistant";
 import ProjectPlanning from "../governance/ProjectPlanning";
 import ProjectSettings from "../governance/ProjectSettings";
-import WorkspaceGovernance from "../governance/WorkspaceGovernance";
+import WorkspaceGovernance, { WorkspaceAISettings } from "../governance/WorkspaceGovernance";
 import ProjectCapacity from "../governance/ProjectCapacity";
 import ClientPortal from "../governance/ClientPortal";
 import ClientPortalShell from "../governance/ClientPortalShell";
 import clientPortalStyles from "../governance/ClientPortal.module.css";
 import { availableProjectLinks, projectHref as routeToProject } from "./project-routes";
+import { resolveMemberPosition } from "./shared/project-specialties";
 import styles from "./ProjectPage.module.css";
 
 export default function ProjectPage(props) {
@@ -54,10 +56,13 @@ export default function ProjectPage(props) {
 function RealProjectPage({ slug, section, user, projectSelection }) {
     const { t } = useLocale();
     const { connection, loading, error, retry } = useWorkspaceProject(slug, user.id);
+    const showProfiles = connection?.roles.length && !connection.isClientOnly &&
+        ["Overview", "Backlog", "Board", "Chat"].includes(section);
+    const roster = useResource(showProfiles ? `/api/v1/workspaces/${encodeURIComponent(connection.workspace.id)}/members` : null);
     const projectHref = routeToProject(slug);
     const setupHref = `/w/${encodeURIComponent(slug)}/setup`;
 
-    if (loading) return <ProjectLanding><LoadingState label="Loading project…" /></ProjectLanding>;
+    if (loading) return <ProjectLanding><LoadingState label={t("Loading project…")} /></ProjectLanding>;
     if (error) {
         return (
             <ProjectLanding>
@@ -70,10 +75,28 @@ function RealProjectPage({ slug, section, user, projectSelection }) {
         return <ProjectLanding><EmptyState title="Workspace not found"
             description="This address does not match a workspace on your account." /></ProjectLanding>;
     }
-    const { workspace, workspaces, project, isOwner, roles, isClientOnly, activeMembers } = connection;
+    const { workspace, workspaces, project, isOwner, isProjectCreator = Boolean(project && (project.createdBy ?? workspace.ownerId) === user.id), roles, isClientOnly, activeMembers } = connection;
     if (projectSelection?.project && project?.id !== projectSelection.project) {
         return <ProjectLanding><EmptyState title="Project unavailable"
             description="This link is no longer associated with a project in this workspace." /></ProjectLanding>;
+    }
+    if (isOwner && section === "AI settings" && (!project || !roles.length || isClientOnly)) {
+        return <div className={workspaceStyles.workspaceHome}>
+            <WorkspaceHomeNavbar onSetupPage />
+            <WorkspaceAISettings workspace={workspace} />
+        </div>;
+    }
+    if (isProjectCreator && project && section === "AI Assistant" && (!roles.length || isClientOnly)) {
+        return <div className={workspaceStyles.workspaceHome}>
+            <WorkspaceHomeNavbar onSetupPage />
+            <ProjectAIAssistant workspaceId={workspace.id} projectId={project.id} project={project} currentUserName={user.displayName} />
+        </div>;
+    }
+    if (isOwner && section === "Workspace members" && (!project || !roles.length || isClientOnly)) {
+        return <div className={workspaceStyles.workspaceHome}>
+            <WorkspaceHomeNavbar onSetupPage />
+            <WorkspaceGovernance workspaceId={workspace.id} userId={user.id} onTransfer={retry} />
+        </div>;
     }
     if (!project) {
         return (
@@ -86,19 +109,23 @@ function RealProjectPage({ slug, section, user, projectSelection }) {
     if (roles.length === 0) {
         return <ProjectAssignmentEntry connection={connection} user={user} section={section} onAccepted={retry} />;
     }
+    const names = new Map(roster.data?.map(({ userId, displayName }) => [userId, displayName]));
+    const members = activeMembers.map((member) => ({
+        ...member, displayName: names.get(member.userId) ?? member.displayName,
+    }));
     const tools = { workspaceId: workspace.id, projectId: project.id, workspace,
-        userId: user.id, roles, project, members: activeMembers, slug };
+        userId: user.id, roles, project, members, slug };
     if (isClientOnly) {
         if (["Overview", "Client portal"].includes(section)) {
             return (
-                <ClientPortalShell workspace={workspace} project={project} slug={slug} section="Client portal">
+                <ClientPortalShell isOwner={isOwner} workspace={workspace} project={project} slug={slug} section="Client portal">
                     <ClientPortal {...tools} chatHref={routeToProject(slug, "chat")} />
                 </ClientPortalShell>
             );
         }
         if (section === "Chat") {
             return (
-                <ClientPortalShell workspace={workspace} project={project} slug={slug} section="Chat">
+                <ClientPortalShell isOwner={isOwner} workspace={workspace} project={project} slug={slug} section="Chat">
                     <main className={clientPortalStyles.chatShellBody} id="main-content" tabIndex={-1}>
                         <div className={clientPortalStyles.chatBackBar}>
                             <Link className={clientPortalStyles.secondaryAction} href={`${projectHref}?section=client`}>
@@ -110,6 +137,7 @@ function RealProjectPage({ slug, section, user, projectSelection }) {
                             workspaceId={workspace.id}
                             projectId={project.id}
                             userId={user.id}
+                            currentUserName={user.displayName}
                             roles={roles}
                             requestedChannel={projectSelection?.channel}
                         />
@@ -118,7 +146,7 @@ function RealProjectPage({ slug, section, user, projectSelection }) {
             );
         }
         return (
-            <ClientPortalShell workspace={workspace} project={project} slug={slug} section="Client portal">
+            <ClientPortalShell isOwner={isOwner} workspace={workspace} project={project} slug={slug} section="Client portal">
                 <main className={clientPortalStyles.chatShellBody} id="main-content" tabIndex={-1}>
                     <EmptyState
                         title="Project access required"
@@ -130,15 +158,16 @@ function RealProjectPage({ slug, section, user, projectSelection }) {
             </ClientPortalShell>
         );
     }
-    const sectionLinks = availableProjectLinks(slug, roles);
+    const sectionLinks = availableProjectLinks(slug, roles, isOwner, isProjectCreator);
     const currentMember = activeMembers.find((member) => (member.userId ?? member.id) === user.id);
+    const currentPosition = resolveMemberPosition(currentMember);
     return (
         <ProjectNavigation workspace={workspace} project={project} workspaces={workspaces}
-            section={section} sectionLinks={sectionLinks} roles={roles} positionName={currentMember?.positionName}>
+            section={section} sectionLinks={sectionLinks} roles={roles} positionName={currentPosition}>
             {section === "Overview" ? (
                 <ProjectOverview project={project} projectHref={projectHref} sectionLinks={sectionLinks}
-                    workspaceId={workspace.id} projectId={project.id} members={activeMembers}
-                    roles={roles} positionName={currentMember?.positionName}
+                    workspaceId={workspace.id} projectId={project.id} members={members}
+                    roles={roles} positionName={currentPosition}
                     hasProjectManager={activeMembers.some((member) => member.roles.includes("PM"))} />
             ) : section === "Members" ? (
                 <RealProjectMembers connection={connection} user={user} onMemberRemoved={retry} />
@@ -152,14 +181,20 @@ function RealProjectPage({ slug, section, user, projectSelection }) {
                 <ProjectGitHub {...tools} />
             ) : section === "Reports" ? (
                 <ProjectReports {...tools} />
+            ) : section === "AI Assistant" && isProjectCreator ? (
+                <ProjectAIAssistant workspaceId={workspace.id} projectId={project.id} project={project} currentUserName={user.displayName} />
             ) : section === "Chat" ? (
-                <NamedChat {...tools} requestedChannel={projectSelection?.channel} />
+                <ProjectChat {...tools} currentUserName={user.displayName} currentPosition={currentPosition}
+                    onSpecialtyChange={retry} requestedChannel={projectSelection?.channel}
+                    aiAssistantHref={sectionLinks["AI Assistant"]} />
             ) : section === "Client portal" && sectionLinks[section] ? (
                 <ClientPortal {...tools} chatHref={sectionLinks.Chat} projectHref={projectHref} />
             ) : section === "Settings" ? (
                 <ProjectSettings {...tools} onAccepted={retry} />
-            ) : section === "Workspace members" ? (
-                <WorkspaceGovernance {...tools} />
+            ) : section === "AI settings" && isOwner ? (
+                <WorkspaceAISettings workspace={workspace} />
+            ) : section === "Workspace members" && sectionLinks[section] ? (
+                <WorkspaceGovernance {...tools} onTransfer={retry} />
             ) : section === "Capacity" && sectionLinks.Capacity ? (
                 <ProjectCapacity {...tools} />
             ) : ["Requirements", "Backlog", "Board", "Sprints", "Control Tower"].includes(section) ? (
@@ -176,6 +211,7 @@ function RealProjectPage({ slug, section, user, projectSelection }) {
 }
 
 function ProjectAssignmentEntry({ connection, user, section, onAccepted }) {
+    const { t } = useLocale();
     const userId = user.id;
     const { workspace, project, isOwner, roles } = connection;
     const path = `/api/v1/workspaces/${encodeURIComponent(workspace.id)}/projects/${encodeURIComponent(project.id)}/pm-assignments/current`;
@@ -196,7 +232,10 @@ function ProjectAssignmentEntry({ connection, user, section, onAccepted }) {
         </div>;
     }
     return <ProjectLanding>
-        {isOwner && <Link className="devsphere-button" href={routeToProject(workspace.slug, "members")}>Project invitations</Link>}
+        {isOwner && <>
+            <Link className="devsphere-button" href={routeToProject(workspace.slug, "workspace-members")}>{t("Workspace members")}</Link>
+            <Link className="devsphere-button" href={routeToProject(workspace.slug, "members")}>{t("Project invitations")}</Link>
+        </>}
         {assignment.pending ? <LoadingState label="Checking project access…" /> :
             <EmptyState title="Project access required" description="An active project role is required to open this project."
                 actionLabel={canOpen ? "Open project settings" : undefined}
@@ -204,19 +243,16 @@ function ProjectAssignmentEntry({ connection, user, section, onAccepted }) {
     </ProjectLanding>;
 }
 
-function NamedChat(props) {
-    const roster = useResource(`/api/v1/workspaces/${encodeURIComponent(props.workspaceId)}/members`);
-    const names = new Map(roster.data?.map(({ userId, displayName }) => [userId, displayName]));
-    return <ProjectChat {...props} members={props.members.map((member) => ({
-        ...member, displayName: names.get(member.userId),
-    }))} />;
-}
-
 function RealProjectMembers({ connection, user, onMemberRemoved }) {
     const roster = useResource(`/api/v1/workspaces/${encodeURIComponent(connection.workspace.id)}/members`);
-    if (roster.pending) return <LoadingState label="Loading project members…" />;
-    if (roster.error) return <ErrorState {...formatUiError(roster.error, "Unable to load project members.")}
-        onRetry={roster.error.status === 403 ? undefined : roster.reload} />;
+    const { t } = useLocale();
+    if (roster.pending || roster.error) {
+        return <main id="main-content" tabIndex={-1} className={styles.page}>
+            {roster.pending ? <LoadingState label={t("Loading project members…")} /> :
+                <ErrorState {...formatUiError(roster.error, t("Unable to load project members."))}
+                    onRetry={roster.error.status === 403 ? undefined : roster.reload} />}
+        </main>;
+    }
 
     const members = projectMembersWithProfiles(connection, roster.data);
     return <ProjectMembers workspace={members.workspace} project={members.project}
@@ -255,18 +291,19 @@ function PersonalProjectPreview({ slug, section, user }) {
 }
 
 function ProjectLanding({ children, setupHref }) {
+    const { t } = useLocale();
     return (
         <div className={workspaceStyles.workspaceHome}>
             <WorkspaceHomeNavbar onSetupPage />
             <main className={styles.page} id="main-content" tabIndex={-1}>
-                <section className={styles.panel} aria-label="Project access">
+                <section className={styles.panel} aria-label={t("Project access")}>
                     {children}
                     <div className={styles.actions}>
                         <Link href="/workspace-home#my-workspaces" className={`devsphere-button ${styles.workspaceHomeLink}`}>
-                            <ArrowLeft size={16} aria-hidden="true" /> Workspace Home
+                            <ArrowLeft size={16} aria-hidden="true" /> {t("Workspace Home")}
                         </Link>
                         {setupHref && <Link href={setupHref} className="devsphere-button devsphere-button-primary">
-                            Continue setup <ArrowRight size={16} aria-hidden="true" />
+                            {t("Continue setup")} <ArrowRight size={16} aria-hidden="true" />
                         </Link>}
                     </div>
                 </section>

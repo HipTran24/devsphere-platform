@@ -2,7 +2,18 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { clearCsrfCache } from "../src/lib/api-client.js";
 import { projectDeliveryApi } from "../src/features/project/delivery/delivery-api.js";
-import { getDeliveryAccess, getWorkActions, workHierarchy } from "../src/features/project/delivery/delivery-model.js";
+import { boardLanes, getBoardTargets, getDeliveryAccess, getWorkActions, workHierarchy } from "../src/features/project/delivery/delivery-model.js";
+
+test("narrow board navigation and columns share counts, order and empty lanes after filtering", () => {
+    const cards = [
+        { id: 1, status: "DONE" }, { id: 2, status: "IN_PROGRESS" }, { id: 3, status: "DONE" },
+    ];
+    const lanes = boardLanes(cards);
+    assert.deepEqual(lanes.map(({ status, lane }) => [status, lane.map(({ id }) => id)]), [
+        ["TO_DO", []], ["IN_PROGRESS", [2]], ["IN_REVIEW", []], ["DONE", [1, 3]],
+    ]);
+    assert.deepEqual(boardLanes(cards.slice(0, 1)).map(({ lane }) => lane.length), [0, 0, 0, 1]);
+});
 
 test("project delivery policy allows internal roles and scopes developer actions to the assigned item", () => {
     assert.equal(getDeliveryAccess(["CLIENT"]).allowed, false);
@@ -15,6 +26,12 @@ test("project delivery policy allows internal roles and scopes developer actions
     assert.equal(getWorkActions(item, getDeliveryAccess(["DEVELOPER"]), "other").nextStatus, undefined);
     assert.equal(getWorkActions({ status: "IN_REVIEW" }, getDeliveryAccess(["PM"]), "other").canReview, true);
     assert.equal(getWorkActions({ status: "DONE" }, getDeliveryAccess(["PM"]), "other").canEdit, false);
+    assert.deepEqual(getBoardTargets({ status: "TO_DO", assigneeId: "developer" }, getDeliveryAccess(["DEVELOPER"]), "developer"), ["IN_PROGRESS"]);
+    assert.deepEqual(getBoardTargets({ status: "IN_PROGRESS", assigneeId: "developer" }, getDeliveryAccess(["DEVELOPER"]), "developer"), ["TO_DO", "IN_REVIEW"]);
+    assert.deepEqual(getBoardTargets({ status: "IN_REVIEW", assigneeId: "developer" }, getDeliveryAccess(["DEVELOPER"]), "developer"), ["IN_PROGRESS"]);
+    assert.deepEqual(getBoardTargets({ status: "IN_REVIEW", assigneeId: "developer" }, getDeliveryAccess(["PM"]), "pm"), ["IN_PROGRESS", "DONE"]);
+    assert.deepEqual(getBoardTargets({ status: "IN_PROGRESS", assigneeId: "developer" }, getDeliveryAccess(["DEVELOPER"]), "other"), []);
+    assert.deepEqual(getBoardTargets({ status: "DONE", assigneeId: "developer" }, getDeliveryAccess(["PM"]), "pm"), []);
 });
 
 test("work hierarchy renders children beside their parent and keeps orphaned items visible", () => {
@@ -98,4 +115,43 @@ test("Control Tower and linked quality evidence use only scoped DevSphere endpoi
         [`${prefix}/impact-analyses`, "POST", { workItemId: "item-id", delayMinutes: 10 }],
         [`${prefix}/reschedule`, "POST", null],
     ]);
+});
+
+test("requirement planning only submits approved fields, edits and selected predecessors", async () => {
+    const { planDraft, reviewPlan } = await import("../src/features/project/ai/requirement-plan.js");
+    const draft = planDraft([
+        { key: "T1", title: "Research", estimateMinutes: 30, dependsOn: [], assigneeId: "ignored" },
+        { key: "T2", title: "Draft", estimateMinutes: 15, dependsOn: ["T1"] },
+    ]);
+    assert.equal(reviewPlan(draft).minutes, 45);
+    const enriched = planDraft([
+        { key: "T1", title: "Build API", estimateMinutes: "60", workKind: "code", priority: "high", dependsOn: [] },
+    ]);
+    assert.deepEqual(reviewPlan(enriched).items[0], {
+        key: "T1", title: "Build API", description: "", estimateMinutes: 60, workKind: "CODE", priority: "HIGH",
+    });
+    draft[0].selected = false;
+    assert.equal(reviewPlan(draft).error, "Select all required predecessors.");
+    draft[0].selected = true;
+    draft[1].selected = false;
+    draft[0].estimateMinutes = "35";
+    draft[0].title = "  Revised  ";
+    assert.deepEqual(reviewPlan(draft), {
+        items: [{ key: "T1", title: "Revised", description: "", estimateMinutes: 35, workKind: "NON_CODE", priority: "MEDIUM" }],
+        minutes: 35, error: "",
+    });
+    draft[1].selected = true;
+    draft[1].title = "revised";
+    assert.equal(reviewPlan(draft).error, "Task titles must be distinct.");
+    draft[0].estimateMinutes = "1.5";
+    assert.equal(reviewPlan(draft).error, "Check task titles and estimates.");
+});
+
+test("requirement planning declines incomplete or ambiguous dependency graphs", async () => {
+    const { planDraft } = await import("../src/features/project/ai/requirement-plan.js");
+    const task = { key: "T1", title: "Research", estimateMinutes: 30, dependsOn: [] };
+    for (const items of [null, [], [null], [task, task], [ { ...task, dependsOn: ["T1"] } ],
+        [ { ...task, dependsOn: ["T3"] } ], Array.from({ length: 21 }, (_, i) => ({ ...task, key: "K" + i }))]) {
+        assert.deepEqual(planDraft(items), []);
+    }
 });

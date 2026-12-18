@@ -99,6 +99,9 @@ public class OpenAiCompatibleClient {
                 .map(m -> Map.of("role", m.role(), "content", m.content()))
                 .toList());
         bodyMap.put("response_format", Map.of("type", "json_object"));
+        if ("api.deepseek.com".equalsIgnoreCase(validatedBase.getHost()) && "deepseek-flash".equals(request.model())) {
+            bodyMap.put("thinking", Map.of("type", "disabled"));
+        }
         bodyMap.put("temperature", request.temperature() != null ? request.temperature() : 0.2d);
 
         String jsonBody;

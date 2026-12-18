@@ -255,6 +255,33 @@ public class ReportAndExportIntegrationTest {
     class ReportLifecycleTests {
 
         @Test
+        void reportFilterAppliesBeforePagination() throws Exception {
+            UUID owner = createUser("owner-page@example.test", "Owner", "ACTIVE", "USER");
+            UUID pm = createUser("pm-page@example.test", "PM", "ACTIVE", "USER");
+            UUID workspace = createWorkspace(owner, "ws-page", "Report pages");
+            addWorkspaceMember(workspace, pm, "MEMBER");
+            UUID project = createProject(workspace, "PAGE", "Report pages", pm);
+            jdbc.update("""
+                    INSERT INTO reports(project_id, type, period_start, period_end, content, created_at)
+                    SELECT ?, CASE WHEN n = 101 THEN 'RISK' ELSE 'DAILY' END, current_date, current_date,
+                           '{"schemaVersion":1}'::jsonb, now() - n * interval '1 hour'
+                    FROM generate_series(1,101) n
+                    """, project);
+            String auth = "Bearer " + issueAccessToken(pm);
+            String path = "/api/v1/workspaces/" + workspace + "/projects/" + project + "/reports";
+            mvc.perform(get(path).header(HttpHeaders.AUTHORIZATION, auth))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(101));
+            mvc.perform(get(path).param("page", "1").param("size", "100").header(HttpHeaders.AUTHORIZATION, auth))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1))
+                    .andExpect(jsonPath("$[0].type").value("RISK"));
+            mvc.perform(get(path).param("page", "0").param("size", "1").param("type", "risk")
+                            .header(HttpHeaders.AUTHORIZATION, auth))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$[0].type").value("RISK"));
+            mvc.perform(get(path).param("size", "101").header(HttpHeaders.AUTHORIZATION, auth))
+                    .andExpect(status().isBadRequest());
+        }
+
+        @Test
         @DisplayName("PM creates draft report and approves it via API (200 OK)")
         void testCreateAndApproveReport() throws Exception {
             UUID owner = createUser("owner-rep1@example.test", "Owner Rep1", "ACTIVE", "USER");

@@ -6,6 +6,8 @@ import com.project.devsphere.ai.api.dto.UpdateAiPrivacyRequest;
 import com.project.devsphere.ai.api.dto.UpdateAiRoutesRequest;
 import com.project.devsphere.ai.application.AiConnectionConfigService;
 import com.project.devsphere.ai.application.AiException;
+import com.project.devsphere.ai.application.DeepSeekSetupService;
+import org.springframework.web.bind.annotation.PostMapping;
 import com.project.devsphere.identity.application.SessionService;
 import jakarta.validation.Valid;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -36,8 +38,30 @@ public class WorkspaceAiConfigController {
 
     private final AiConnectionConfigService configService;
 
-    public WorkspaceAiConfigController(AiConnectionConfigService configService) {
+    private final DeepSeekSetupService deepSeek;
+
+    public WorkspaceAiConfigController(AiConnectionConfigService configService, DeepSeekSetupService deepSeek) {
         this.configService = Objects.requireNonNull(configService, "configService must not be null");
+        this.deepSeek = deepSeek;
+    }
+
+    public record DeepSeekRequest(String apiKey) {
+        @Override public String toString() { return "DeepSeekRequest[redacted]"; }
+    }
+
+    @PutMapping(path = "/deepseek", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<AiWorkspaceConfigResponse> connectDeepSeek(
+            @AuthenticationPrincipal SessionService.Principal principal, @PathVariable UUID workspaceId,
+            @RequestBody DeepSeekRequest request) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(deepSeek.connect(principal, workspaceId, request.apiKey()));
+    }
+
+    @PostMapping("/deepseek/test")
+    public ResponseEntity<Void> testDeepSeek(
+            @AuthenticationPrincipal SessionService.Principal principal, @PathVariable UUID workspaceId) {
+        deepSeek.test(principal, workspaceId);
+        return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
     }
 
     @GetMapping

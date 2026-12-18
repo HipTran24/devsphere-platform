@@ -546,3 +546,28 @@ test('domain API methods invoke correct routes and HTTP methods', async () => {
     globalThis.fetch = originalFetch;
   }
 });
+
+test('a browser tab uses the same identifier on sign-in and refresh and never stores bearer tokens', async t => {
+  const originalWindow = globalThis.window;
+  const storage = new Map();
+  globalThis.window = { sessionStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) } };
+  t.after(() => {
+    clearAccessToken();
+    clearCsrfCache();
+    if (originalWindow === undefined) delete globalThis.window;
+    else globalThis.window = originalWindow;
+  });
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url.endsWith('/csrf')) return Response.json({ headerName: 'X-CSRF-TOKEN', token: crypto.randomUUID() });
+    requests.push(options.headers['X-DevSphere-Tab']);
+    return Response.json({ accessToken: crypto.randomUUID(), expiresAt: new Date(Date.now() + 60000) });
+  });
+  await login({ email: 'person@example.test', password: crypto.randomUUID() });
+  await refreshSession();
+  assert.equal(requests.length, 2);
+  assert.ok(requests[0]);
+  assert.equal(requests[0], requests[1]);
+  assert.deepEqual([...storage.values()], [requests[0]]);
+  assert.notEqual(requests[0], getAccessToken());
+});

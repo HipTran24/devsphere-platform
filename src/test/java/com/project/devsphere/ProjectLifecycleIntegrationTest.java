@@ -473,6 +473,18 @@ public class ProjectLifecycleIntegrationTest {
                     .andExpect(jsonPath("$.timezone").value("UTC"))
                     .andExpect(jsonPath("$.sprintLengthDays").value(21))
                     .andExpect(jsonPath("$.version").value(createdVersion + 1));
+
+            String path = "/api/v1/workspaces/" + workspaceId + "/projects/" + projectId;
+            mvc.perform(patch(path).header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(json.writeValueAsString(Map.of("expectedVersion", createdVersion + 1, "name", "Rename"))))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.plannedStart").value("2026-12-15"));
+            mvc.perform(patch(path).header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(json.writeValueAsString(Map.of("expectedVersion", createdVersion + 2, "clearPlannedStart", true))))
+                    .andExpect(status().isOk());
+            mvc.perform(get(path).header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.plannedStart").doesNotExist());
         }
 
         @Test

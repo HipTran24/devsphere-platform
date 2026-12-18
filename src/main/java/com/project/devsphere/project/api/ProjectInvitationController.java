@@ -38,6 +38,7 @@ public class ProjectInvitationController {
     }
 
     public record Create(@NotBlank @Email @Size(max = 254) String email, @NotNull ProjectRole role, @Size(max = 80) String position) {}
+    public record Accept(@Size(max = 80) String position) {}
 
     @GetMapping(PROJECT)
     public ResponseEntity<List<Invitation>> list(@AuthenticationPrincipal Principal caller, @PathVariable UUID workspaceId,
@@ -69,8 +70,10 @@ public class ProjectInvitationController {
     }
 
     @PostMapping(RECIPIENT + "/accept")
-    public ResponseEntity<Invitation> accept(@AuthenticationPrincipal Principal caller, @PathVariable UUID id) {
-        return response(HttpStatus.OK, invitations.respond(caller, id, true));
+    public ResponseEntity<Invitation> accept(@AuthenticationPrincipal Principal caller,
+                                             @PathVariable UUID id,
+                                             @Valid @RequestBody(required = false) Accept request) {
+        return response(HttpStatus.OK, invitations.respond(caller, id, true, request == null ? null : request.position()));
     }
 
     @PostMapping(RECIPIENT + "/decline")

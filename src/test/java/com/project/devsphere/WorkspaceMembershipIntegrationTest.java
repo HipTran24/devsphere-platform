@@ -34,6 +34,9 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -423,6 +426,64 @@ public class WorkspaceMembershipIntegrationTest {
                             .content(json.writeValueAsString(Map.of("token", rawToken))))
                     .andExpect(status().isGone())
                     .andExpect(jsonPath("$.code").value("INVITATION_EXPIRED"));
+
+            String path = "/api/v1/workspaces/" + workspaceId + "/invitations";
+            String ownerAuth = "Bearer " + issueAccessToken(owner);
+            for (int attempt = 0; attempt < 2; attempt++) {
+                mvc.perform(post(path).header(HttpHeaders.AUTHORIZATION, ownerAuth)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(json.writeValueAsString(Map.of("email", "expired-invitee@devsphere.test"))))
+                        .andExpect(status().isCreated());
+                // The second expired row is never opened before the next invite.
+                jdbc.update("""
+                        UPDATE workspace_invitations SET created_at = now() - interval '2 days',
+                        expires_at = now() - interval '1 day' WHERE workspace_id = ? AND status = 'PENDING'
+                        """, workspaceId);
+            }
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM workspace_invitations WHERE workspace_id = ? AND status = 'EXPIRED'",
+                    Integer.class, workspaceId)).isEqualTo(2);
+        }
+
+        @Test
+        void onlyOneConcurrentInvitationResponseSucceeds() throws Exception {
+            UUID owner = createUser("owner-race@devsphere.test", "Owner", "ACTIVE", "USER", true);
+            UUID recipient = createUser("recipient-race@devsphere.test", "Recipient", "ACTIVE", "USER", true);
+            UUID workspace = createWorkspace(owner, "race-invite", "Race");
+            String path = "/api/v1/workspaces/" + workspace + "/invitations";
+            String ownerAuth = "Bearer " + issueAccessToken(owner);
+            String userAuth = "Bearer " + issueAccessToken(recipient);
+            JsonNode invite = json.readTree(mvc.perform(post(path).header(HttpHeaders.AUTHORIZATION, ownerAuth)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(json.writeValueAsString(Map.of("email", "recipient-race@devsphere.test"))))
+                    .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
+            String reply = json.writeValueAsString(Map.of("token", invite.get("token").asText()));
+            var barrier = new CyclicBarrier(3);
+            try (var pool = Executors.newFixedThreadPool(3)) {
+                var accept = pool.submit(() -> {
+                    barrier.await(10, TimeUnit.SECONDS);
+                    return mvc.perform(post("/api/v1/workspaces/invitations/accept")
+                                    .header(HttpHeaders.AUTHORIZATION, userAuth).contentType(MediaType.APPLICATION_JSON).content(reply))
+                            .andReturn().getResponse().getStatus();
+                });
+                var decline = pool.submit(() -> {
+                    barrier.await(10, TimeUnit.SECONDS);
+                    return mvc.perform(post("/api/v1/workspaces/invitations/decline")
+                                    .header(HttpHeaders.AUTHORIZATION, userAuth).contentType(MediaType.APPLICATION_JSON).content(reply))
+                            .andReturn().getResponse().getStatus();
+                });
+                var revoke = pool.submit(() -> {
+                    barrier.await(10, TimeUnit.SECONDS);
+                    return mvc.perform(delete(path + "/" + invite.get("id").asText()).header(HttpHeaders.AUTHORIZATION, ownerAuth))
+                            .andReturn().getResponse().getStatus();
+                });
+                var results = List.of(accept.get(20, TimeUnit.SECONDS), decline.get(20, TimeUnit.SECONDS), revoke.get(20, TimeUnit.SECONDS));
+                assertThat(results).allMatch(code -> code == 200 || code == 204 || code == 400 || code == 409);
+                assertThat(results.stream().filter(code -> code < 300)).hasSize(1);
+                String outcome = jdbc.queryForObject("SELECT status FROM workspace_invitations WHERE workspace_id = ?", String.class, workspace);
+                assertThat(outcome).isEqualTo(results.get(0) == 200 ? "ACCEPTED" : results.get(1) == 200 ? "DECLINED" : "REVOKED");
+                assertThat(jdbc.queryForObject("SELECT count(*) FROM workspace_members WHERE workspace_id = ? AND user_id = ? AND status = 'ACTIVE'",
+                        Integer.class, workspace, recipient)).isEqualTo("ACCEPTED".equals(outcome) ? 1 : 0);
+            }
         }
 
         @Test

@@ -159,7 +159,7 @@ public class ProjectRoleService {
         if (wsCount == null || wsCount == 0) {
             throw WorkspaceProjectException.validationFailed("Target user must be an active workspace member");
         }
-        applyNonPmRole(workspaceId, projectId, command.userId(), command.role(), principal.userId());
+        applyNonPmRole(workspaceId, projectId, command.userId(), command.role(), principal.userId(), command.position());
     }
 
     void applyNonPmRole(UUID workspaceId, UUID projectId, UUID userId, ProjectRole role, UUID grantedBy) {
@@ -206,6 +206,7 @@ public class ProjectRoleService {
                 role.name()
         );
 
+        String cleanPosition = sanitizePosition(role, position);
         if (roleCount == null || roleCount == 0) {
             // Note: trigger ds_role_receipt enforces accepted_by == project_members.user_id
             String insertRoleSql = """
@@ -222,9 +223,77 @@ public class ProjectRoleService {
                     role.name(),
                     grantedBy,
                     userId,
-                    position
+                    cleanPosition
+            );
+        } else if (cleanPosition != null) {
+            jdbcTemplate.update(
+                    "UPDATE project_member_roles SET position_name = ? WHERE project_id = ? AND project_member_id = ? AND role = ? AND revoked_at IS NULL",
+                    cleanPosition,
+                    projectId,
+                    projectMemberId,
+                    role.name()
             );
         }
+    }
+
+    @Transactional
+    public String updateMemberPosition(
+            SessionService.Principal principal,
+            UUID workspaceId,
+            UUID projectId,
+            UUID targetUserId,
+            String position) {
+        if (targetUserId == null) {
+            throw WorkspaceProjectException.validationFailed("Target user is required");
+        }
+        if (principal.userId().equals(targetUserId)) {
+            accessPolicy.requireInternalProjectMember(principal, workspaceId, projectId);
+        } else {
+            accessPolicy.requireProjectRole(principal, workspaceId, projectId, ProjectRole.PM);
+        }
+        setActorId(principal);
+
+        String cleanPosition = sanitizePosition(ProjectRole.DEVELOPER, position);
+        List<UUID> roleRowIds = jdbcTemplate.query("""
+                SELECT pr.id
+                FROM project_members pm
+                JOIN project_member_roles pr ON pr.project_member_id = pm.id AND pr.project_id = pm.project_id
+                WHERE pm.project_id = ? AND pm.workspace_id = ? AND pm.user_id = ?
+                  AND pm.status = 'ACTIVE' AND pr.revoked_at IS NULL
+                  AND pr.role NOT IN ('PM', 'CLIENT')
+                ORDER BY CASE pr.role
+                    WHEN 'DEVELOPER' THEN 1
+                    WHEN 'QA' THEN 2
+                    WHEN 'BA' THEN 3
+                    WHEN 'PO' THEN 4
+                    WHEN 'SCRUM_MASTER' THEN 5
+                    ELSE 6
+                END ASC
+                """, (rs, rowNum) -> UUID.fromString(rs.getString("id")), projectId, workspaceId, targetUserId);
+        if (roleRowIds.isEmpty()) {
+            throw WorkspaceProjectException.validationFailed("Only non-PM internal project roles can set a specialty position");
+        }
+        jdbcTemplate.update(
+                "UPDATE project_member_roles SET position_name = ? WHERE id = ? AND project_id = ?",
+                cleanPosition,
+                roleRowIds.get(0),
+                projectId
+        );
+        return cleanPosition;
+    }
+
+    private static String sanitizePosition(ProjectRole role, String position) {
+        if (position == null || role == ProjectRole.PM || role == ProjectRole.CLIENT) {
+            return null;
+        }
+        String trimmed = position.strip();
+        if (trimmed.isEmpty()) {
+            return null;
+        }
+        if (trimmed.length() > 80 || trimmed.codePoints().anyMatch(Character::isISOControl)) {
+            throw WorkspaceProjectException.validationFailed("Enter a position name of 1 to 80 characters.");
+        }
+        return trimmed;
     }
 
     /**
@@ -282,7 +351,7 @@ public class ProjectRoleService {
             }
         }
         if (revoked > 0) {
-            scheduleRealtimeDisconnect(workspaceId, targetUserId);
+            finishRevocation(workspaceId, targetUserId);
         }
     }
 
@@ -334,10 +403,23 @@ public class ProjectRoleService {
                 projectId,
                 targetUserId
         );
-        scheduleRealtimeDisconnect(workspaceId, targetUserId);
+        finishRevocation(workspaceId, targetUserId);
     }
 
-    void scheduleRealtimeDisconnect(UUID workspaceId, UUID targetUserId) {
+    void finishRevocation(UUID workspaceId, UUID targetUserId) {
+        // The workspace removal trigger also retires the project membership
+        // and chat subscriptions. Never revoke independently granted access.
+        jdbcTemplate.update("""
+                UPDATE workspace_members wm SET status = 'REMOVED'
+                WHERE wm.workspace_id = ? AND wm.user_id = ? AND wm.status = 'ACTIVE'
+                  AND wm.role = 'MEMBER' AND wm.project_only
+                  AND NOT EXISTS (
+                      SELECT 1 FROM project_members pm
+                      JOIN project_member_roles r ON r.project_member_id = pm.id AND r.revoked_at IS NULL
+                      WHERE pm.workspace_id = wm.workspace_id AND pm.user_id = wm.user_id AND pm.status = 'ACTIVE'
+                  )
+                """, workspaceId, targetUserId);
+
         RealtimeSessionRegistry registry = realtimeSessionRegistry == null ? null : realtimeSessionRegistry.getIfAvailable();
         if (registry == null) {
             return;

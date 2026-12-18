@@ -69,6 +69,7 @@ public class OAuthStateStore {
     public record StatePayload(
             Purpose purpose,
             UUID actorUserId,
+            UUID sessionId,
             String codeVerifier,
             Instant expiresAt) {
 
@@ -82,6 +83,7 @@ public class OAuthStateStore {
     private record StoredState(
             String purpose,
             String actorUserId,
+            UUID sessionId,
             String codeVerifier,
             long expiresAtEpochMs) {
     }
@@ -109,9 +111,13 @@ public class OAuthStateStore {
     }
 
     public IssuedState issue(Purpose purpose, UUID actorUserId) {
+        return issue(purpose, actorUserId, null);
+    }
+
+    public IssuedState issue(Purpose purpose, UUID actorUserId, UUID sessionId) {
         Objects.requireNonNull(purpose, "purpose must not be null");
-        if (purpose == Purpose.GITHUB_LINK && actorUserId == null) {
-            throw new IllegalArgumentException("actorUserId is required for GITHUB_LINK");
+        if (purpose == Purpose.GITHUB_LINK && (actorUserId == null || sessionId == null)) {
+            throw new IllegalArgumentException("A user and session are required for GITHUB_LINK");
         }
 
         String rawState = randomUrlToken();
@@ -127,6 +133,7 @@ public class OAuthStateStore {
         StoredState stored = new StoredState(
                 purpose.name(),
                 actorUserId != null ? actorUserId.toString() : null,
+                sessionId,
                 codeVerifier,
                 expiresAt.toEpochMilli()
         );
@@ -215,12 +222,13 @@ public class OAuthStateStore {
                 return Optional.empty();
             }
         }
-        if (expectedPurpose == Purpose.GITHUB_LINK && actorUserId == null) {
+        if (expectedPurpose == Purpose.GITHUB_LINK && (actorUserId == null || stored.sessionId() == null)) {
             return Optional.empty();
         }
         return Optional.of(new StatePayload(
                 actualPurpose,
                 actorUserId,
+                stored.sessionId(),
                 stored.codeVerifier(),
                 Instant.ofEpochMilli(stored.expiresAtEpochMs())
         ));

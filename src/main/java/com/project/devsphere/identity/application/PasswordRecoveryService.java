@@ -32,6 +32,7 @@ public class PasswordRecoveryService {
     private final PasswordEncoder passwordEncoder;
     private final String mailFrom;
     private final String smtpHost;
+    private final SessionService sessionService;
 
     private final LoginAttemptLimiter forgotPasswordLimiter = new LoginAttemptLimiter();
     private final LoginAttemptLimiter verifyLimiter = new LoginAttemptLimiter();
@@ -43,6 +44,7 @@ public class PasswordRecoveryService {
             ObjectProvider<VerificationCodeCrypto> cryptoProvider,
             ObjectProvider<JavaMailSender> mailSenderProvider,
             PasswordEncoder passwordEncoder,
+            SessionService sessionService,
             @Value("${devsphere.auth.mail.from:}") String mailFrom,
             @Value("${spring.mail.host:}") String smtpHost) {
         this.jdbcTemplate = Objects.requireNonNull(jdbcTemplate, "jdbcTemplate must not be null");
@@ -52,6 +54,7 @@ public class PasswordRecoveryService {
         this.passwordEncoder = Objects.requireNonNull(passwordEncoder, "passwordEncoder must not be null");
         this.mailFrom = mailFrom;
         this.smtpHost = smtpHost;
+        this.sessionService = sessionService;
     }
 
     public record VerifyRecoveryResult(boolean accepted, String resetGrant, Instant expiresAt) {
@@ -494,14 +497,18 @@ public class PasswordRecoveryService {
             }
 
             // Revoke every unrevoked session row across all families
-            return jdbcTemplate.update(
+            List<UUID> revoked = jdbcTemplate.query(
                     """
                     UPDATE auth_sessions
                     SET revoked_at = clock_timestamp()
                     WHERE user_id = ? AND revoked_at IS NULL
+                    RETURNING id
                     """,
+                    (rs, row) -> rs.getObject("id", UUID.class),
                     user.id()
             );
+            sessionService.scheduleDisconnectAuthSessions(revoked);
+            return revoked.size();
         });
     }
 

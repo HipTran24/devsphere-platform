@@ -517,11 +517,14 @@ public class SprintService {
             throw WorkspaceProjectException.sprintClosed("Cannot modify items in a closed sprint");
         }
 
+        if (!"ADD".equals(action) && !"REMOVE".equals(action)) {
+            throw WorkspaceProjectException.validationFailed("Sprint action must be ADD or REMOVE");
+        }
         if (itemIds == null || itemIds.isEmpty()) {
             return;
         }
 
-        boolean isRemove = "REMOVE".equalsIgnoreCase(action);
+        boolean isRemove = "REMOVE".equals(action);
 
         for (UUID itemId : itemIds) {
             List<Map<String, Object>> itemRows = jdbcTemplate.queryForList(

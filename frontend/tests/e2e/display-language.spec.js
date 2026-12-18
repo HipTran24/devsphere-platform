@@ -42,6 +42,21 @@ test("applies the account display language across navigation, workspace home, pr
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
         page.viewportSize().width);
 
+    await page.goto("/w/devsphere/projects?section=members");
+    await expect(page.getByRole("heading", { name: "Thành viên dự án", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Bộ lọc", exact: true })).toBeVisible();
+    await expect(page.getByRole("searchbox", { name: "Tìm theo tên hoặc email" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Mời thành viên", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Lời mời đã gửi/ })).toBeVisible();
+
+    await page.goto("/w/devsphere/setup");
+    const main = page.locator("main#main-content");
+    await expect(main).toBeVisible();
+    await page.keyboard.press("Tab");
+    await expect(page.locator('a[href="#main-content"]')).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(main).toBeFocused();
+
     await page.getByRole("button", { name: "Tài khoản", exact: true }).click();
     await page.getByRole("menuitem", { name: "Ngôn ngữ", exact: true }).click();
     await page.getByLabel("Ngôn ngữ hiển thị").selectOption("en");

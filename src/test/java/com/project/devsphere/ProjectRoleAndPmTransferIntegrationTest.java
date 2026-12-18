@@ -570,6 +570,12 @@ public class ProjectRoleAndPmTransferIntegrationTest {
                     .andExpect(status().isOk());
 
             verify(formerPmSocket).close(CloseStatus.POLICY_VIOLATION);
+            mvc.perform(post("/api/v1/workspaces/" + workspaceId + "/projects/" + projectId
+                            + "/pm-assignments/" + assignmentId + "/decline")
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + candidateToken))
+                    .andExpect(status().isConflict());
+            assertThat(jdbc.queryForObject("SELECT settings#>>'{pmAssignment,status}' FROM projects WHERE id = ?",
+                    String.class, projectId)).isEqualTo("ACCEPTED");
 
             // 3. Post-acceptance invariants verification:
             // a) New PM has active PM role

@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useRef, useState } from "react";
 import { useLocale } from "../appearance/LocaleProvider";
 import { apiFetch } from "../../lib/api-client";
@@ -8,7 +9,17 @@ import useResource from "./useResource";
 import { ActionResult, displayDate, displayStatus, ResourceState } from "./WorkflowState";
 import styles from "./Governance.module.css";
 
-export default function WorkspaceGovernance({ workspaceId, userId }) {
+const WorkspaceAI = dynamic(() => import("./WorkspaceAI"));
+
+export function WorkspaceAISettings({ workspace }) {
+    const { t } = useLocale();
+    return <main className={styles.page} id="main-content" tabIndex={-1}>
+        <header className={styles.top}><div><h1>{t("AI settings")}</h1><p className={styles.muted}>{workspace.name}</p></div></header>
+        <WorkspaceAI key={workspace.id} path={"/api/v1/workspaces/" + encodeURIComponent(workspace.id)} />
+    </main>;
+}
+
+export default function WorkspaceGovernance({ workspaceId, userId, onTransfer }) {
     const { locale, t } = useLocale();
     const path = "/api/v1/workspaces/" + encodeURIComponent(workspaceId);
     const info = useResource(path);
@@ -50,6 +61,7 @@ export default function WorkspaceGovernance({ workspaceId, userId }) {
                 await apiFetch(path + "/transfer-ownership", { method: "POST", body: {
                     targetUserId: choice.id, expectedVersion: info.data.version,
                 } });
+                onTransfer?.();
             } else {
                 const resource = choice.operation === "Revoke invitation" ? "invitations" : "members";
                 await apiFetch(path + "/" + resource + "/" + encodeURIComponent(choice.id), { method: "DELETE" });

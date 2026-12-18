@@ -1,5 +1,6 @@
 package com.project.devsphere;
 
+import com.project.devsphere.storage.application.AttachmentScanner;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.project.devsphere.ai.application.AiTaskRouter;
@@ -140,6 +141,7 @@ class Week8EndToEndJourneyIntegrationTest {
     @Autowired private AiTaskRouter aiTaskRouter;
     @Autowired private GitHubInstallationTokenService installationTokenService;
     @MockitoBean private JavaMailSender mailSender;
+    @MockitoBean private AttachmentScanner scanner;
 
     private final ObjectMapper json = new ObjectMapper().findAndRegisterModules();
     private final HttpClient httpClient = HttpClient.newHttpClient();
@@ -653,7 +655,7 @@ class Week8EndToEndJourneyIntegrationTest {
             ).body());
             assertThat(accurateNode.get("validationStatus").asText()).isEqualTo("VALID");
 
-            // @ProjectAI chat reply routed to vllm-local under SELF_HOST_ONLY + live STOMP delivery
+            // Private AI Assistant chat routed to vllm-local under SELF_HOST_ONLY (creator-only, isolated from shared channels)
             assertThat(sendJson(
                     "PUT",
                     "/api/v1/workspaces/" + workspaceId + "/ai/config/routes",
@@ -662,7 +664,7 @@ class Week8EndToEndJourneyIntegrationTest {
             ).statusCode()).isEqualTo(200);
 
             AI_RESPONDER.set(req -> new MockReply(
-                    200, wrapChatCompletion("{\"reply\":\"All sprint milestones are on track.\"}", 30, 12)
+                    200, wrapChatCompletion("{\"schemaVersion\":1,\"answer\":\"All sprint milestones are on track.\"}", 30, 12)
             ));
             HttpResponse<String> mentionRes = sendJson(
                     "POST",
@@ -672,21 +674,27 @@ class Week8EndToEndJourneyIntegrationTest {
             );
             assertThat(mentionRes.statusCode()).isEqualTo(201);
             UUID userPromptMsgId = UUID.fromString(json.readTree(mentionRes.body()).get("id").asText());
-
-            Map<String, Object> aiReplyRow = jdbc.queryForMap(
-                    "SELECT sender_kind, sender_id, ai_job_id, reply_to_id, body FROM chat_messages WHERE reply_to_id = ?",
+            assertThat(jdbc.queryForObject(
+                    "SELECT count(*) FROM chat_messages WHERE reply_to_id = ?",
+                    Integer.class,
                     userPromptMsgId
+            )).isZero();
+
+            String privateAiChatUrl = "/api/v1/workspaces/" + workspaceId + "/projects/" + projectId + "/ai/chat/messages";
+            assertThat(sendJson("POST", privateAiChatUrl, dev1Token, Map.of("body", "Summarize our sprint health")).statusCode())
+                    .isEqualTo(403);
+            HttpResponse<String> creatorAiChat = sendJson(
+                    "POST",
+                    privateAiChatUrl,
+                    ownerToken,
+                    Map.of("body", "Summarize our sprint health", "locale", "en")
             );
-            assertThat(aiReplyRow.get("sender_kind")).isEqualTo("AI");
-            assertThat(aiReplyRow.get("sender_id")).isNull();
-            assertThat(aiReplyRow.get("ai_job_id")).isNotNull();
-            assertThat(aiReplyRow.get("body")).isEqualTo("All sprint milestones are on track.");
+            assertThat(creatorAiChat.statusCode()).isEqualTo(201);
+            assertThat(json.readTree(creatorAiChat.body()).get("assistantMessage").get("body").asText())
+                    .isEqualTo("All sprint milestones are on track.");
 
             String f1 = devChatFrames.poll(5, TimeUnit.SECONDS);
-            String f2 = devChatFrames.poll(5, TimeUnit.SECONDS);
-            assertThat(f1 + "\n" + f2)
-                    .contains("@ProjectAI summarize our sprint health")
-                    .contains("All sprint milestones are on track.");
+            assertThat(f1).contains("@ProjectAI summarize our sprint health");
 
             devSession.disconnect();
             clientSession.disconnect();
@@ -927,6 +935,7 @@ class Week8EndToEndJourneyIntegrationTest {
         assertThat(json.readTree(confirmMissingRes.body()).get("code").asText()).isEqualTo("STORAGE_OBJECT_MISSING");
 
         S3_STORE.put("/devsphere-attachments/" + pendingStorageKey, sampleFile);
+        org.mockito.Mockito.when(scanner.isClean(org.mockito.ArgumentMatchers.any(byte[].class))).thenReturn(true);
         HttpResponse<String> confirmPresentRes = sendJson(
                 "POST",
                 "/api/v1/workspaces/" + workspaceId + "/projects/" + projectId + "/attachments/" + pendingAttachmentId + "/confirm",

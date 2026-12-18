@@ -17,11 +17,12 @@ import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
-import java.time.Duration;
+import java.util.UUID;
 import java.time.Instant;
 import java.util.Objects;
 
@@ -31,9 +32,6 @@ import java.util.Objects;
 @RestController
 @RequestMapping("/api/v1/auth")
 public class OAuthController {
-
-    private static final String REFRESH_COOKIE_NAME = "__Secure-devsphere-refresh";
-    private static final String AUTH_PATH = "/api/v1/auth";
 
     private final OAuthService oauthService;
 
@@ -63,10 +61,13 @@ public class OAuthController {
 
     @GetMapping("/google/callback")
     public ResponseEntity<GoogleCallbackResponse> googleCallback(
+            @RequestHeader(value = "X-DevSphere-Tab", required = false) UUID tabId,
+            @RequestHeader(value = "X-DevSphere-Remember", defaultValue = "false") boolean rememberMe,
             @RequestParam(value = "code", required = false) String code,
             @RequestParam(value = "state", required = false) String state) {
-        OAuthService.GoogleLoginResult result = oauthService.completeGoogleCallback(code, state);
-        ResponseCookie refreshCookie = buildRefreshCookie(result.refreshToken(), result.refreshExpiresAt());
+        OAuthService.GoogleLoginResult result = oauthService.completeGoogleCallback(code, state,
+                new SessionService.Persistence(rememberMe, tabId));
+        ResponseCookie refreshCookie = SessionController.buildRefreshCookie(result.refreshToken(), result.refreshExpiresAt(), rememberMe);
         GoogleCallbackResponse body = new GoogleCallbackResponse(
                 result.accessToken(),
                 result.expiresAt(),
@@ -131,16 +132,5 @@ public class OAuthController {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                 .cacheControl(CacheControl.noStore())
                 .body(problem);
-    }
-
-    private static ResponseCookie buildRefreshCookie(String tokenValue, Instant expiresAt) {
-        long maxAgeSeconds = Math.max(0, Duration.between(Instant.now(), expiresAt).toSeconds());
-        return ResponseCookie.from(REFRESH_COOKIE_NAME, tokenValue)
-                .httpOnly(true)
-                .secure(true)
-                .sameSite("Lax")
-                .path(AUTH_PATH)
-                .maxAge(maxAgeSeconds)
-                .build();
     }
 }

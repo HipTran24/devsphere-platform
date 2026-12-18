@@ -2,8 +2,44 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { clearAccessToken, setAccessToken } from "../src/lib/api-client.js";
 import {
-    displayDate, downloadReport, mergeMessages, projectToolsAccess, projectToolsPath, reportTitle, selectHeadEvidence,
+    displayDate, downloadReport, gitReviewType, mergeMessages, projectToolsAccess, projectToolsPath, reportTitle, selectHeadEvidence,
 } from "../src/features/project/tools/tools-api.js";
+import {
+    PROJECT_SPECIALTY_PRESETS,
+    defaultSpecialtyForRole,
+    resolveMemberPosition,
+    resolveRoleBadgeLabel,
+} from "../src/features/project/shared/project-specialties.js";
+
+test("project specialty helpers resolve member position, role badge, and join presets", () => {
+    assert.equal(PROJECT_SPECIALTY_PRESETS.includes("QA Testing"), true);
+    assert.equal(PROJECT_SPECIALTY_PRESETS.includes("DevOps"), true);
+    assert.equal(PROJECT_SPECIALTY_PRESETS.includes("DEV"), true);
+    assert.equal(PROJECT_SPECIALTY_PRESETS.includes("AI Engineer"), true);
+    assert.equal(resolveMemberPosition({ positions: { DEVELOPER: "AI Engineer" } }), "AI Engineer");
+    assert.equal(resolveMemberPosition({ positionName: "DevOps" }), "DevOps");
+    assert.equal(resolveRoleBadgeLabel({ roles: ["PM"], position: "Ignored" }), "Project Manager");
+    assert.equal(resolveRoleBadgeLabel({ roles: ["DEVELOPER"], position: "QA Testing" }), "QA Testing");
+    assert.equal(resolveRoleBadgeLabel({ roles: ["CLIENT"] }), "Client");
+    assert.equal(defaultSpecialtyForRole("QA"), "QA Testing");
+    assert.equal(defaultSpecialtyForRole("DEVELOPER"), "DEV");
+});
+
+test("GitHub AI follows contribution access and the selected activity revision", () => {
+    const commit = { id: "activity", kind: "COMMIT", commitSha: "a".repeat(40) };
+    const pr = { id: "pr", kind: "PULL_REQUEST", prNumber: 14, prHeadSha: "b".repeat(40) };
+    for (const role of ["PM", "DEVELOPER", "VIEWER", "PO", "QA", "BA", "SCRUM_MASTER", "CLIENT"]) {
+        const { contribute } = projectToolsAccess([role], "ws", "project", "actor");
+        const allowed = role === "PM" || role === "DEVELOPER";
+        assert.equal(gitReviewType(commit, contribute), allowed ? "PUSH_REVIEW" : null);
+        assert.equal(gitReviewType({ ...commit, kind: "BRANCH" }, contribute), allowed ? "PUSH_REVIEW" : null);
+        assert.equal(gitReviewType(pr, contribute), allowed ? "PR_REVIEW" : null);
+    }
+    assert.equal(gitReviewType({ ...commit, kind: "HUMAN_REVIEW" }, true), null);
+    assert.equal(gitReviewType({ ...commit, commitSha: "0".repeat(40) }, true), null);
+    assert.equal(gitReviewType({ ...pr, prHeadSha: null, commitSha: commit.commitSha }, true), null);
+    assert.equal(gitReviewType({ ...pr, prNumber: null }, true), null);
+});
 
 test("project tool access requires internal membership and complete scope", () => {
     assert.equal(projectToolsAccess(["PM"], "ws", "project", undefined).read, false);

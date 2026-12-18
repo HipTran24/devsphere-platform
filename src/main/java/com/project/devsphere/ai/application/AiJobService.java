@@ -66,6 +66,11 @@ public class AiJobService {
                 ? new LinkedHashMap<>(request.inputRefs())
                 : new LinkedHashMap<>(Map.of("schemaVersion", 1));
 
+        if (ProjectAiAction.VERSION.equals(promptVersion)
+                || "PROJECT_ACTION".equals(inputRefs.get("source"))
+                || "PROJECT_AI_ASSISTANT".equals(inputRefs.get("source"))) {
+            throw AiException.invalidInput("Reserved AI job provenance");
+        }
         Map<String, Object> routeSnapshot = new LinkedHashMap<>();
         routeSnapshot.put("schemaVersion", 1);
         routeSnapshot.put("route", jobType.name());
@@ -109,6 +114,7 @@ public class AiJobService {
         AiJob job = aiJobRepository.findByIdAndProjectId(jobId, projectId)
                 .orElseThrow(() -> AiException.notFound("AI Job not found: " + jobId));
 
+        ProjectAiAction.requireManualJob(job);
         if (request == null || request.outputJson() == null) {
             throw AiException.invalidInput("outputJson must not be null");
         }
@@ -133,12 +139,13 @@ public class AiJobService {
             UUID projectId,
             UUID jobId) {
 
-        accessPolicy.requireAnyProjectRole(
+        var scope = accessPolicy.requireAnyProjectRole(
                 principal, workspaceId, projectId, Set.of(ProjectRole.PM, ProjectRole.DEVELOPER, ProjectRole.VIEWER));
 
         AiJob job = aiJobRepository.findByIdAndProjectId(jobId, projectId)
                 .orElseThrow(() -> AiException.notFound("AI Job not found: " + jobId));
 
+        if (!ProjectAiAction.readable(job, scope)) throw AiException.notFound("AI job not found");
         return AiJobResponse.from(job);
     }
 
@@ -148,11 +155,12 @@ public class AiJobService {
             UUID workspaceId,
             UUID projectId) {
 
-        accessPolicy.requireAnyProjectRole(
+        var scope = accessPolicy.requireAnyProjectRole(
                 principal, workspaceId, projectId, Set.of(ProjectRole.PM, ProjectRole.DEVELOPER, ProjectRole.VIEWER));
 
         return aiJobRepository.findAllByProjectId(projectId, PageRequest.of(0, 100, Sort.by(Sort.Direction.DESC, "createdAt")))
                 .stream()
+                .filter(job -> ProjectAiAction.readable(job, scope))
                 .map(AiJobResponse::from)
                 .toList();
     }

@@ -3,7 +3,8 @@
 import { useCallback, useMemo, useState } from "react";
 import Link from "next/link";
 import { projectHref } from "../project-routes";
-import { CalendarRange, CircleAlert, ClipboardList, LoaderCircle, LockKeyhole, RefreshCw, Search } from "lucide-react";
+import { CalendarRange, CircleAlert, ClipboardList, ExternalLink, LoaderCircle, LockKeyhole, RefreshCw, Search } from "lucide-react";
+import EdgeDetailDrawer, { EdgeDetailStage } from "../../../components/ui/EdgeDetailDrawer";
 import { useLocale } from "../../appearance/LocaleProvider";
 import { apiFetch } from "../../../lib/api-client";
 import useRefreshableResource from "../../../hooks/useRefreshableResource";
@@ -37,8 +38,13 @@ function ActiveSchedule({ path, role, planningHref, slug }) {
     const [search, setSearch] = useState("");
     const [filter, setFilter] = useState("");
     const [zoom, setZoom] = useState("fit");
-    const [nowMs] = useState(() => Date.now());
-    const load = useCallback((signal) => apiFetch(path, { signal, cache: "no-store", redirect: "error" }), [path]);
+    const [selectedId, setSelectedId] = useState(null);
+    const [nowMs, setNowMs] = useState(() => Date.now());
+    const load = useCallback(async (signal) => {
+        const schedule = await apiFetch(path, { signal, cache: "no-store", redirect: "error" });
+        if (!signal.aborted) setNowMs(Date.now());
+        return schedule;
+    }, [path]);
     const result = useRefreshableResource(load);
     const status = result.error?.status;
     const unavailable = status === 403 || status === 404;
@@ -56,57 +62,118 @@ function ActiveSchedule({ path, role, planningHref, slug }) {
         }, { total: 0, inProgress: 0, frozen: 0, overdue: 0 });
     }, [result.data?.entries, nowMs]);
 
+    const selectedEntry = useMemo(
+        () => (result.data?.entries ?? []).find((entry) => entry.workItemId === selectedId) ?? null,
+        [result.data?.entries, selectedId],
+    );
+    const langTag = locale === "vi" ? "vi-VN" : "en-GB";
+    const detailFormatter = useMemo(
+        () => (displayTimeZone ? new Intl.DateTimeFormat(langTag, { dateStyle: "medium", timeStyle: "short", timeZone: displayTimeZone }) : null),
+        [displayTimeZone, langTag],
+    );
+
     return (
         <main className={styles.schedule} id="main-content" tabIndex={-1} aria-labelledby="active-schedule-title">
-            <header className={styles.heading}>
-                <div>
-                    <div className={styles.titleRow}>
-                        <h1 id="active-schedule-title">{t("Gantt")}</h1>
-                        <span className={styles.roleTag} data-role={role}>
-                            {t(role === "PM" ? "Full project schedule (PM)" : "My assigned schedule (Developer)")}
-                        </span>
+            <EdgeDetailStage open={Boolean(selectedEntry)} wide>
+                <header className={styles.heading}>
+                    <div>
+                        <div className={styles.titleRow}>
+                            <h1 id="active-schedule-title">{t("Gantt")}</h1>
+                            <span className={styles.roleTag} data-role={role}>
+                                {t(role === "PM" ? "Full project schedule (PM)" : "My assigned schedule (Developer)")}
+                            </span>
+                        </div>
+                        {hasVersion && <p>{t("Schedule version {number} · {timeZone}", {
+                            number: formatNumber(result.data.scheduleVersion.number),
+                            timeZone: displayTimeZone,
+                        })}</p>}
                     </div>
-                    {hasVersion && <p>{t("Schedule version {number} · {timeZone}", {
-                        number: formatNumber(result.data.scheduleVersion.number),
-                        timeZone: displayTimeZone,
-                    })}</p>}
-                </div>
-                <div className={styles.actions}>
-                    {planningHref && !unavailable && <Link href={planningHref}>{t("Open planning")}</Link>}
-                    <button type="button" onClick={result.reload} disabled={result.loading || unavailable}><RefreshCw size={16} aria-hidden="true" /> {t("Refresh")}</button>
-                </div>
-            </header>
-            {hasVersion && result.data.entries.length > 0 && (
-                <section className={styles.summaryRow} aria-label={t("Schedule metrics")}>
-                    <article className={styles.summaryCard}><ClipboardList size={18} aria-hidden="true" /><span>{t("Scheduled tasks")}</span><strong>{formatNumber(summary.total)}</strong></article>
-                    <article className={styles.summaryCard}><LoaderCircle size={18} aria-hidden="true" /><span>{t("In progress")}</span><strong>{formatNumber(summary.inProgress)}</strong></article>
-                    <article className={styles.summaryCard}><LockKeyhole size={18} aria-hidden="true" /><span>{t("Frozen dates")}</span><strong>{formatNumber(summary.frozen)}</strong></article>
-                    <article className={styles.summaryCard} data-alert={summary.overdue > 0}><CircleAlert size={18} aria-hidden="true" /><span>{t("Overdue")}</span><strong>{formatNumber(summary.overdue)}</strong></article>
-                </section>
-            )}
-            {result.loading ? <LoadingState variant="list" label={t("Loading schedule…")} /> : result.error ? (
-                <ErrorState compact title={t(status === 403 ? "Schedule access denied" : "Could not load the schedule")}
-                    message={t(status === 401 ? "Sign in again to view your schedule." : unavailable
-                        ? "The schedule is unavailable with your current project access."
-                        : status === 429 ? "Too many requests. Wait briefly before trying again."
-                        : "Check your connection and try again.")}
-                    onRetry={unavailable || status === 401 ? undefined : result.reload} />
-            ) : !hasVersion ? (
-                <EmptyState compact icon={CalendarRange} title={t("No active schedule")}
-                    description={t(role === "PM" ? "Apply an approved plan to schedule project tasks." : "An applied plan will show your scheduled tasks here.")} />
-            ) : result.data.entries.length === 0 ? (
-                <EmptyState compact icon={CalendarRange}
-                    title={t(role === "PM" ? "No scheduled tasks" : "No scheduled tasks assigned to you")}
-                    description={t(role === "PM" ? "The active schedule has no visible work items." : "Tasks appear here when they are assigned to you in the active schedule.")} />
-            ) : (
-                <ScheduleTable entries={result.data.entries} timeZone={displayTimeZone} locale={locale} nowMs={nowMs}
-                    search={search} setSearch={setSearch} filter={filter} setFilter={setFilter} zoom={zoom} setZoom={setZoom} slug={slug} />
-            )}
+                    <div className={styles.actions}>
+                        {planningHref && !unavailable && <Link href={planningHref}>{t("Open planning")}</Link>}
+                        <button type="button" onClick={result.reload} disabled={result.loading || unavailable}><RefreshCw size={16} aria-hidden="true" /> {t("Refresh")}</button>
+                    </div>
+                </header>
+                {hasVersion && result.data.entries.length > 0 && (
+                    <section className={styles.summaryRow} aria-label={t("Schedule metrics")}>
+                        <article className={styles.summaryCard}><ClipboardList size={18} aria-hidden="true" /><span>{t("Scheduled tasks")}</span><strong>{formatNumber(summary.total)}</strong></article>
+                        <article className={styles.summaryCard}><LoaderCircle size={18} aria-hidden="true" /><span>{t("In progress")}</span><strong>{formatNumber(summary.inProgress)}</strong></article>
+                        <article className={styles.summaryCard}><LockKeyhole size={18} aria-hidden="true" /><span>{t("Frozen dates")}</span><strong>{formatNumber(summary.frozen)}</strong></article>
+                        <article className={styles.summaryCard} data-alert={summary.overdue > 0}><CircleAlert size={18} aria-hidden="true" /><span>{t("Overdue")}</span><strong>{formatNumber(summary.overdue)}</strong></article>
+                    </section>
+                )}
+                {result.loading ? <LoadingState variant="list" label={t("Loading schedule…")} /> : result.error ? (
+                    <ErrorState compact title={t(status === 403 ? "Schedule access denied" : "Could not load the schedule")}
+                        message={t(status === 401 ? "Sign in again to view your schedule." : unavailable
+                            ? "The schedule is unavailable with your current project access."
+                            : status === 429 ? "Too many requests. Wait briefly before trying again."
+                            : "Check your connection and try again.")}
+                        onRetry={unavailable || status === 401 ? undefined : result.reload} />
+                ) : !hasVersion ? (
+                    <EmptyState compact icon={CalendarRange} title={t("No active schedule")}
+                        description={t(role === "PM" ? "Apply an approved plan to schedule project tasks." : "An applied plan will show your scheduled tasks here.")} />
+                ) : result.data.entries.length === 0 ? (
+                    <EmptyState compact icon={CalendarRange}
+                        title={t(role === "PM" ? "No scheduled tasks" : "No scheduled tasks assigned to you")}
+                        description={t(role === "PM" ? "The active schedule has no visible work items." : "Tasks appear here when they are assigned to you in the active schedule.")} />
+                ) : (
+                    <ScheduleTable entries={result.data.entries} timeZone={displayTimeZone} locale={locale} nowMs={nowMs}
+                        search={search} setSearch={setSearch} filter={filter} setFilter={setFilter} zoom={zoom} setZoom={setZoom} slug={slug}
+                        selectedId={selectedId} onSelect={(id) => setSelectedId((prev) => (prev === id ? null : id))} />
+                )}
+
+                <EdgeDetailDrawer
+                    open={Boolean(selectedEntry)}
+                    onClose={() => setSelectedId(null)}
+                    badge={selectedEntry?.itemKey || t("Gantt")}
+                    caption={t("Scheduled block details")}
+                    ariaLabel="Scheduled task details panel"
+                >
+                    {selectedEntry && (
+                        <section className={styles.scheduleDrawer} aria-label={t("Scheduled block details")}>
+                            <h2>{selectedEntry.title}</h2>
+                            <dl className={styles.scheduleMetaList}>
+                                <div>
+                                    <dt>{t("Work item")}</dt>
+                                    <dd>{selectedEntry.itemKey}</dd>
+                                </div>
+                                <div>
+                                    <dt>{t("Status")}</dt>
+                                    <dd>{t(scheduleStatus(selectedEntry.status))}</dd>
+                                </div>
+                                <div>
+                                    <dt>{t("Scheduled start")}</dt>
+                                    <dd>{detailFormatter ? scheduleDate(selectedEntry.startAt, detailFormatter) : selectedEntry.startAt}</dd>
+                                </div>
+                                <div>
+                                    <dt>{t("Scheduled finish")}</dt>
+                                    <dd>{detailFormatter ? scheduleDate(selectedEntry.finishAt, detailFormatter) : selectedEntry.finishAt}</dd>
+                                </div>
+                                {selectedEntry.remainingMinutesSnapshot != null && (
+                                    <div>
+                                        <dt>{t("Remaining estimate")}</dt>
+                                        <dd>{formatNumber(selectedEntry.remainingMinutesSnapshot)} min</dd>
+                                    </div>
+                                )}
+                                <div>
+                                    <dt>{t("Schedule lock")}</dt>
+                                    <dd>{t(selectedEntry.frozen ? "Dates frozen" : "Flexible")}</dd>
+                                </div>
+                            </dl>
+                            {slug && (
+                                <Link className={styles.backlogActionLink} href={projectHref(slug, "backlog", { task: selectedEntry.workItemId })}>
+                                    <span>{t("Open in Backlog")}</span>
+                                    <ExternalLink size={15} aria-hidden="true" />
+                                </Link>
+                            )}
+                        </section>
+                    )}
+                </EdgeDetailDrawer>
+            </EdgeDetailStage>
         </main>
     );
 }
 
-function ScheduleTable({ entries, timeZone, locale, nowMs, search, setSearch, filter, setFilter, zoom, setZoom, slug }) {
+function ScheduleTable({ entries, timeZone, locale, nowMs, search, setSearch, filter, setFilter, zoom, setZoom, slug, selectedId, onSelect }) {
     const { t } = useLocale();
     const rows = useMemo(() => filterScheduleEntries(entries, filter, search), [entries, filter, search]);
     const axis = useMemo(() => activeScheduleAxis(entries), [entries]);
@@ -173,7 +240,17 @@ function ScheduleTable({ entries, timeZone, locale, nowMs, search, setSearch, fi
                         </thead>
                         <tbody>
                             {rows.map((entry) => (
-                                <tr key={entry.workItemId} data-done={entry.status === "DONE"} data-status={entry.status}>
+                                <tr
+                                    key={entry.workItemId}
+                                    className={styles.scheduleRow}
+                                    data-done={entry.status === "DONE"}
+                                    data-status={entry.status}
+                                    data-selected={selectedId === entry.workItemId ? "true" : undefined}
+                                    onClick={(event) => {
+                                        if (event.target.closest("a")) return;
+                                        onSelect?.(entry.workItemId);
+                                    }}
+                                >
                                     <th scope="row"><small>{entry.itemKey}</small><strong>{slug
                                         ? <Link href={projectHref(slug, "backlog", { task: entry.workItemId })}>{entry.title}</Link>
                                         : entry.title}</strong></th>

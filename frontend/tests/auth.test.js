@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { registrationErrorMessage, resolveSignInEmail, validateEmail, validateLogin, validateRegistration } from "../src/features/auth/validation.js";
+import { registrationErrorMessage, resolveSignInEmail, validateEmail, validateLogin, validateNewPassword, validateRegistration } from "../src/features/auth/validation.js";
 
 test("registration summary prioritizes missing inputs before invalid values and terms", () => {
     const values = { displayName: "", email: "", password: "short", confirmPassword: "other" };
@@ -235,4 +235,85 @@ test("mail flow storage accepts only matching mode and keeps reset grants in mem
     assert.ok([...storage.values()].every(value => !value.includes("synthetic-grant")));
     saveAuthFlow({ mode: "real", stage: "password", resetGrantId: "expired", expiresAt: Date.now() - 1 });
     assert.equal(getAuthFlow("real"), null);
+});
+
+test("new passwords count Unicode code points across registration and recovery", () => {
+    for (const size of [11, 12, 128, 129]) {
+        const password = "🪐".repeat(size);
+        const values = { email: "person@example.test", displayName: "Test", terms: "on", password, confirmPassword: password };
+        const expected = size < 12 ? "Use at least 12 characters." : size > 128 ? "Use no more than 128 characters." : undefined;
+        assert.equal(validateRegistration(values).password, expected);
+        assert.equal(validateNewPassword(values).password, expected);
+        assert.equal(Boolean(validateLogin(values).password), size > 128);
+    }
+});
+
+test("a failed or incomplete profile after sign-in discards the provisional session", async t => {
+    const originalEnvironment = process.env.NODE_ENV;
+    process.env.NODE_ENV = "production";
+    const api = await import("../src/features/auth/api.js?test=unconfirmed-login");
+    const client = await import("../src/lib/api-client.js");
+    const marker = await import("../src/lib/sign-out-marker.js");
+    t.after(() => {
+        marker.forgetSignOut();
+        client.clearAccessToken();
+        client.clearCsrfCache();
+        if (originalEnvironment === undefined) delete process.env.NODE_ENV;
+        else process.env.NODE_ENV = originalEnvironment;
+    });
+    const replies = [Response.json({}, { status: 503 }), Response.json({ userId: "no-role" }), Response.json({ systemRole: "ADMIN" })];
+    let logoutCount = 0;
+    const rememberChoices = [];
+    t.mock.method(globalThis, "fetch", async (url, options) => {
+        if (url.endsWith("/csrf")) return Response.json({ headerName: "X-CSRF-TOKEN", token: crypto.randomUUID() });
+        if (url.endsWith("/login")) {
+            rememberChoices.push(JSON.parse(options.body).rememberMe);
+            return Response.json({ accessToken: crypto.randomUUID(), expiresAt: new Date(Date.now() + 60000) });
+        }
+        if (url.endsWith("/me")) return replies.shift();
+        if (url.endsWith("/logout")) {
+            logoutCount++;
+            return new Response(null, { status: logoutCount === 1 ? 503 : 204 });
+        }
+        throw new Error("Unexpected authentication request");
+    });
+    for (const rememberMe of [false, true, false]) {
+        marker.forgetSignOut();
+        await assert.rejects(api.loginAccount({ email: "user@example.test", password: crypto.randomUUID(), rememberMe }),
+            { code: "PROFILE_UNAVAILABLE" });
+        assert.equal(client.getAccessToken(), null);
+        assert.equal(marker.hasSignedOut(), true);
+    }
+    assert.deepEqual(rememberChoices, [false, true, false]);
+    assert.equal(logoutCount, 3);
+    assert.equal(replies.length, 0);
+});
+
+test("a successful /me retry keeps the rotated session instead of restoring the old token", async t => {
+    const originalEnvironment = process.env.NODE_ENV;
+    process.env.NODE_ENV = "production";
+    const api = await import("../src/features/auth/api.js?test=rotated-profile");
+    const client = await import("../src/lib/api-client.js");
+    const marker = await import("../src/lib/sign-out-marker.js");
+    marker.forgetSignOut();
+    t.after(() => {
+        client.clearAccessToken();
+        client.clearCsrfCache();
+        if (originalEnvironment === undefined) delete process.env.NODE_ENV;
+        else process.env.NODE_ENV = originalEnvironment;
+    });
+    const rotated = crypto.randomUUID();
+    let attempts = 0;
+    t.mock.method(globalThis, "fetch", async url => {
+        if (url.endsWith("/csrf")) return Response.json({ headerName: "X-CSRF-TOKEN", token: crypto.randomUUID() });
+        if (url.endsWith("/login")) return Response.json({ accessToken: crypto.randomUUID(), expiresAt: new Date(Date.now() + 60000) });
+        if (url.endsWith("/refresh")) return Response.json({ accessToken: rotated, expiresAt: new Date(Date.now() + 60000) });
+        if (url.endsWith("/me")) return ++attempts === 1 ? Response.json({}, { status: 401 })
+            : Response.json({ userId: "user", displayName: "Test", systemRole: "ADMIN" });
+        throw new Error("Unexpected authentication request");
+    });
+    const confirmed = await api.loginAccount({ email: "user@example.test", password: crypto.randomUUID() });
+    assert.equal(attempts, 2);
+    assert.equal(confirmed.user.systemRole, "ADMIN");
+    assert.equal(confirmed.accessToken, rotated);
 });

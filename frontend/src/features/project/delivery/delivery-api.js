@@ -12,6 +12,7 @@ export function projectDeliveryApi(workspaceId, projectId) {
     const itemPath = ({ id }) => `/work-items/${id}`;
 
     return {
+        scope: `/api/v1/workspaces/${workspaceId}/projects/${projectId}`,
         requirements: (signal) => fetchRequirements(...scope, { signal }),
         requirement: (id, signal) => getRequirement(...scope, id, { signal }),
         createRequirement: (fields) => createRequirement(...scope, fields),

@@ -20,6 +20,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -57,6 +60,7 @@ public class AttachmentService {
     private final StorageProvider storageProvider;
     private final JdbcTemplate jdbcTemplate;
     private final StorageObjectClient storageObjectClient;
+    private final AttachmentScanner scanner;
     private final S3StorageProperties s3StorageProperties;
     private final TransactionTemplate readTxTemplate;
     private final TransactionTemplate writeTxTemplate;
@@ -67,7 +71,7 @@ public class AttachmentService {
             StorageProvider storageProvider,
             JdbcTemplate jdbcTemplate) {
         this(attachmentRepository, accessPolicy, storageProvider, jdbcTemplate,
-                (StorageObjectClient) null, null, null);
+                (StorageObjectClient) null, null, null, null);
     }
 
     public AttachmentService(
@@ -77,7 +81,9 @@ public class AttachmentService {
             JdbcTemplate jdbcTemplate,
             StorageObjectClient storageObjectClient,
             S3StorageProperties s3StorageProperties,
-            TransactionTemplate transactionTemplate) {
+            TransactionTemplate transactionTemplate,
+            AttachmentScanner scanner) {
+        this.scanner = scanner;
         this.attachmentRepository = Objects.requireNonNull(attachmentRepository, "attachmentRepository must not be null");
         this.accessPolicy = Objects.requireNonNull(accessPolicy, "accessPolicy must not be null");
         this.storageProvider = Objects.requireNonNull(storageProvider, "storageProvider must not be null");
@@ -103,7 +109,8 @@ public class AttachmentService {
             JdbcTemplate jdbcTemplate,
             ObjectProvider<StorageObjectClient> storageObjectClientProvider,
             ObjectProvider<S3StorageProperties> s3StoragePropertiesProvider,
-            ObjectProvider<TransactionTemplate> transactionTemplateProvider) {
+            ObjectProvider<TransactionTemplate> transactionTemplateProvider,
+            AttachmentScanner scanner) {
         this(
                 attachmentRepository,
                 accessPolicy,
@@ -111,7 +118,7 @@ public class AttachmentService {
                 jdbcTemplate,
                 storageObjectClientProvider != null ? storageObjectClientProvider.getIfAvailable() : null,
                 s3StoragePropertiesProvider != null ? s3StoragePropertiesProvider.getIfAvailable() : null,
-                transactionTemplateProvider != null ? transactionTemplateProvider.getIfAvailable() : null
+                transactionTemplateProvider != null ? transactionTemplateProvider.getIfAvailable() : null, scanner
         );
     }
 
@@ -240,10 +247,10 @@ public class AttachmentService {
         );
     }
 
-    /**
-     * Confirms an uploaded attachment. When {@code mode=aws} and {@code verifyOnConfirm=true},
-     * object existence is checked via HTTP {@code HEAD} strictly outside any DB transaction.
-     */
+    private record UploadSnapshot(String key, String sha256, long size, String contentType, Long version) {}
+
+    /** Read, scan and publish a private copy outside the DB transaction. A replay of
+     * the original signed PUT cannot replace bytes on the verified key. */
     public Attachment confirmUpload(
             SessionService.Principal principal,
             UUID workspaceId,
@@ -251,58 +258,85 @@ public class AttachmentService {
             UUID attachmentId,
             Attachment.Visibility targetVisibility) {
 
-        String verificationUrl = inReadTx(() -> {
+        UploadSnapshot upload = inReadTx(() -> {
             ProjectScope scope = accessPolicy.requireProjectMember(principal, workspaceId, projectId);
-
-            Attachment attachment = attachmentRepository.findByIdAndWorkspaceIdAndProjectId(attachmentId, workspaceId, projectId)
-                    .orElseThrow(() -> StorageException.attachmentNotFound("Attachment not found: " + attachmentId));
-
-            if (attachment.getDeletedAt() != null) {
-                throw StorageException.attachmentNotFound("Attachment has been deleted: " + attachmentId);
-            }
-
+            Attachment attachment = findLive(attachmentId, workspaceId, projectId);
             requireConfirmation(attachment, scope, targetVisibility);
-            if (attachment.getKind() == Attachment.Kind.CHAT_FILE && attachment.getScanStatus() == Attachment.ScanStatus.CLEAN) {
-                return null;
-            }
-            if (shouldVerifyRemoteObject()) {
-                return storageProvider.generatePresignedHeadUrl(attachment.getStorageKey(), PRESIGNED_EXPIRY_SECONDS);
-            }
-            return null;
+            if (attachment.getScanStatus() == Attachment.ScanStatus.CLEAN) return null;
+            return new UploadSnapshot(attachment.getStorageKey(), attachment.getSha256(),
+                    attachment.getFileSize(), attachment.getContentType(), attachment.getVersion());
         });
 
-        if (verificationUrl != null) {
-            boolean exists = storageObjectClient.verifyObjectExists(verificationUrl);
-            if (!exists) {
-                throw StorageException.storageObjectMissing(
-                        "Uploaded object not found in storage for attachment: " + attachmentId);
+        boolean clean = true;
+        String publishedKey = null;
+        if (upload != null) {
+            if (storageObjectClient == null || scanner == null) {
+                throw StorageException.storageUnavailable("File verification unavailable");
+            }
+            if (shouldVerifyRemoteObject() && !storageObjectClient.verifyObjectExists(
+                    storageProvider.generatePresignedHeadUrl(upload.key(), PRESIGNED_EXPIRY_SECONDS))) {
+                throw StorageException.storageObjectMissing("Uploaded object not found");
+            }
+            if (upload.size() < 0 || upload.size() > MAX_FILE_SIZE) {
+                throw StorageException.invalidFileSize("Invalid declared size");
+            }
+            byte[] bytes = storageObjectClient.readObject(
+                    storageProvider.generatePresignedDownloadUrl(upload.key(), PRESIGNED_EXPIRY_SECONDS),
+                    Math.toIntExact(upload.size()));
+            if (bytes.length != upload.size()) {
+                throw StorageException.invalidFileSize("Uploaded size differs from the declared size");
+            }
+            if (!sha256(bytes).equals(upload.sha256())) {
+                throw StorageException.invalidChecksum("Uploaded checksum differs from the declared checksum");
+            }
+            clean = scanner.isClean(bytes);
+            if (clean) {
+                String filename = upload.key().substring(upload.key().lastIndexOf('/') + 1);
+                publishedKey = "workspaces/" + workspaceId + "/projects/" + projectId
+                        + "/attachments/" + UUID.randomUUID() + "/" + filename;
+                storageObjectClient.uploadObject(storageProvider.generatePresignedUploadUrl(
+                        publishedKey, upload.contentType(), PRESIGNED_EXPIRY_SECONDS), bytes, upload.contentType());
             }
         }
-
-        return inWriteTx(() -> {
+        final String verifiedKey = publishedKey;
+        final boolean accepted = clean;
+        Attachment result = inWriteTx(() -> {
             ProjectScope scope = accessPolicy.requireProjectMember(principal, workspaceId, projectId);
-
-            Attachment attachment = attachmentRepository.findByIdAndWorkspaceIdAndProjectId(attachmentId, workspaceId, projectId)
-                    .orElseThrow(() -> StorageException.attachmentNotFound("Attachment not found: " + attachmentId));
-
-            if (attachment.getDeletedAt() != null) {
-                throw StorageException.attachmentNotFound("Attachment has been deleted: " + attachmentId);
-            }
-
+            Attachment attachment = findLive(attachmentId, workspaceId, projectId);
             requireConfirmation(attachment, scope, targetVisibility);
-            if (attachment.getKind() == Attachment.Kind.CHAT_FILE && attachment.getScanStatus() == Attachment.ScanStatus.CLEAN) {
-                return attachment;
+            if (attachment.getScanStatus() != Attachment.ScanStatus.CLEAN) {
+                if (upload == null || !Objects.equals(attachment.getVersion(), upload.version())
+                        || !attachment.getStorageKey().equals(upload.key())) {
+                    throw StorageException.attachmentNotClean("Attachment changed during verification");
+                }
+                if (!accepted) {
+                    attachment.setScanStatus(Attachment.ScanStatus.REJECTED);
+                    return attachmentRepository.save(attachment);
+                }
+                attachment.setStorageKey(verifiedKey);
+                attachment.setScanStatus(Attachment.ScanStatus.CLEAN);
             }
-            // Transition scan_status to CLEAN
-            attachment.setScanStatus(Attachment.ScanStatus.CLEAN);
-
-            // Update visibility if requested
-            if (targetVisibility != null) {
-                attachment.setVisibility(targetVisibility);
-            }
-
+            if (targetVisibility != null) attachment.setVisibility(targetVisibility);
             return attachmentRepository.save(attachment);
         });
+        if (result.getScanStatus() != Attachment.ScanStatus.CLEAN) {
+            throw StorageException.attachmentNotClean("Attachment rejected by scanner");
+        }
+        return result;
+    }
+
+    private Attachment findLive(UUID attachmentId, UUID workspaceId, UUID projectId) {
+        return attachmentRepository.findByIdAndWorkspaceIdAndProjectId(attachmentId, workspaceId, projectId)
+                .filter(attachment -> attachment.getDeletedAt() == null)
+                .orElseThrow(() -> StorageException.attachmentNotFound("Attachment not found: " + attachmentId));
+    }
+
+    private static String sha256(byte[] bytes) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException(impossible);
+        }
     }
 
     public Attachment confirmUpload(
@@ -387,13 +421,13 @@ public class AttachmentService {
 
         if (attachment.getKind() == Attachment.Kind.CHAT_FILE) {
             requireChatMessage(scope, attachment.getChatMessageId(), false);
-            if (attachment.getScanStatus() != Attachment.ScanStatus.CLEAN) {
-                throw StorageException.attachmentNotClean("Chat attachment has not been confirmed");
-            }
         } else {
             requireDownloadVisibility(scope, attachment);
         }
 
+        if (attachment.getScanStatus() != Attachment.ScanStatus.CLEAN) {
+            throw StorageException.attachmentNotClean("Attachment security scan is not CLEAN");
+        }
         String downloadUrl = storageProvider.generatePresignedDownloadUrl(attachment.getStorageKey(), PRESIGNED_EXPIRY_SECONDS);
 
         return new DownloadAttachmentResponse(
@@ -472,10 +506,6 @@ public class AttachmentService {
         if (isClientOnly) {
             if (attachment.getVisibility() == Attachment.Visibility.INTERNAL) {
                 throw StorageException.accessDenied("CLIENT role cannot access INTERNAL attachments");
-            }
-            if (attachment.getVisibility() == Attachment.Visibility.CLIENT_SHARED &&
-                    attachment.getScanStatus() != Attachment.ScanStatus.CLEAN) {
-                throw StorageException.attachmentNotClean("Attachment security scan is not CLEAN");
             }
         }
 

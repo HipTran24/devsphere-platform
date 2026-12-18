@@ -1,17 +1,39 @@
 "use client";
 
 import { useState } from "react";
+import { Calendar, CalendarOff, Clock, Gauge, Sparkles, UserCheck, Users } from "lucide-react";
+import { avatarInitials } from "../../lib/avatar";
 import { useLocale } from "../appearance/LocaleProvider";
 import { apiFetch } from "../../lib/api-client";
+import { resolveMemberPosition, resolveRoleBadgeLabel } from "../project/shared/project-specialties";
 import useAction from "./useAction";
 import useResource from "./useResource";
 import { ActionResult, displayDate, projectPath, ResourceState } from "./WorkflowState";
+import { formatLocaleDate } from "../appearance/locale";
 import styles from "./Governance.module.css";
 
 const weekdays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const shortWeekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
 function minute(value) {
     const [hours, minutes] = value.split(":").map(Number);
     return hours * 60 + minutes;
+}
+
+function formatClock(totalMinutes) {
+    if (!Number.isFinite(totalMinutes)) return "";
+    const clamped = Math.max(0, Math.min(1440, Math.round(totalMinutes)));
+    const hh = String(Math.floor(clamped / 60)).padStart(2, "0");
+    const mm = String(clamped % 60).padStart(2, "0");
+    return `${hh}:${mm}`;
+}
+
+function summarizeSlotWindow(slots = []) {
+    if (!Array.isArray(slots) || !slots.length) return "";
+    const starts = slots.map((slot) => slot.startMinute).filter(Number.isFinite);
+    const ends = slots.map((slot) => slot.endMinute).filter(Number.isFinite);
+    if (!starts.length || !ends.length) return "";
+    return `${formatClock(Math.min(...starts))} – ${formatClock(Math.max(...ends))}`;
 }
 
 function CapacityForm({ path, project, developers, refresh }) {
@@ -46,22 +68,38 @@ function CapacityForm({ path, project, developers, refresh }) {
         }, "Capacity saved.");
     }
     return <form className={styles.panel} onSubmit={save}>
-        <h2>{t("Add capacity period")}</h2>
+        <div className={styles.formCardHead}>
+            <span className={styles.formIcon} aria-hidden="true"><Gauge size={18} /></span>
+            <h2>{t("Add capacity period")}</h2>
+        </div>
         <fieldset className={styles.stack} disabled={action.pending}>
             <label>{t("Developer")}<select name="developer" required defaultValue=""><option value="">{t("Select")}</option>
                 {developers.map(({ userId, displayName, email }) => <option key={userId} value={userId}>{displayName || email || userId}</option>)}
             </select></label>
             <label>{t("Effective from")}<input name="effectiveFrom" required type="date"/></label>
-            <label>{t("Minutes per working day")}<input type="number" name="minutes" defaultValue="480" min="1" max="1440" required/></label>
-            <label>{t("Allocation percent")}<input type="number" name="allocation" defaultValue="100" min="0.01" max="100" step="0.01" required/></label>
-            <fieldset className={styles.days}><legend>{t("Working days")}</legend>
-                {weekdays.map((day, index) => <label key={day}><input type="checkbox" name="weekday" value={index + 1} defaultChecked={index < 5}/>{t(day)}</label>)}
+            <div className={styles.formGrid2}>
+                <label>{t("Minutes per working day")}<input type="number" name="minutes" defaultValue="480" min="1" max="1440" required/></label>
+                <label>{t("Allocation percent")}<input type="number" name="allocation" defaultValue="100" min="0.01" max="100" step="0.01" required/></label>
+            </div>
+            <fieldset className={styles.stack}><legend style={{ fontSize: "0.85rem", fontWeight: 600, marginBottom: "6px" }}>{t("Working days")}</legend>
+                <div className={styles.dayPickerGrid}>
+                    {weekdays.map((day, index) => (
+                        <label key={day} className={styles.dayToggle}>
+                            <input type="checkbox" name="weekday" value={index + 1} defaultChecked={index < 5}/>
+                            {t(day)}
+                        </label>
+                    ))}
+                </div>
             </fieldset>
-            <div className={styles.row}><label>{t("Local start")}<input name="start" type="time" defaultValue="09:00" required/></label>
-                <label>{t("Local end")}<input name="end" type="time" defaultValue="17:00" required/></label></div>
-            <div className={styles.row}><label>{t("Skill")}<input name="skill" maxLength={60}/></label>
-                <label>{t("Skill level")}<input name="level" type="number" min="1" max="5" defaultValue="3" required/></label></div>
-            <div><button type="submit" className="devsphere-button devsphere-button-primary">{t("Save capacity")}</button></div>
+            <div className={styles.formGrid2}>
+                <label>{t("Local start")}<input name="start" type="time" defaultValue="09:00" required/></label>
+                <label>{t("Local end")}<input name="end" type="time" defaultValue="17:00" required/></label>
+            </div>
+            <div className={styles.formGrid2}>
+                <label>{t("Skill")}<input name="skill" maxLength={60} placeholder="java, react…"/></label>
+                <label>{t("Skill level")}<input name="level" type="number" min="1" max="5" defaultValue="3" required/></label>
+            </div>
+            <div><button type="submit" className={styles.govBtnPrimary}>{t("Save capacity")}</button></div>
         </fieldset>
         {validation && <p role="alert" className={styles.error}>{t(validation)}</p>}
         <ActionResult action={action} className={styles.status} errorClassName={styles.error}/>
@@ -99,16 +137,21 @@ function TimeOffForm({ path, project, developers, records, refresh }) {
         }, "Time off recorded.");
     }
     return <form className={styles.panel} onSubmit={save}>
-        <h2>{t("Record time off")}</h2>
+        <div className={styles.formCardHead}>
+            <span className={styles.formIcon} aria-hidden="true"><CalendarOff size={18} /></span>
+            <h2>{t("Record time off")}</h2>
+        </div>
         <fieldset className={styles.stack} disabled={action.pending || !eligible.length}>
             <label>{t("Developer")}<select name="developer" required defaultValue=""><option value="">{t("Select")}</option>
                 {eligible.map(({ userId, displayName, email }) => (
                     <option key={userId} value={userId}>{displayName || email || userId}</option>
                 ))}
             </select></label>
-            <label>{t("Start date and time (UTC)")}<input name="startAt" required type="datetime-local" /></label>
-            <label>{t("End date and time (UTC)")}<input name="endAt" required type="datetime-local" /></label>
-            <div><button type="submit" className="devsphere-button devsphere-button-primary">{t("Record time off")}</button></div>
+            <div className={styles.formGrid2}>
+                <label>{t("Start date and time (UTC)")}<input name="startAt" required type="datetime-local" /></label>
+                <label>{t("End date and time (UTC)")}<input name="endAt" required type="datetime-local" /></label>
+            </div>
+            <div><button type="submit" className={styles.govBtnPrimary}>{t("Record time off")}</button></div>
         </fieldset>
         {!eligible.length && <p className={styles.muted}>{t("Add a developer capacity period first.")}</p>}
         {validation && <p role="alert" className={styles.error}>{t(validation)}</p>}
@@ -128,40 +171,216 @@ export default function ProjectCapacity({ workspaceId, projectId, userId, roles,
     const calendar = useResource(person ? path + "/resources/" + encodeURIComponent(person) + "/calendar" : null);
     const people = developers.map((member) => {
         const profile = roster.data?.find((item) => item.userId === member.userId);
-        return { ...member, displayName: profile?.displayName, email: profile?.email };
+        return {
+            ...member,
+            displayName: member.displayName || profile?.displayName,
+            email: member.email || profile?.email,
+        };
     });
+
     function refreshCapacity() {
         records.reload();
         project.reload();
         if (person) calendar.reload();
     }
+
+    const rows = records.data ?? [];
+    const configuredDeveloperIds = new Set(rows.map((item) => item.developerId));
+    const totalEffectiveMinutes = Math.round(
+        rows.reduce((sum, item) => sum + (Number(item.minutesPerDay || 0) * Number(item.allocationPct || 0)) / 100, 0),
+    );
+    const totalEffectiveHours = Math.round((totalEffectiveMinutes / 60) * 10) / 10;
+    const avgAllocation = rows.length
+        ? Math.round(rows.reduce((sum, item) => sum + Number(item.allocationPct || 0), 0) / rows.length)
+        : 0;
+    const totalTimeOff = rows.reduce((sum, item) => sum + (item.timeOff?.length || 0), 0);
+    const activeCalendarPerson = people.find((entry) => entry.userId === person);
+
     return <main className={styles.page} id="main-content" tabIndex={-1}>
-        <header className={styles.top}><div><h1>{t("Capacity")}</h1><p className={styles.muted}>{t("Working time and availability used in scheduling.")}</p></div></header>
-        <div className={styles.split}>
+        <header className={styles.top}>
+            <div>
+                <h1>{t("Capacity")}</h1>
+                <p className={styles.muted}>{t("Working time and availability used in scheduling.")}</p>
+            </div>
+        </header>
+
+        {records.data && (
+            <section className={styles.summaryGrid} aria-label={t("Capacity")}>
+                <article className={styles.summaryTile} data-accent="brand">
+                    <span className={styles.summaryLabel}>{t("Scheduled developers")}<Users size={16} aria-hidden="true" /></span>
+                    <strong className={styles.summaryValue}>
+                        {formatNumber(configuredDeveloperIds.size)} / {formatNumber(Math.max(people.length, configuredDeveloperIds.size))}
+                    </strong>
+                    <span className={styles.summarySub}>{t("Eligible for scheduling")}</span>
+                </article>
+                <article className={styles.summaryTile}>
+                    <span className={styles.summaryLabel}>{t("Daily team capacity")}<Clock size={16} aria-hidden="true" /></span>
+                    <strong className={styles.summaryValue}>{t("{hours}h / day", { hours: formatNumber(totalEffectiveHours) })}</strong>
+                    <span className={styles.summarySub}>{t("{minutes} min / day", { minutes: formatNumber(totalEffectiveMinutes) })}</span>
+                </article>
+                <article className={styles.summaryTile} data-accent="good">
+                    <span className={styles.summaryLabel}>{t("Average allocation")}<UserCheck size={16} aria-hidden="true" /></span>
+                    <strong className={styles.summaryValue}>{formatNumber(avgAllocation)}%</strong>
+                    <div className={styles.miniBarTrack} aria-hidden="true">
+                        <div className={styles.miniBarFill} style={{ width: `${Math.min(100, avgAllocation)}%` }} />
+                    </div>
+                </article>
+                <article className={styles.summaryTile} data-accent={totalTimeOff > 0 ? "warn" : undefined}>
+                    <span className={styles.summaryLabel}>{t("Scheduled time off")}<CalendarOff size={16} aria-hidden="true" /></span>
+                    <strong className={styles.summaryValue}>{formatNumber(totalTimeOff)}</strong>
+                    <span className={styles.summarySub}>{t("{count} windows", { count: formatNumber(totalTimeOff) })}</span>
+                </article>
+            </section>
+        )}
+
+        <div className={styles.capacitySplit}>
             <div className={styles.stack}>
                 <ResourceState resource={records} empty={records.data?.length === 0} emptyTitle="No capacity records yet">
-                    {records.data?.map((item) => <article key={item.id} className={styles.panel}>
-                        <h2>{people.find(({ userId }) => userId === item.developerId)?.displayName || t("Developer capacity")}</h2>
-                        <dl className={styles.metrics}>
-                            <div><dt>{t("Daily minutes")}</dt><dd>{formatNumber(item.minutesPerDay)}</dd></div>
-                            <div><dt>{t("Allocation")}</dt><dd>{formatNumber(item.allocationPct)}%</dd></div>
-                            <div><dt>{t("Effective from")}</dt><dd>{t(displayDate(item.effectiveFrom, locale))}</dd></div>
-                        </dl>
-                        {item.skillLevels?.length > 0 && <p>{item.skillLevels.map(({ skill, level }) => skill + " " + level + "/5").join(", ")}</p>}
-                        <div><button type="button" className="devsphere-button" onClick={() => setPerson(item.developerId)}>{t("View calendar")}</button></div>
-                    </article>)}
+                    {rows.map((item) => {
+                        const profile = people.find(({ userId: id }) => id === item.developerId);
+                        const name = profile?.displayName || profile?.email || t("Developer capacity");
+                        const specialty = resolveRoleBadgeLabel(
+                            { roles: profile?.roles ?? ["DEVELOPER"], position: resolveMemberPosition(profile) },
+                            t,
+                        );
+                        const activeDays = new Set((item.weeklySlots ?? []).map((slot) => slot.dayOfWeek));
+                        const slotWindow = summarizeSlotWindow(item.weeklySlots);
+                        const dailyHours = Math.round(((Number(item.minutesPerDay) || 0) / 60) * 10) / 10;
+                        const allocNum = Number(item.allocationPct ?? 0);
+                        const isEligible = item.eligibility !== "INELIGIBLE";
+                        const calendarOpen = person === item.developerId;
+
+                        return <article key={item.id} className={styles.capacityCard}>
+                            <div className={styles.capacityHeader}>
+                                <div className={styles.personIdentity}>
+                                    <span className={styles.avatarBadge} aria-hidden="true">{avatarInitials(name)}</span>
+                                    <div className={styles.personMeta}>
+                                        <div className={styles.personTitleRow}>
+                                            <h2>{name}</h2>
+                                            {specialty && <span className={styles.roleTag}>{specialty}</span>}
+                                        </div>
+                                        {profile?.email && profile.displayName && <small>{profile.email}</small>}
+                                    </div>
+                                </div>
+                                <span className={styles.toneBadge} data-tone={isEligible ? "good" : "warn"}>
+                                    {t(isEligible ? "Eligible for scheduling" : "Not eligible")}
+                                </span>
+                            </div>
+
+                            <dl className={styles.metricTiles}>
+                                <div className={styles.metricTile}>
+                                    <dt>{t("Daily minutes")}</dt>
+                                    <dd>{formatNumber(item.minutesPerDay)}</dd>
+                                    <span className={styles.metricHint}>{t("{hours}h / day", { hours: formatNumber(dailyHours) })}</span>
+                                </div>
+                                <div className={styles.metricTile}>
+                                    <dt>{t("Allocation")}</dt>
+                                    <dd>{formatNumber(allocNum)}%</dd>
+                                    <div className={styles.miniBarTrack} aria-hidden="true">
+                                        <div className={styles.miniBarFill} style={{ width: `${Math.min(100, allocNum)}%` }} />
+                                    </div>
+                                </div>
+                                <div className={styles.metricTile}>
+                                    <dt>{t("Effective from")}</dt>
+                                    <dd>{t(displayDate(item.effectiveFrom, locale))}</dd>
+                                    <span className={styles.metricHint}>
+                                        {item.effectiveTo ? t(displayDate(item.effectiveTo, locale)) : t("Ongoing")}
+                                    </span>
+                                </div>
+                            </dl>
+
+                            <div className={styles.detailBlock}>
+                                <div className={styles.detailBlockHead}>
+                                    <span className={styles.detailBlockTitle}><Clock size={14} aria-hidden="true" />{t("Weekly schedule")}</span>
+                                    {slotWindow && <span className={styles.toneBadge} data-tone="brand">{slotWindow}</span>}
+                                </div>
+                                <div className={styles.weekdayStrip}>
+                                    {shortWeekdays.map((shortDay, index) => (
+                                        <span key={shortDay} className={styles.weekdayBadge} data-active={activeDays.has(index + 1)}>
+                                            {t(shortDay)}
+                                        </span>
+                                    ))}
+                                </div>
+                            </div>
+
+                            <div className={styles.detailBlock}>
+                                <div className={styles.detailBlockHead}>
+                                    <span className={styles.detailBlockTitle}><Sparkles size={14} aria-hidden="true" />{t("Skills")}</span>
+                                </div>
+                                {item.skillLevels?.length > 0 ? (
+                                    <div className={styles.skillChips}>
+                                        {item.skillLevels.map(({ skill, level }) => (
+                                            <span key={skill} className={styles.skillChip}>
+                                                <span>{skill}</span>
+                                                <span className={styles.skillDots} aria-hidden="true">
+                                                    {[1, 2, 3, 4, 5].map((step) => (
+                                                        <span key={step} className={styles.skillDot} data-filled={step <= level} />
+                                                    ))}
+                                                </span>
+                                                <span className={styles.skillScore}>{level}/5</span>
+                                            </span>
+                                        ))}
+                                    </div>
+                                ) : <small>{t("No skills listed")}</small>}
+                            </div>
+
+                            {item.timeOff?.length > 0 && (
+                                <div className={styles.timeOffNotice}>
+                                    <strong><CalendarOff size={14} aria-hidden="true" />{t("Recorded time off")}</strong>
+                                    <ul className={styles.timeOffList}>
+                                        {item.timeOff.map((window, idx) => (
+                                            <li key={`${window.startAt}-${idx}`}>
+                                                {formatLocaleDate(locale, window.startAt, { dateStyle: "medium", timeStyle: "short" })} → {formatLocaleDate(locale, window.endAt, { dateStyle: "medium", timeStyle: "short" })}
+                                            </li>
+                                        ))}
+                                    </ul>
+                                </div>
+                            )}
+
+                            <div className={styles.cardFooter}>
+                                <button
+                                    type="button"
+                                    className={calendarOpen ? styles.govBtnPrimary : styles.govBtn}
+                                    aria-pressed={calendarOpen}
+                                    onClick={() => setPerson(calendarOpen ? "" : item.developerId)}
+                                >
+                                    <Calendar size={15} aria-hidden="true" />
+                                    {t(calendarOpen ? "Close calendar" : "View calendar")}
+                                </button>
+                            </div>
+                        </article>;
+                    })}
                 </ResourceState>
-                {person && <section className={styles.panel}><div className={styles.row}><h2>{t("Availability calendar")}</h2>
-                    <button type="button" className="devsphere-button" onClick={() => setPerson("")}>{t("Close calendar")}</button></div>
+
+                {person && <section className={styles.panel}>
+                    <div className={styles.capacityHeader}>
+                        <div>
+                            <h2>{t("Availability calendar")}{activeCalendarPerson?.displayName ? ` · ${activeCalendarPerson.displayName}` : ""}</h2>
+                        </div>
+                        <button type="button" className={styles.govBtn} onClick={() => setPerson("")}>{t("Close calendar")}</button>
+                    </div>
                     <ResourceState resource={calendar} empty={calendar.data?.days?.length === 0} emptyTitle="No days found">
-                        <ul>{calendar.data?.days?.map((day) => <li key={day.date}>{displayDate(day.date, locale)} · {t("{minutes} minutes available", { minutes: formatNumber(day.availableMinutes) })}</li>)}</ul>
+                        <ul className={styles.calendarGrid}>
+                            {calendar.data?.days?.map((day) => {
+                                const mins = Number(day.availableMinutes || 0);
+                                const pct = Math.min(100, Math.round((mins / 480) * 100));
+                                return <li key={day.date} className={styles.calendarDay} data-off={mins === 0}>
+                                    <strong>{displayDate(day.date, locale)}</strong>
+                                    <span>{t("{minutes} minutes available", { minutes: formatNumber(mins) })}</span>
+                                    <div className={styles.miniBarTrack} aria-hidden="true">
+                                        <div className={styles.miniBarFill} style={{ width: `${pct}%` }} />
+                                    </div>
+                                </li>;
+                            })}
+                        </ul>
                     </ResourceState>
                 </section>}
             </div>
+
             {isPm && <div className={styles.stack}><ResourceState resource={project}>{project.data && (people.length
                 ? <>
                     <CapacityForm path={path} project={project.data} developers={people} refresh={refreshCapacity} />
-                    <TimeOffForm path={path} project={project.data} developers={people} records={records.data ?? []} refresh={refreshCapacity} />
+                    <TimeOffForm path={path} project={project.data} developers={people} records={rows} refresh={refreshCapacity} />
                 </>
                 : <div className={styles.panel}><h2>{t("Developer capacity")}</h2><p>{t("Invite a developer before adding a capacity period.")}</p></div>)}</ResourceState></div>}
         </div>

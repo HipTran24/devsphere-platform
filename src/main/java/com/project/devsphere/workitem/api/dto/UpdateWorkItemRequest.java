@@ -23,6 +23,13 @@ public record UpdateWorkItemRequest(
 
         @NotNull(message = "expectedVersion is required")
         @Min(value = 0, message = "expectedVersion must be non-negative")
-        Long expectedVersion
+        Long expectedVersion,
+        Boolean clearEstimateMinutes
 ) {
+    public UpdateWorkItemRequest(String title, String description, WorkItem.Priority priority, BigDecimal storyPoints,
+            Integer estimateMinutes, Integer remainingMinutes, String[] labels, UUID parentId, UUID sprintId,
+            UUID milestoneId, UUID requirementId, Instant dueAt, Long expectedVersion) {
+        this(title, description, priority, storyPoints, estimateMinutes, remainingMinutes, labels, parentId,
+                sprintId, milestoneId, requirementId, dueAt, expectedVersion, false);
+    }
 }

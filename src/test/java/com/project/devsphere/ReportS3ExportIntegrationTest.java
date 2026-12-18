@@ -1,5 +1,6 @@
 package com.project.devsphere;
 
+import com.project.devsphere.storage.application.AttachmentScanner;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.project.devsphere.identity.domain.SessionTokens;
@@ -156,6 +157,7 @@ public class ReportS3ExportIntegrationTest {
     @Autowired private TransactionTemplate tx;
     @Autowired private SessionTokens sessionTokens;
     @MockitoBean private JavaMailSender mailSender;
+    @MockitoBean private AttachmentScanner scanner;
 
     private final ObjectMapper json = new ObjectMapper().findAndRegisterModules();
 
@@ -458,6 +460,7 @@ public class ReportS3ExportIntegrationTest {
         String statusBefore = jdbc.queryForObject("SELECT scan_status FROM attachments WHERE id = ?", String.class, attachmentId);
         assertThat(statusBefore).isEqualTo("PENDING");
 
+        org.mockito.Mockito.when(scanner.isClean(org.mockito.ArgumentMatchers.any(byte[].class))).thenReturn(true);
         // Place object in S3 mock -> confirm passes and marks CLEAN
         S3_STORE.put("/devsphere-attachments/" + storageKey, payload);
         mvc.perform(post("/api/v1/workspaces/{w}/projects/{p}/attachments/{a}/confirm",

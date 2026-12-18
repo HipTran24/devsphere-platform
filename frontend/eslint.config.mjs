@@ -3,7 +3,7 @@ import nextVitals from 'eslint-config-next/core-web-vitals';
 
 export default defineConfig([
     ...nextVitals,
-    globalIgnores(['.next/**', '.next-e2e/**', 'playwright-report/**', 'test-results/**']),
+    globalIgnores(['.next/**', '.next-e2e/**', '.next-ai-e2e/**', 'playwright-report/**', 'test-results/**']),
     { rules: {
         // Restore browser-only demo storage after hydration; server output stays deterministic.
         'react-hooks/set-state-in-effect': 'off',

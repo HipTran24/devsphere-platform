@@ -18,6 +18,78 @@
     color: var(--schedule-text);
 }
 
+.schedule:has(> [data-edge-stage="true"]) {
+    width: 100%;
+    max-width: none;
+    padding: 0;
+}
+
+.scheduleRow {
+    cursor: pointer;
+    transition: background-color 0.14s ease;
+}
+
+.scheduleRow:hover {
+    background: color-mix(in srgb, var(--schedule-accent) 6%, transparent);
+}
+
+.scheduleRow[data-selected="true"] {
+    background: color-mix(in srgb, var(--schedule-accent) 11%, transparent);
+    box-shadow: inset 3px 0 var(--schedule-accent);
+}
+
+.scheduleDrawer {
+    display: grid;
+    gap: 14px;
+}
+
+.scheduleDrawer h2 {
+    margin: 0;
+    font-size: 1.15rem;
+}
+
+.scheduleMetaList {
+    margin: 0;
+    display: grid;
+    gap: 10px;
+    padding: 13px 15px;
+    border-radius: 11px;
+    border: 1px solid var(--schedule-border);
+    background: var(--schedule-raised);
+}
+
+.scheduleMetaList div {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 0.85rem;
+}
+
+.scheduleMetaList dt {
+    color: var(--schedule-muted);
+}
+
+.scheduleMetaList dd {
+    margin: 0;
+    font-weight: 700;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+.backlogActionLink {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-height: 40px;
+    padding: 8px 16px;
+    border-radius: 9px;
+    background: var(--schedule-accent);
+    color: var(--action-text, #001b18) !important;
+    font-weight: 700;
+    text-decoration: none;
+}
+
 .heading, .actions { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; }
 .heading { justify-content: space-between; overflow-wrap: anywhere; }
 .heading h1, .heading p { margin: 0; }

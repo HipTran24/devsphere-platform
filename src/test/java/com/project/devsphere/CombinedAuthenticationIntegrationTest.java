@@ -70,6 +70,35 @@ class CombinedAuthenticationIntegrationTest {
     }
 
     @Test
+    void sessionOnlyCookieRotatesOnlyInItsOwnTab() throws Exception {
+        var account = account("ACTIVE");
+        var csrf = csrf();
+        UUID tabId = UUID.randomUUID();
+        var login = mvc.perform(post("/api/v1/auth/login").secure(true).cookie(csrf.cookie())
+                        .header(csrf.header(), csrf.token()).header("X-DevSphere-Tab", tabId.toString())
+                        .contentType("application/json").content(json.writeValueAsString(Map.of(
+                                "email", account.email(), "password", PASSWORD, "rememberMe", false))))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        Cookie refresh = login.getCookie("__Secure-devsphere-refresh");
+        assertThat(refresh).isNotNull();
+        assertThat(refresh.getMaxAge()).isEqualTo(-1);
+        for (int attempt = 0; attempt < 2; attempt++) {
+            mvc.perform(post("/api/v1/auth/refresh").secure(true).cookie(csrf.cookie(), refresh)
+                            .header(csrf.header(), csrf.token())
+                            .header("X-DevSphere-Tab", UUID.randomUUID().toString()))
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(header().doesNotExist("Set-Cookie"));
+            refresh(refresh, csrf).andExpect(status().isUnauthorized());
+            var rotated = mvc.perform(post("/api/v1/auth/refresh").secure(true).cookie(csrf.cookie(), refresh)
+                            .header(csrf.header(), csrf.token()).header("X-DevSphere-Tab", tabId.toString()))
+                    .andExpect(status().isOk()).andReturn().getResponse();
+            refresh = rotated.getCookie("__Secure-devsphere-refresh");
+            assertThat(refresh).isNotNull();
+            assertThat(refresh.getMaxAge()).isEqualTo(-1);
+        }
+    }
+
+    @Test
     void registeredUnicodePasswordWorksThroughVerificationLoginRotationAndLogout() throws Exception {
         String email = UUID.randomUUID() + "@example.test";
         String symbol = new String(Character.toChars(0x1F9D1));
@@ -100,7 +129,7 @@ class CombinedAuthenticationIntegrationTest {
 
         var login = mvc.perform(post("/api/v1/auth/login").secure(true).cookie(csrfCookie)
                         .header(header, token).contentType("application/json")
-                        .content(json.writeValueAsString(Map.of("email", email, "password", password))))
+                        .content(json.writeValueAsString(Map.of("email", email, "password", password, "rememberMe", true))))
                 .andExpect(status().isOk()).andReturn().getResponse();
         String firstAccess = json.readTree(login.getContentAsString()).get("accessToken").asText();
         Cookie firstRefresh = login.getCookie("__Secure-devsphere-refresh");
@@ -117,6 +146,7 @@ class CombinedAuthenticationIntegrationTest {
         String newAccess = json.readTree(rotated.getContentAsString()).get("accessToken").asText();
         Cookie newRefresh = rotated.getCookie("__Secure-devsphere-refresh");
         assertThat(newRefresh).isNotNull();
+        assertThat(newRefresh.getMaxAge()).isPositive().isLessThanOrEqualTo(firstRefresh.getMaxAge());
         assertThat(newRefresh.getValue()).isNotEqualTo(firstRefresh.getValue());
         mvc.perform(get("/api/v1/auth/me").secure(true).header("Authorization", "Bearer " + firstAccess))
                 .andExpect(status().isUnauthorized());

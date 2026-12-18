@@ -2,7 +2,9 @@ package com.project.devsphere;
 
 import com.project.devsphere.communication.application.ChatService;
 import com.project.devsphere.communication.domain.ChatChannel;
+import com.project.devsphere.identity.application.PasswordRecoveryService;
 import com.project.devsphere.identity.application.SessionService;
+import com.project.devsphere.identity.domain.PasswordResetGrantToken;
 import com.project.devsphere.monitoring.api.dto.UpdateAlertStatusRequest;
 import com.project.devsphere.monitoring.application.AlertService;
 import com.project.devsphere.monitoring.domain.Alert;
@@ -73,6 +75,7 @@ class WebSocketRealtimeIntegrationTest {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private TransactionTemplate tx;
     @Autowired private SessionService sessionService;
+    @Autowired private PasswordRecoveryService recoveryService;
     @Autowired private ChatService chatService;
     @Autowired private NotificationService notificationService;
     @Autowired private AlertService alertService;
@@ -476,6 +479,44 @@ class WebSocketRealtimeIntegrationTest {
         } finally {
             attackerClient.stop();
             victimClient.stop();
+        }
+    }
+
+    @Test
+    void passwordResetDisconnectsSubscribersOnlyAfterCommit() throws Exception {
+        Fixture f = createFixture();
+        var grant = PasswordResetGrantToken.generate();
+        jdbc.update("""
+                INSERT INTO auth_tokens (id, user_id, email, purpose, token_hash, expires_at)
+                SELECT ?, id, email, 'RESET_PASSWORD_GRANT', ?, now() + interval '10 minutes'
+                FROM users WHERE id = ?
+                """, UUID.randomUUID(), grant.digest(), f.devId());
+
+        var closed = new CompletableFuture<CloseStatus>();
+        var client = new WebSocketStompClient(
+                new CloseStatusCapturingWebSocketClient(new StandardWebSocketClient(), closed));
+        client.setMessageConverter(new JacksonJsonMessageConverter());
+        try {
+            var headers = new StompHeaders();
+            headers.add("Authorization", "Bearer " + f.devToken());
+            var socket = client.connectAsync(wsUrl(), new WebSocketHttpHeaders(), headers,
+                    new StompSessionHandlerAdapter() {}).get(5, TimeUnit.SECONDS);
+            socket.subscribe("/user/queue/notifications", new QueueFrameHandler(new LinkedBlockingQueue<>()));
+
+            String nextPassword = UUID.randomUUID().toString();
+            tx.executeWithoutResult(status -> {
+                assertThat(recoveryService.resetPassword(grant.rawGrant(), nextPassword, "127.0.0.1")).isOne();
+                status.setRollbackOnly();
+            });
+            assertThat(sessionService.authenticate(f.devToken())).isPresent();
+            assertThat(closed.isDone()).isFalse();
+
+            assertThat(recoveryService.resetPassword(grant.rawGrant(), nextPassword, "127.0.0.1")).isOne();
+            assertThat(closed.get(5, TimeUnit.SECONDS).getCode()).isEqualTo(CloseStatus.POLICY_VIOLATION.getCode());
+            assertThat(sessionService.authenticate(f.devToken())).isEmpty();
+            assertThat(sessionService.authenticate(f.ownerToken())).isPresent();
+        } finally {
+            client.stop();
         }
     }
 

@@ -22,6 +22,7 @@ public record WorkItemResponse(
         WorkItem.Status status,
         Boolean isBlocked,
         String blockedReason,
+        String rejectionReason,
         WorkItem.Priority priority,
         UUID assigneeId,
         String[] labels,

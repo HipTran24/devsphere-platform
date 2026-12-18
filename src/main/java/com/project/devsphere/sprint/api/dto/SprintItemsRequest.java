@@ -1,10 +1,11 @@
 package com.project.devsphere.sprint.api.dto;
 
+import jakarta.validation.constraints.Pattern;
 import java.util.List;
 import java.util.UUID;
 
 public record SprintItemsRequest(
-        String action,
+        @Pattern(regexp = "ADD|REMOVE") String action,
         List<UUID> itemIds,
         List<UUID> workItemIds
 ) {

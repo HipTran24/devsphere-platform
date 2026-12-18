@@ -48,9 +48,11 @@ public class ReportController {
             @AuthenticationPrincipal SessionService.Principal principal,
             @PathVariable UUID workspaceId,
             @PathVariable UUID projectId,
-            @RequestParam(required = false) String type) {
+            @RequestParam(required = false) String type,
+            @RequestParam(required = false) Integer page,
+            @RequestParam(required = false) Integer size) {
 
-        List<ReportResponse> response = reportService.getReports(principal, workspaceId, projectId, type);
+        List<ReportResponse> response = reportService.getReports(principal, workspaceId, projectId, type, page, size);
         return ResponseEntity.ok(response);
     }
 

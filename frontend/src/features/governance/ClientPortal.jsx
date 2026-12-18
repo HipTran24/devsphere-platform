@@ -317,7 +317,7 @@ function Roadmap({ overview, base, scope, slug, canReview, reload, chatHref, pro
             <dl className={styles.kpiGrid} aria-label={t("Contract summary")}>
                 <div className={styles.kpiCard}>
                     <div className={styles.kpiTop}>
-                        <dt>{t("Overall delivery progress")}</dt>
+                        <dt>{t(analytics.hasDeliverables ? "Estimated progress by status" : "Overall delivery progress")}</dt>
                         <span className={styles.kpiIcon} data-tone="blue" aria-hidden="true">
                             <TrendingUp size={16} />
                         </span>
@@ -408,7 +408,9 @@ function Roadmap({ overview, base, scope, slug, canReview, reload, chatHref, pro
                         <div className={styles.chartHeader}>
                             <div>
                                 <h3>{t("Deliverable execution progress")}</h3>
-                                <p>{t("Completion distribution across published contract deliverables")}</p>
+                                <p>{t(analytics.hasDeliverables
+                                    ? "Each completed deliverable counts as 100%, in verification as 75%, in execution as 45% and planned as 0%."
+                                    : "Completion distribution across published contract deliverables")}</p>
                             </div>
                             <span className={styles.statusPill} data-tone="emerald">
                                 {formatNumber(analytics.totalDeliverables)} {t("deliverables")}

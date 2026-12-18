@@ -343,10 +343,6 @@ class ChatServiceTest {
             }
         });
         AiExecutionService aiExecutionService = mock(AiExecutionService.class);
-        doAnswer(invocation -> {
-            assertThat(txActive.get()).isFalse();
-            return null;
-        }).when(aiExecutionService).executeProjectAiChat(any(), any(), any(), any(), any(), any(), any());
 
         ObjectProvider<AiExecutionService> aiProvider = mock(ObjectProvider.class);
         when(aiProvider.getIfAvailable()).thenReturn(aiExecutionService);
@@ -369,17 +365,9 @@ class ChatServiceTest {
                 principal, workspaceId, projectId, channelId, "@ProjectAI summarize status", null, null);
         assertThat(result.getId()).isEqualTo(savedMsg.getId());
 
-        InOrder order = inOrder(txTemplate, chatMessageRepository, aiExecutionService);
+        InOrder order = inOrder(txTemplate, chatMessageRepository);
         order.verify(txTemplate).execute(any());
         order.verify(chatMessageRepository).save(any(ChatMessage.class));
-        order.verify(aiExecutionService).executeProjectAiChat(
-                eq(principal),
-                eq(workspaceId),
-                eq(projectId),
-                eq(channelId),
-                eq(savedMsg.getId()),
-                eq("@ProjectAI summarize status"),
-                any()
-        );
+        verifyNoInteractions(aiExecutionService);
     }
 }

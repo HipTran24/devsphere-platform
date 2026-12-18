@@ -58,10 +58,15 @@ export default function RealProjectSetup({ slug, userId }) {
     }
 
     return (
-        <main className={styles.page} aria-labelledby="real-project-setup">
+        <main className={styles.page} id="main-content" tabIndex={-1} aria-labelledby="real-project-setup">
             <h1 id="real-project-setup">{t("Project setup")}</h1>
             {renderSetup()}
-            <div className={styles.actions}>{homeLink}</div>
+            <div className={styles.actions}>
+                {homeLink}
+                {connection?.isOwner && <Link href={`${projectHref}?section=workspace-members`} className="devsphere-button">
+                    {t("Workspace members")}
+                </Link>}
+            </div>
         </main>
     );
 }

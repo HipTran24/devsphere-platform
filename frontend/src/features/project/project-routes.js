@@ -13,7 +13,9 @@ export const projectSections = Object.freeze({
     client: "Client portal",
     planning: "AI Planning",
     capacity: "Capacity",
+    "ai-settings": "AI settings",
     "workspace-members": "Workspace members",
+    "ai-assistant": "AI Assistant",
     chat: "Chat",
     settings: "Settings",
 });
@@ -35,12 +37,15 @@ export function projectHref(slug, section = "overview", selection = {}) {
     return query.size ? `${base}?${query}` : base;
 }
 
-export function availableProjectLinks(slug, roles) {
+export function availableProjectLinks(slug, roles, isOwner = false, isProjectCreator = isOwner) {
     const manager = roles.includes("PM");
     const scheduled = manager || roles.includes("DEVELOPER");
     return Object.fromEntries(Object.entries(projectSections)
         .filter(([key]) => {
-            if (["planning", "milestones", "client", "settings", "workspace-members"].includes(key)) return manager;
+            if (key === "ai-assistant") return Boolean(isProjectCreator);
+            if (key === "ai-settings") return isOwner;
+            if (key === "workspace-members" || key === "settings") return isOwner || manager;
+            if (["planning", "milestones", "client"].includes(key)) return manager;
             if (["gantt", "capacity"].includes(key)) return scheduled;
             return true;
         })

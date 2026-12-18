@@ -33,6 +33,8 @@ class AttachmentServiceTest {
     @Mock private AccessPolicy accessPolicy;
     @Mock private StorageProvider storageProvider;
     @Mock private JdbcTemplate jdbcTemplate;
+    @Mock private StorageObjectClient objectClient;
+    @Mock private AttachmentScanner scanner;
 
     private AttachmentService attachmentService;
 
@@ -44,7 +46,8 @@ class AttachmentServiceTest {
 
     @BeforeEach
     void setUp() {
-        attachmentService = new AttachmentService(attachmentRepository, accessPolicy, storageProvider, jdbcTemplate);
+        attachmentService = new AttachmentService(attachmentRepository, accessPolicy, storageProvider, jdbcTemplate,
+                objectClient, null, null, scanner);
 
         workspaceId = UUID.randomUUID();
         projectId = UUID.randomUUID();
@@ -145,6 +148,13 @@ class AttachmentServiceTest {
         attachment.setScanStatus(Attachment.ScanStatus.PENDING);
         attachment.setVisibility(Attachment.Visibility.INTERNAL);
         attachment.setUploadedBy(callerUserId);
+        attachment.setFileSize(0L);
+        attachment.setSha256(VALID_SHA);
+        attachment.setStorageKey("keys/source.txt");
+        attachment.setContentType("text/plain");
+        when(storageProvider.generatePresignedDownloadUrl("keys/source.txt", 300L)).thenReturn("source");
+        when(objectClient.readObject("source", 0)).thenReturn(new byte[0]);
+        when(scanner.isClean(any())).thenReturn(true);
 
         when(attachmentRepository.findByIdAndWorkspaceIdAndProjectId(attachmentId, workspaceId, projectId))
                 .thenReturn(Optional.of(attachment));
@@ -200,5 +210,54 @@ class AttachmentServiceTest {
         DownloadAttachmentResponse response = attachmentService.requestDownload(principal, workspaceId, projectId, attachmentId);
         assertThat(response).isNotNull();
         assertThat(response.downloadUrl()).isEqualTo("https://storage.devsphere.local/download/keys/clean.pdf");
+    }
+
+    @Test
+    void internalUsersCannotDownloadPendingOrRejectedFiles() {
+        UUID id = UUID.randomUUID();
+        Attachment attachment = new Attachment();
+        attachment.setKind(Attachment.Kind.TASK_FILE);
+        attachment.setVisibility(Attachment.Visibility.INTERNAL);
+        when(accessPolicy.requireProjectMember(principal, workspaceId, projectId))
+                .thenReturn(new ProjectScope(workspaceId, projectId, callerUserId, Set.of(ProjectRole.PM)));
+        when(attachmentRepository.findByIdAndWorkspaceIdAndProjectId(id, workspaceId, projectId))
+                .thenReturn(Optional.of(attachment));
+        for (var status : Set.of(Attachment.ScanStatus.PENDING, Attachment.ScanStatus.REJECTED)) {
+            attachment.setScanStatus(status);
+            assertThatThrownBy(() -> attachmentService.requestDownload(principal, workspaceId, projectId, id))
+                    .isInstanceOf(StorageException.class).hasMessageContaining("not CLEAN");
+        }
+        verifyNoInteractions(storageProvider);
+    }
+
+    @Test
+    void confirmationChecksSizeDigestAndVerdictBeforePublishing() {
+        UUID id = UUID.randomUUID();
+        var attachment = new Attachment();
+        attachment.setUploadedBy(callerUserId);
+        attachment.setFileSize(0L);
+        attachment.setSha256("0".repeat(64));
+        attachment.setStorageKey("keys/file.txt");
+        when(accessPolicy.requireProjectMember(principal, workspaceId, projectId))
+                .thenReturn(new ProjectScope(workspaceId, projectId, callerUserId, Set.of(ProjectRole.PM)));
+        when(attachmentRepository.findByIdAndWorkspaceIdAndProjectId(id, workspaceId, projectId))
+                .thenReturn(Optional.of(attachment));
+        when(storageProvider.generatePresignedDownloadUrl("keys/file.txt", 300L)).thenReturn("source");
+        when(objectClient.readObject("source", 0)).thenReturn(new byte[1], new byte[0]);
+        assertThatThrownBy(() -> attachmentService.confirmUpload(principal, workspaceId, projectId, id))
+                .isInstanceOf(StorageException.class).hasMessageContaining("size");
+        assertThatThrownBy(() -> attachmentService.confirmUpload(principal, workspaceId, projectId, id))
+                .isInstanceOf(StorageException.class).hasMessageContaining("checksum");
+        verifyNoInteractions(scanner);
+        attachment.setSha256(VALID_SHA);
+        when(scanner.isClean(any())).thenThrow(StorageException.storageUnavailable("offline")).thenReturn(false);
+        assertThatThrownBy(() -> attachmentService.confirmUpload(principal, workspaceId, projectId, id))
+                .isInstanceOf(StorageException.class).hasMessageContaining("offline");
+        assertThat(attachment.getScanStatus()).isEqualTo(Attachment.ScanStatus.PENDING);
+        when(attachmentRepository.save(attachment)).thenReturn(attachment);
+        assertThatThrownBy(() -> attachmentService.confirmUpload(principal, workspaceId, projectId, id))
+                .isInstanceOf(StorageException.class).hasMessageContaining("rejected");
+        assertThat(attachment.getScanStatus()).isEqualTo(Attachment.ScanStatus.REJECTED);
+        verify(objectClient, never()).uploadObject(any(), any(), any());
     }
 }

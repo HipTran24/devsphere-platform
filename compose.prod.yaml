@@ -98,13 +98,24 @@ services:
     networks:
       - internal_net
 
+  # Dedicated bridge permits signature updates. No host port or other service can reach clamd.
+  clamav:
+    image: ${CLAMAV_IMAGE:-clamav/clamav:1.4}
+    restart: unless-stopped
+    volumes:
+      - clamav-signatures:/var/lib/clamav
+    networks:
+      - scanner_net
+
   backend:
     <<: *hardening
     build:
       context: .
       dockerfile: Dockerfile
-    image: devsphere/backend:${DEVSPHERE_VERSION:-latest}
+    image: ${BACKEND_IMAGE:-devsphere/backend:${DEVSPHERE_VERSION:-latest}}
     container_name: devsphere-backend
+    group_add:
+      - "${BACKUP_READER_GID:-10001}"
     depends_on:
       postgres:
         condition: service_healthy
@@ -115,6 +126,25 @@ services:
       # The -D flag publishes HTTP latency histograms so p95 alerts and dashboards work.
       - JAVA_OPTS=${JAVA_OPTS:--XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError -Dmanagement.metrics.distribution.percentiles-histogram.http.server.requests=true}
       - DEVSPHERE_BACKUP_DIRECTORY=/backups
+      - BACKUP_MAX_AGE_HOURS
+      - DEVSPHERE_STORAGE_CLAMAV_HOST=clamav
+      - REDIS_ENABLED=${REDIS_ENABLED:-true}
+      - REDIS_HOST=${REDIS_HOST:-redis}
+      - REDIS_PORT=${REDIS_PORT:-6379}
+      - REDIS_USERNAME
+      - REDIS_PASSWORD=${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
+      - REDIS_TLS_ENABLED=${REDIS_TLS_ENABLED:-false}
+      - AI_SECRET_ENCRYPTION_KEY
+      - OAUTH_GOOGLE_ENABLED
+      - OAUTH_GOOGLE_CLIENT_ID
+      - OAUTH_GOOGLE_CLIENT_SECRET
+      - OAUTH_GOOGLE_REDIRECT_URI
+      - OAUTH_GITHUB_ENABLED
+      - OAUTH_GITHUB_CLIENT_ID
+      - OAUTH_GITHUB_CLIENT_SECRET
+      - OAUTH_GITHUB_REDIRECT_URI
+      - OAUTH_CONNECT_TIMEOUT_MS
+      - OAUTH_REQUEST_TIMEOUT_MS
       - TZ=UTC
       - DATABASE_URL=jdbc:postgresql://postgres:5432/${DATABASE_NAME:-devsphere}
       - DATABASE_USER=${DATABASE_USER:-devsphere_app}
@@ -169,13 +199,14 @@ services:
       # (S3, SMTP, GitHub); the backend publishes no host ports.
       - internal_net
       - public_net
+      - scanner_net
 
   frontend:
     <<: *hardening
     build:
       context: ./frontend
       dockerfile: Dockerfile
-    image: devsphere/frontend:${DEVSPHERE_VERSION:-latest}
+    image: ${FRONTEND_IMAGE:-devsphere/frontend:${DEVSPHERE_VERSION:-latest}}
     container_name: devsphere-frontend
     environment:
       NODE_ENV: production
@@ -202,7 +233,7 @@ services:
 
   nginx:
     <<: *hardening
-    image: nginx:1.28-alpine
+    image: ${NGINX_IMAGE:-nginx:1.28-alpine}
     container_name: devsphere-nginx
     depends_on:
       backend:
@@ -370,6 +401,8 @@ services:
       - public_net
 
 networks:
+  scanner_net:
+    driver: bridge
   public_net:
     driver: bridge
   internal_net:
@@ -377,6 +410,7 @@ networks:
     internal: true
 
 volumes:
+  clamav-signatures:
   postgres-data:
   redis-data:
   certbot-conf:

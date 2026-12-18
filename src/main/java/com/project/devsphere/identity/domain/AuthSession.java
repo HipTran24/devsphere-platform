@@ -46,6 +46,12 @@ public class AuthSession extends UuidEntity {
     @Column(name = "session_family_id", nullable = false)
     private UUID sessionFamilyId;
 
+    @Column(name = "remember_me", nullable = false)
+    private boolean rememberMe;
+
+    @Column(name = "browser_tab_id")
+    private UUID browserTabId;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;

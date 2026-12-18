@@ -34,8 +34,9 @@ export async function discoverProject(slug, userId, { setup = false, isCurrent =
     const activeMembers = project ? (await apiFetch(`${projectPath(workspace.id, project.id)}/members`, { signal, cache: "no-store" }))
         .filter((member) => member.status === "ACTIVE") : [];
     const roles = activeMembers.filter((member) => member.userId === userId).flatMap((member) => member.roles);
+    const isProjectCreator = Boolean(project && userId && (project.createdBy ?? workspace.ownerId) === userId);
     return {
-        workspace, workspaces, project, isOwner, setupDetails, activeMembers, roles,
+        workspace, workspaces, project, isOwner, isProjectCreator, setupDetails, activeMembers, roles,
         canManage: roles.includes("PM"),
         isClientOnly: roles.length > 0 && roles.every((role) => role === "CLIENT"),
     };

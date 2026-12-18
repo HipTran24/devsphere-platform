@@ -1,0 +1,188 @@
+"use client";
+
+import { useEffect, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { ArrowRight, Check, Copy, RefreshCw, Sparkles, X } from "lucide-react";
+import { apiFetch } from "../../../lib/api-client";
+import { useLocale } from "../../appearance/LocaleProvider";
+import styles from "./ProjectAIAction.module.css";
+
+const actions = {
+    PROGRESS_EXPLAIN: ["Explain progress", "Review completion, blockers and next steps using current project metrics."],
+    ALERT_EXPLAIN: ["Explain alert", "Explore the impact of this alert and what to do next."],
+    REPORT_SUMMARY: ["Draft summary", "Summarize activity for the selected period. Only you can add the result to the internal draft."],
+    REQUIREMENT_PLAN: ["Plan tasks", "Turn this requirement into estimated tasks. Choose which tasks to add to the backlog."],
+    AI_CRITIQUE: ["Critique proposal", "Check this proposal against project data before deciding whether to approve it."],
+    PUSH_REVIEW: ["Review changes", "Review the available changes in this push."],
+    PR_REVIEW: ["Review pull request", "Check this pull request for issues in the available changes."],
+};
+
+const errors = {
+    400: "Check the selection and try again.",
+    401: "Sign in again to continue.",
+    403: "You no longer have access to this analysis.",
+    404: "This item is no longer available. Refresh the page.",
+    409: "This analysis is already running or the item has changed. Refresh and try again.",
+    422: "There is not enough data to run this analysis.",
+    429: "Please wait before trying again.",
+    503: "ProjectAI is unavailable. Check the workspace AI connection.",
+};
+
+export default function ProjectAIAction(props) {
+    const { scope, type, targetId, periodStart, periodEnd, disabled } = props;
+    const { locale, t } = useLocale();
+    const [open, setOpen] = useState(false);
+    const [label] = actions[type];
+    return <>
+        <button type="button" className={styles.trigger} disabled={disabled} aria-haspopup="dialog"
+            onClick={() => setOpen(true)}><Sparkles size={15} aria-hidden="true" />{t(label)}</button>
+        {open && !disabled && createPortal(
+            <Analysis key={JSON.stringify([scope, type, targetId, periodStart, periodEnd, locale])}
+                {...props} close={() => setOpen(false)} />, document.body)}
+    </>;
+}
+
+function Analysis({ scope, type, targetId, periodStart, periodEnd, renderActions, close }) {
+    const { t, locale } = useLocale();
+    const title = useId();
+    const dialog = useRef(null);
+    const request = useRef(null);
+    const [result, setResult] = useState({});
+    const { job, pending, error } = result;
+    const [label, description] = actions[type];
+    const git = type === "PUSH_REVIEW" || type === "PR_REVIEW";
+
+    useEffect(() => {
+        const node = dialog.current;
+        node.showModal();
+        return () => {
+            request.current?.abort();
+            node.close();
+        };
+    }, []);
+
+    async function run() {
+        if (request.current) return;
+        const controller = new AbortController();
+        request.current = controller;
+        setResult({ pending: true });
+        try {
+            const response = await apiFetch(scope + "/ai/jobs/run", {
+                method: "POST", body: { jobType: type, targetId, locale, periodStart, periodEnd },
+                signal: controller.signal, cache: "no-store", redirect: "error",
+            });
+            if (controller.signal.aborted) return;
+            if (response?.status === "SUCCESS" && response.validationStatus === "VALID"
+                && response.jobType === type && response.outputJson) {
+                setResult({ job: response });
+            } else setResult({ error: "ProjectAI could not verify the result. Try again." });
+        } catch (cause) {
+            if (!controller.signal.aborted) setResult({ error: errors[cause.status] || "Analysis failed. Please try again." });
+        } finally {
+            request.current = null;
+        }
+    }
+
+    return <dialog ref={dialog} className={styles.dialog} aria-labelledby={title}
+        onCancel={close} onClick={(event) => event.stopPropagation()}>
+        <header className={styles.head}>
+            <span className={styles.mark}><Sparkles size={22} aria-hidden="true" /></span>
+            <div><span className={styles.brand}>ProjectAI</span><h2 id={title}>{t(label)}</h2></div>
+            <button type="button" aria-label={t("Close")} onClick={close}><X size={18} /></button>
+        </header>
+        <div className={styles.content} aria-busy={Boolean(pending)}>
+            {!job && !pending && <>
+                <p>{t(description)}</p>
+                <p className={styles.subtle}>{t(git
+                    ? "The workspace AI provider may receive code excerpts and CI results. Without a patch, only metadata is reviewed."
+                    : "The workspace AI provider will receive relevant data from this project.")}</p>
+            </>}
+            {pending && <div role="status" className={styles.progress}>
+                {t("Analyzing project data…")}<span /><span /><span />
+            </div>}
+            {error && <p role="alert" className={styles.warning}>{t(error)}</p>}
+            {job && <>
+                <Result job={job} />
+                {renderActions?.(job, close)}
+                <p className={styles.subtle}>{job.modelName} · {t("Check AI suggestions before using them.")}</p>
+            </>}
+        </div>
+        <footer className={styles.foot}>
+            {job && <CopyResult job={job} />}
+            <button type="button" className={styles.run} onClick={run} disabled={pending}>
+                {t(job ? "Run again" : error ? "Try again" : "Run analysis")}
+                {job || error ? <RefreshCw size={15} aria-hidden="true" /> : <ArrowRight size={16} aria-hidden="true" />}
+            </button>
+        </footer>
+    </dialog>;
+}
+
+const severities = {
+    CRITICAL: "Critical",
+    HIGH: "High",
+    MEDIUM: "Medium",
+    LOW: "Low",
+    INFO: "Info",
+    WARNING: "Warning",
+    ERROR: "Error",
+};
+
+function severityLabel(value) {
+    if (typeof value !== "string" || !value.trim()) return "Info";
+    const upper = value.trim().toUpperCase();
+    return severities[upper] || value.trim();
+}
+
+function Result({ job }) {
+    const { t, formatNumber } = useLocale();
+    const output = job.outputJson;
+    const isCodeReview = job.jobType === "PUSH_REVIEW" || job.jobType === "PR_REVIEW";
+    const isMetadataOnly = job.inputRefs?.reviewScope === "metadata";
+    return <div className={styles.result}>
+        {isMetadataOnly && <p className={styles.warning}>{t("Metadata only. No source code was reviewed.")}</p>}
+        {output.verdict && (
+            <strong className={styles.verdict} data-verdict={output.verdict}>
+                {t(output.verdict === "PASS" ? "Looks feasible" : "Revision recommended")}
+            </strong>
+        )}
+        <p>{output.summary || output.critique}</p>
+        {[["impact", "Impact"], ["recommendedAction", "Recommended action"], ["blockers", "Blockers"],
+            ["nextSteps", "Next steps"], ["recommendations", "Recommendations"]].map(([key, heading]) => {
+            const value = output[key];
+            if (!value?.length) return null;
+            return <section key={key}><h3>{t(heading)}</h3>{Array.isArray(value)
+                ? <ul>{value.map((line, index) => <li key={index}>{line}</li>)}</ul> : <p>{value}</p>}</section>;
+        })}
+        {isCodeReview && !isMetadataOnly && Array.isArray(output.findings) && output.findings.length === 0 && (
+            <p className={styles.clean}>{t("No issues found in the reviewed code excerpts.")}</p>
+        )}
+        {output.findings?.map((finding, index) => {
+            const tone = typeof finding.severity === "string" ? finding.severity.trim().toUpperCase() : "INFO";
+            return <section key={index} className={styles.finding} data-severity={tone}>
+                <strong>
+                    {t(severityLabel(finding.severity))}
+                    {finding.filePath ? ` · ${finding.filePath}${finding.line != null ? `:${formatNumber(finding.line)}` : ""}` : ""}
+                </strong>
+                <p>{finding.message}</p>
+            </section>;
+        })}
+    </div>;
+}
+
+function CopyResult({ job }) {
+    const { t } = useLocale();
+    const [label, setLabel] = useState("Copy result");
+    async function copy() {
+        const data = job.outputJson;
+        const lines = [data.summary, data.critique, data.impact, data.recommendedAction, data.blockers, data.nextSteps,
+            data.recommendations, data.findings?.map((f) => f.filePath + ":" + f.line + " · " + f.message),
+            data.items?.map((item) => item.key + " · " + item.title + " — " + item.description)];
+        try {
+            await navigator.clipboard.writeText(lines.flat().filter(Boolean).join("\n"));
+            setLabel("Copied");
+        } catch { setLabel("Select text to copy"); }
+    }
+    return <button type="button" onClick={copy} aria-live="polite">
+        {label === "Copied" ? <Check size={15} /> : <Copy size={15} />}{t(label)}
+    </button>;
+}

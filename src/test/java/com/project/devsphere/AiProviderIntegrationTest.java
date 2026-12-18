@@ -4,6 +4,10 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.project.devsphere.ai.application.AiSecretCipher;
+import com.project.devsphere.ai.application.DeepSeekSetupService;
+import com.project.devsphere.ai.application.AiConnectionConfigService;
+import com.project.devsphere.ai.infrastructure.OpenAiCompatibleClient;
+import com.project.devsphere.identity.application.AccessPolicy;
 import com.project.devsphere.ai.application.AiTaskRouter;
 import com.project.devsphere.ai.domain.AiJob;
 import com.project.devsphere.ai.domain.AiProviderType;
@@ -333,6 +337,83 @@ class AiProviderIntegrationTest {
         return UUID.fromString(jsonMapper.readTree(res.body()).get("id").asText());
     }
 
+    @Autowired private AccessPolicy access;
+    @Autowired private AiConnectionConfigService configService;
+
+    @Test
+    void projectActionsUseServerContextAndRestrictHistoryAndMutations() throws Exception {
+        Fixture f = createFixture();
+        String path = "/api/v1/workspaces/" + f.workspaceId() + "/projects/" + f.projectId() + "/ai/jobs";
+        configureDualConnectionsAndRoutes(f, Map.of("PROGRESS_EXPLAIN", "vllm-local", "REPORT_SUMMARY", "vllm-local"));
+        var request = new AtomicReference<String>();
+        mockResponder.set(body -> {
+            request.set(body);
+            return new MockReply(200, wrapChatCompletion("{\"summary\":\"Useful summary\"}", 31, 8));
+        });
+        var progress = sendJson("POST", path + "/run", f.memberToken(),
+                Map.of("jobType", "PROGRESS_EXPLAIN", "locale", "vi"));
+        assertThat(progress.statusCode()).isEqualTo(200);
+        var job = jsonMapper.readTree(progress.body());
+        assertThat(job.path("validationStatus").asText()).isEqualTo("VALID");
+        assertThat(request.get()).contains("Vietnamese", "AI Project", "totalWorkItems");
+        assertThat(job.path("inputRefs").toString()).doesNotContain("AI Project", "workItemSample");
+        String jobPath = path + "/" + job.get("id").asText();
+        assertThat(sendJson("GET", jobPath, f.ownerToken(), null).statusCode()).isEqualTo(404);
+        assertThat(sendJson("GET", path, f.ownerToken(), null).body()).doesNotContain(job.path("id").asText());
+        assertThat(sendJson("POST", jobPath + "/complete", f.memberToken(),
+                Map.of("outputJson", Map.of("summary", "edited"))).statusCode()).isEqualTo(409);
+        assertThat(sendJson("POST", jobPath + "/execute", f.memberToken(), null).statusCode()).isEqualTo(409);
+        assertThat(sendJson("POST", path, f.ownerToken(),
+                Map.of("jobType", "REQUIREMENT_PLAN", "promptVersion", "project-v1")).statusCode()).isEqualTo(400);
+        var report = Map.of("jobType", "REPORT_SUMMARY", "periodStart", "2026-08-02", "periodEnd", "2026-08-07");
+        assertThat(sendJson("POST", path + "/run", f.memberToken(), report).statusCode()).isEqualTo(403);
+        assertThat(sendJson("POST", path + "/run", f.memberToken(),
+                Map.of("jobType", "ALERT_EXPLAIN", "targetId", UUID.randomUUID())).statusCode()).isEqualTo(404);
+        assertThat(aiMockHits.get()).isEqualTo(1);
+        var draft = sendJson("POST", path + "/run", f.ownerToken(), report);
+        assertThat(draft.statusCode()).isEqualTo(200);
+        assertThat(request.get()).contains("periodActivity", "2026-08-02", "2026-08-07");
+        assertThat(jsonMapper.readTree(draft.body()).path("inputRefs").path("source").asText()).isEqualTo("PROJECT_ACTION");
+        mockResponder.set(body -> new MockReply(200, wrapChatCompletion("{\"bogus\":true}", 31, 8)));
+        var invalid = sendJson("POST", path + "/run", f.memberToken(), Map.of("jobType", "PROGRESS_EXPLAIN"));
+        assertThat(jsonMapper.readTree(invalid.body()).path("validationStatus").asText()).isEqualTo("INVALID");
+    }
+
+    @Test
+    void deepSeekProbesBeforeSavingAndRoutesEveryTaskWithoutExposingTheKey() throws Exception {
+        Fixture f = createFixture();
+        String path = "/api/v1/workspaces/" + f.workspaceId() + "/ai/config/deepseek";
+        String key = "sk-" + UUID.randomUUID();
+        assertThat(sendJson("PUT", path, f.memberToken(), Map.of("apiKey", key)).statusCode()).isEqualTo(403);
+        assertThat(sendJson("POST", path + "/test", f.memberToken(), null).statusCode()).isEqualTo(403);
+        assertThat(sendJson("PUT", path, f.ownerToken(), Map.of("apiKey", "invalid")).statusCode()).isEqualTo(400);
+        configureDualConnectionsAndRoutes(f, Map.of("CHAT_ANSWER", "vllm-local"));
+        var client = org.mockito.Mockito.mock(OpenAiCompatibleClient.class);
+        var setup = new DeepSeekSetupService(access, configService, secretCipher, client, tx);
+        org.mockito.Mockito.when(client.chatCompletion(org.mockito.ArgumentMatchers.any())).thenAnswer(call -> {
+            OpenAiCompatibleClient.CompletionRequest req = call.getArgument(0);
+            assertThat(req.baseUrl()).isEqualTo("https://api.deepseek.com");
+            assertThat(req.model()).isEqualTo("deepseek-flash");
+            assertThat(req.apiKey()).isEqualTo(key);
+            return new OpenAiCompatibleClient.CompletionResult(Map.of("ready", true), 10, 4, "");
+        });
+        var result = setup.connect(f.ownerPrincipal(), f.workspaceId(), key);
+        assertThat(result.connections()).hasSize(3);
+        assertThat(jsonMapper.writeValueAsString(result)).doesNotContain(key, "encryptedCredential");
+        for (var task : AiJob.JobType.values()) {
+            assertThat(aiTaskRouter.resolve(f.workspaceId(), task).model()).isEqualTo("deepseek-flash");
+        }
+        setup.test(f.ownerPrincipal(), f.workspaceId());
+        var change = sendJson("PUT", path.replace("/deepseek", "/connections"), f.ownerToken(),
+                Map.of("connections", List.of(Map.of("id", "deepseek-flash", "provider", "OPENAI",
+                        "model", "deepseek-flash", "baseUrl", "https://api.openai.com"))));
+        assertThat(change.statusCode()).isEqualTo(400);
+        assertThat(sendJson("PUT", path.replace("/deepseek", "/privacy"), f.ownerToken(),
+                Map.of("privacyPolicy", "SELF_HOST_ONLY")).statusCode()).isEqualTo(200);
+        assertThat(sendJson("POST", path + "/test", f.ownerToken(), null).statusCode()).isEqualTo(403);
+        assertThat(sendJson("PUT", path, f.ownerToken(), Map.of("apiKey", key)).statusCode()).isEqualTo(403);
+    }
+
     @Test
     @DisplayName("Config API enforces owner RBAC, SSRF guard, encryptedCredential DB storage (V006), and credential preservation")
     void configEndpointsEnforceRbacSsrfEncryptionAndPreservation() throws Exception {
@@ -657,10 +738,17 @@ class AiProviderIntegrationTest {
     }
 
     @Test
-    @DisplayName("@ProjectAI triggers best-effort post-commit AI reply with STOMP broadcast and never rolls back user message on failure")
-    void projectAiChatMentionBestEffortAndRealtimeBroadcast() throws Exception {
+    @DisplayName("Private AI Assistant chat is isolated from shared channels and restricted strictly to the project creator")
+    void privateAiAssistantChatIsIsolatedAndRestrictedToProjectCreator() throws Exception {
         Fixture f = createFixture();
         configureDualConnectionsAndRoutes(f, Map.of("CHAT_ANSWER", "vllm-local"));
+
+        // Persist explicit project creator in settings so even another PM or transferred owner is rejected
+        jdbc.update("""
+                UPDATE projects
+                SET settings = jsonb_set(settings, '{createdBy}', to_jsonb(?::text), true)
+                WHERE id = ?
+                """, f.ownerId().toString(), f.projectId());
 
         ChatChannel teamChannel = chatService.createChannel(
                 f.ownerPrincipal(), f.workspaceId(), f.projectId(), ChatChannel.Type.TEAM, "ai-collab", null);
@@ -668,88 +756,234 @@ class AiProviderIntegrationTest {
 
         mockResponder.set(req -> new MockReply(
                 200,
-                wrapChatCompletion("{\"reply\":\"Sprint velocity looks healthy with zero blockers.\"}", 35, 18)
+                wrapChatCompletion("{\"schemaVersion\":1,\"answer\":\"Sprint velocity looks healthy with zero blockers.\"}", 35, 18)
         ));
 
-        WebSocketStompClient stompClient = new WebSocketStompClient(new StandardWebSocketClient());
-        stompClient.setMessageConverter(new JacksonJsonMessageConverter());
-        BlockingQueue<String> chatFrames = new LinkedBlockingQueue<>();
+        // 1. Shared group channels NEVER invoke AI even when someone writes @ProjectAI
+        HttpResponse<String> sharedSend = sendJson(
+                "POST",
+                "/api/v1/workspaces/" + f.workspaceId() + "/projects/" + f.projectId()
+                        + "/chat/channels/" + teamChannel.getId() + "/messages",
+                f.ownerToken(),
+                Map.of("body", "Hey @ProjectAI what is our sprint status?")
+        );
+        assertThat(sharedSend.statusCode()).isEqualTo(201);
+        Integer sharedMessagesCount = jdbc.queryForObject(
+                "SELECT count(*) FROM chat_messages WHERE channel_id = ?",
+                Integer.class,
+                teamChannel.getId()
+        );
+        assertThat(sharedMessagesCount).isEqualTo(1);
 
-        try {
-            StompHeaders connectHeaders = new StompHeaders();
-            connectHeaders.add("Authorization", "Bearer " + f.memberToken());
-            StompSession session = stompClient.connectAsync(
-                    "ws://localhost:" + port + "/ws",
-                    new WebSocketHttpHeaders(),
-                    connectHeaders,
-                    new StompSessionHandlerAdapter() {}
-            ).get(5, TimeUnit.SECONDS);
+        // 2. Non-creator project members (even if granted PM) are strictly denied 403 ACCESS_DENIED
+        String privateChatPath = "/api/v1/workspaces/" + f.workspaceId() + "/projects/" + f.projectId() + "/ai/chat/messages";
+        assertThat(sendJson("GET", privateChatPath, f.memberToken(), null).statusCode()).isEqualTo(403);
+        assertThat(sendJson("POST", privateChatPath, f.memberToken(), Map.of("body", "What is our status?", "locale", "vi")).statusCode())
+                .isEqualTo(403);
+        assertThat(sendJson("DELETE", privateChatPath, f.memberToken(), null).statusCode()).isEqualTo(403);
 
-            String dest = "/topic/workspaces/" + f.workspaceId() + "/projects/" + f.projectId() + "/chat/" + teamChannel.getId();
-            session.subscribe(dest, new StompFrameHandler() {
-                @Override
-                public Type getPayloadType(StompHeaders headers) {
-                    return byte[].class;
-                }
+        // 3. Project creator chats privately in /ai/chat/messages without polluting shared chat_messages
+        HttpResponse<String> creatorAsk = sendJson(
+                "POST",
+                privateChatPath,
+                f.ownerToken(),
+                Map.of("body", "What is our sprint status?", "locale", "en")
+        );
+        assertThat(creatorAsk.statusCode()).isEqualTo(201);
+        JsonNode turn = jsonMapper.readTree(creatorAsk.body());
+        assertThat(turn.get("userMessage").get("senderKind").asText()).isEqualTo("USER");
+        assertThat(turn.get("userMessage").get("body").asText()).isEqualTo("What is our sprint status?");
+        assertThat(turn.get("assistantMessage").get("senderKind").asText()).isEqualTo("AI");
+        assertThat(turn.get("assistantMessage").get("body").asText()).isEqualTo("Sprint velocity looks healthy with zero blockers.");
 
-                @Override
-                public void handleFrame(StompHeaders headers, Object payload) {
-                    chatFrames.offer(new String((byte[]) payload, StandardCharsets.UTF_8));
-                }
-            });
-            Thread.sleep(250);
+        // Shared channel still has only the 1 human message
+        assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM chat_messages WHERE channel_id = ?",
+                Integer.class,
+                teamChannel.getId()
+        )).isEqualTo(1);
 
-            HttpResponse<String> sendRes = sendJson(
-                    "POST",
-                    "/api/v1/workspaces/" + f.workspaceId() + "/projects/" + f.projectId()
-                            + "/chat/channels/" + teamChannel.getId() + "/messages",
-                    f.memberToken(),
-                    Map.of("body", "Hey @ProjectAI what is our sprint status?")
-            );
-            assertThat(sendRes.statusCode()).isEqualTo(201);
-            UUID userMsgId = UUID.fromString(jsonMapper.readTree(sendRes.body()).get("id").asText());
+        // Creator reloads private history and sees both USER and AI messages
+        HttpResponse<String> historyRes = sendJson("GET", privateChatPath, f.ownerToken(), null);
+        assertThat(historyRes.statusCode()).isEqualTo(200);
+        JsonNode history = jsonMapper.readTree(historyRes.body());
+        assertThat(history).hasSize(2);
+        assertThat(history.get(1).get("body").asText()).isEqualTo("Sprint velocity looks healthy with zero blockers.");
 
-            // Both user message and AI reply exist in PostgreSQL
-            List<Map<String, Object>> messages = jdbc.queryForList(
-                    "SELECT id, sender_id, sender_kind, ai_job_id, reply_to_id, body FROM chat_messages WHERE channel_id = ? ORDER BY sent_at ASC",
-                    teamChannel.getId()
-            );
-            assertThat(messages).hasSize(2);
-            Map<String, Object> aiMsg = messages.get(1);
-            assertThat(aiMsg.get("sender_kind")).isEqualTo("AI");
-            assertThat(aiMsg.get("sender_id")).isNull();
-            assertThat(aiMsg.get("ai_job_id")).isNotNull();
-            assertThat(aiMsg.get("reply_to_id")).isEqualTo(userMsgId);
-            assertThat(aiMsg.get("body")).isEqualTo("Sprint velocity looks healthy with zero blockers.");
+        // Creator clears private chat history while preserving ai_jobs usage audit record
+        HttpResponse<String> clearRes = sendJson("DELETE", privateChatPath, f.ownerToken(), null);
+        assertThat(clearRes.statusCode()).isEqualTo(204);
+        assertThat(jsonMapper.readTree(sendJson("GET", privateChatPath, f.ownerToken(), null).body())).isEmpty();
+        assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM ai_jobs WHERE project_id = ? AND job_type = 'CHAT_ANSWER'",
+                Integer.class,
+                f.projectId()
+        )).isGreaterThanOrEqualTo(1);
+    }
 
-            // Both messages delivered via STOMP WebSocket
-            String frame1 = chatFrames.poll(5, TimeUnit.SECONDS);
-            String frame2 = chatFrames.poll(5, TimeUnit.SECONDS);
-            assertThat(frame1).isNotNull();
-            assertThat(frame2).isNotNull();
-            assertThat(frame1 + "\n" + frame2)
-                    .contains("Hey @ProjectAI what is our sprint status?")
-                    .contains("Sprint velocity looks healthy with zero blockers.");
+    @Test
+    void onlyPmCanApproveReviewedRequirementTasksOnceWithOriginalDependencies() throws Exception {
+        Fixture f = createFixture();
+        configureDualConnectionsAndRoutes(f, Map.of("REQUIREMENT_PLAN", "vllm-local"));
+        UUID requirementId = UUID.randomUUID();
+        tx.executeWithoutResult(status -> {
+            jdbc.update("""
+                    INSERT INTO requirements(id, project_id, code, title, current_version, requested_by)
+                    VALUES (?, ?, 'REQ-1', 'Invoice', 1, ?)
+                    """, requirementId, f.projectId(), f.ownerId());
+            jdbc.update("""
+                    INSERT INTO requirement_versions(id, project_id, requirement_id, version_no, description)
+                    VALUES (?, ?, ?, 1, 'Invoice workflow')
+                    """, UUID.randomUUID(), f.projectId(), requirementId);
+        });
+        String path = "/api/v1/workspaces/" + f.workspaceId() + "/projects/" + f.projectId() + "/ai/jobs";
+        var run = Map.of("jobType", "REQUIREMENT_PLAN", "targetId", requirementId, "locale", "vi");
+        String result = jsonMapper.writeValueAsString(Map.of("summary", "Invoice workflow", "items", List.of(
+                Map.of("key", "T1", "title", "Draft", "description", "Write draft", "estimateMinutes", 30, "dependsOn", List.of()),
+                Map.of("key", "T2", "title", "Check", "description", "Verify", "estimateMinutes", 15, "dependsOn", List.of("T1")))));
+        mockResponder.set(req -> new MockReply(200, wrapChatCompletion(result, 60, 30)));
+        assertThat(sendJson("POST", path + "/run", f.memberToken(), run).statusCode()).isEqualTo(403);
+        var response = sendJson("POST", path + "/run", f.ownerToken(), run);
+        assertThat(response.statusCode()).isEqualTo(200);
+        String backlog = path + "/" + jsonMapper.readTree(response.body()).get("id").asText() + "/backlog";
+        var first = Map.of("key", "T1", "title", "Edited draft", "estimateMinutes", 45, "workKind", "CODE");
+        var second = Map.of("key", "T2", "title", "Review draft", "estimateMinutes", 10);
+        var approved = Map.of("items", List.of(first, second));
+        assertThat(sendJson("POST", backlog, f.memberToken(), approved).statusCode()).isEqualTo(403);
+        assertThat(sendJson("POST", backlog, f.ownerToken(), Map.of("items", List.of(second))).statusCode()).isEqualTo(400);
+        assertThat(sendJson("POST", backlog, f.ownerToken(), Map.of("items", List.of(
+                Map.of("key", "T3", "title", "Extra", "estimateMinutes", 5)))).statusCode()).isEqualTo(400);
+        var duplicate = Map.of("key", "T2", "title", "Edited draft", "estimateMinutes", 5);
+        assertThat(sendJson("POST", backlog, f.ownerToken(), Map.of("items", List.of(first, duplicate))).statusCode()).isEqualTo(409);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM work_items WHERE requirement_id = ?", Integer.class, requirementId)).isZero();
 
-            // Failure resilience: when AI provider returns HTTP 500, user message still commits cleanly
-            mockResponder.set(req -> new MockReply(500, "{\"error\":\"down\"}"));
-            HttpResponse<String> resilientSend = sendJson(
-                    "POST",
-                    "/api/v1/workspaces/" + f.workspaceId() + "/projects/" + f.projectId()
-                            + "/chat/channels/" + teamChannel.getId() + "/messages",
-                    f.memberToken(),
-                    Map.of("body", "@ProjectAI please retry even if AI is down")
-            );
-            assertThat(resilientSend.statusCode()).isEqualTo(201);
+        var imported = sendJson("POST", backlog, f.ownerToken(), approved);
+        assertThat(imported.statusCode()).isEqualTo(200);
+        assertThat(jsonMapper.readTree(imported.body()).get("dependencyCount").asInt()).isEqualTo(1);
+        var retry = sendJson("POST", backlog, f.ownerToken(), approved);
+        assertThat(jsonMapper.readTree(retry.body())).isEqualTo(jsonMapper.readTree(imported.body()));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM work_items WHERE requirement_id = ?", Integer.class, requirementId)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM work_item_dependencies d
+                JOIN work_items p ON p.id = d.predecessor_id JOIN work_items s ON s.id = d.successor_id
+                WHERE d.project_id = ? AND p.title = 'Edited draft' AND p.work_kind = 'CODE'
+                AND p.estimate_minutes = 45 AND s.title = 'Review draft'
+                """, Integer.class, f.projectId())).isEqualTo(1);
 
-            Integer totalCount = jdbc.queryForObject(
-                    "SELECT count(*) FROM chat_messages WHERE channel_id = ?",
-                    Integer.class,
-                    teamChannel.getId()
-            );
-            assertThat(totalCount).isEqualTo(3);
-        } finally {
-            stompClient.stop();
-        }
+        var next = sendJson("POST", path + "/run", f.ownerToken(), run);
+        String stale = path + "/" + jsonMapper.readTree(next.body()).get("id").asText() + "/backlog";
+        jdbc.update("UPDATE requirements SET version = version + 1 WHERE id = ?", requirementId);
+        var rejected = sendJson("POST", stale, f.ownerToken(), approved);
+        assertThat(rejected.statusCode()).isEqualTo(409);
+        assertThat(rejected.body()).contains("PLAN_STALE");
+    }
+
+    @Test
+    @DisplayName("POST /ai/jobs/run executes progress, alert, report summary, and proposal critique with role-scoped context")
+    void projectAiActionsEnforcePermissionsAndValidateAllRemainingProjectBranches() throws Exception {
+        Fixture f = createFixture();
+        configureDualConnectionsAndRoutes(f, Map.of(
+                "PROGRESS_EXPLAIN", "vllm-local",
+                "ALERT_EXPLAIN", "vllm-local",
+                "REPORT_SUMMARY", "vllm-local",
+                "AI_CRITIQUE", "vllm-local"
+        ));
+
+        UUID viewerId = createUser("viewer-" + UUID.randomUUID() + "@example.test", "Viewer");
+        UUID sprintId = UUID.randomUUID();
+        UUID alertId = UUID.randomUUID();
+        UUID proposalId = UUID.randomUUID();
+        tx.executeWithoutResult(status -> {
+            jdbc.update("INSERT INTO workspace_members(workspace_id, user_id, role, status) VALUES (?, ?, 'MEMBER', 'ACTIVE')",
+                    f.workspaceId(), viewerId);
+            UUID viewerPm = UUID.randomUUID();
+            jdbc.update("INSERT INTO project_members(id, project_id, workspace_id, user_id, status) VALUES (?, ?, ?, ?, 'ACTIVE')",
+                    viewerPm, f.projectId(), f.workspaceId(), viewerId);
+            jdbc.update("INSERT INTO project_member_roles(project_id, project_member_id, role, granted_by) VALUES (?, ?, 'VIEWER', ?)",
+                    f.projectId(), viewerPm, f.ownerId());
+
+            jdbc.update("""
+                    INSERT INTO sprints(id, project_id, name, goal, start_date, end_date, status, committed_points)
+                    VALUES (?, ?, 'Sprint 1', 'Deliver AI actions', current_date, current_date + 14, 'ACTIVE', 8)
+                    """, sprintId, f.projectId());
+            UUID taskId = UUID.randomUUID();
+            jdbc.update("""
+                    INSERT INTO work_items(id, project_id, sprint_id, type, title, status, is_blocked, blocked_reason, story_points)
+                    VALUES (?, ?, ?, 'TASK', 'API wiring', 'TO_DO', true, 'Waiting on upstream schema', 5)
+                    """, taskId, f.projectId(), sprintId);
+            jdbc.update("UPDATE work_items SET status = 'IN_PROGRESS', started_at = now() WHERE id = ?", taskId);
+            jdbc.update("""
+                    INSERT INTO alerts(id, project_id, work_item_id, fingerprint, alert_code, severity, status, title)
+                    VALUES (?, ?, ?, ?, 'BLOCKED_WORK_ITEM', 'HIGH', 'NEW', 'API wiring is blocked')
+                    """, alertId, f.projectId(), taskId, "b".repeat(64));
+            jdbc.update("""
+                    INSERT INTO plan_proposals(id, project_id, kind, base_project_version, proposal_payload, created_by, version)
+                    SELECT ?, id, 'MANUAL_REPLAN', version,
+                           jsonb_build_object('schemaVersion', 1, 'items', jsonb_build_array(
+                               jsonb_build_object('tempKey', 'T1', 'targetId', ?::text, 'title', 'API wiring', 'estimateMinutes', 60),
+                               jsonb_build_object('tempKey', 'T2', 'title', 'New task', 'estimateMinutes', 45)
+                           )),
+                           ?, 1
+                    FROM projects WHERE id = ?
+                    """, proposalId, taskId, f.ownerId(), f.projectId());
+        });
+        String viewerEmail = jdbc.queryForObject("SELECT email::text FROM users WHERE id = ?", String.class, viewerId);
+        String viewerToken = sessionService.login(viewerEmail, TEST_PASSWORD).access().value();
+
+        String base = "/api/v1/workspaces/" + f.workspaceId() + "/projects/" + f.projectId();
+        String runPath = base + "/ai/jobs/run";
+
+        // 1. PROGRESS_EXPLAIN allowed for Developer and PM, forbidden for Viewer
+        mockResponder.set(req -> new MockReply(200, wrapChatCompletion(
+                "{\"schemaVersion\":1,\"summary\":\"Sprint 1 has 1 blocked item.\",\"blockers\":[\"Waiting on upstream schema\"],\"nextSteps\":[\"Unblock API wiring\"]}",
+                55, 28)));
+        assertThat(sendJson("POST", runPath, viewerToken, Map.of("jobType", "PROGRESS_EXPLAIN", "targetId", sprintId)).statusCode())
+                .isEqualTo(403);
+        var progressRes = sendJson("POST", runPath, f.memberToken(), Map.of("jobType", "PROGRESS_EXPLAIN", "targetId", sprintId, "locale", "vi"));
+        assertThat(progressRes.statusCode()).isEqualTo(200);
+        assertThat(jsonMapper.readTree(progressRes.body()).get("validationStatus").asText()).isEqualTo("VALID");
+
+        // 2. ALERT_EXPLAIN allowed for Developer and PM, forbidden for Viewer
+        mockResponder.set(req -> new MockReply(200, wrapChatCompletion(
+                "{\"schemaVersion\":1,\"summary\":\"Task is blocked on schema.\",\"impact\":\"Delays Sprint 1\",\"recommendedAction\":\"Finalize schema today\"}",
+                48, 24)));
+        assertThat(sendJson("POST", runPath, viewerToken, Map.of("jobType", "ALERT_EXPLAIN", "targetId", alertId)).statusCode())
+                .isEqualTo(403);
+        var alertRes = sendJson("POST", runPath, f.memberToken(), Map.of("jobType", "ALERT_EXPLAIN", "targetId", alertId, "locale", "en"));
+        assertThat(alertRes.statusCode()).isEqualTo(200);
+        assertThat(jsonMapper.readTree(alertRes.body()).get("outputJson").get("recommendedAction").asText())
+                .isEqualTo("Finalize schema today");
+
+        // 3. AI_CRITIQUE restricted to PM and tolerates blank targetId in proposal_payload
+        mockResponder.set(req -> new MockReply(200, wrapChatCompletion(
+                "{\"schemaVersion\":1,\"critique\":\"Schedule has 1 blocked item to account for.\",\"verdict\":\"REVISE\",\"recommendations\":[\"Add buffer for blocked task\"]}",
+                52, 26)));
+        assertThat(sendJson("POST", runPath, f.memberToken(), Map.of("jobType", "AI_CRITIQUE", "targetId", proposalId)).statusCode())
+                .isEqualTo(403);
+        var critiqueRes = sendJson("POST", runPath, f.ownerToken(), Map.of("jobType", "AI_CRITIQUE", "targetId", proposalId, "locale", "vi"));
+        assertThat(critiqueRes.statusCode()).isEqualTo(200);
+        assertThat(jsonMapper.readTree(critiqueRes.body()).get("outputJson").get("verdict").asText()).isEqualTo("REVISE");
+
+        // 4. REPORT_SUMMARY restricted to PM and produces validated job usable in POST /reports
+        mockResponder.set(req -> new MockReply(200, wrapChatCompletion(
+                "{\"schemaVersion\":1,\"summary\":\"Weekly progress summary.\",\"nextSteps\":[\"Resolve blocker\"],"
+                        + "\"metrics\":{\"totalWorkItems\":1,\"completedWorkItems\":0,\"inProgressWorkItems\":1,\"blockedWorkItems\":1,"
+                        + "\"openAlerts\":1,\"resolvedAlerts\":0,\"activeSprints\":1,\"totalSprints\":1,\"totalMilestones\":0,\"acceptedMilestones\":0}}",
+                70, 35)));
+        var reportRunBody = Map.of("jobType", "REPORT_SUMMARY", "periodStart", "2026-12-01", "periodEnd", "2026-12-07", "locale", "en");
+        assertThat(sendJson("POST", runPath, f.memberToken(), reportRunBody).statusCode()).isEqualTo(403);
+        var reportAiRes = sendJson("POST", runPath, f.ownerToken(), reportRunBody);
+        assertThat(reportAiRes.statusCode()).isEqualTo(200);
+        String reportJobId = jsonMapper.readTree(reportAiRes.body()).get("id").asText();
+
+        var createdReport = sendJson("POST", base + "/reports", f.ownerToken(), Map.of(
+                "type", "WEEKLY",
+                "aiJobId", reportJobId,
+                "periodStart", "2026-12-01",
+                "periodEnd", "2026-12-07",
+                "content", Map.of("schemaVersion", 1, "summary", "Weekly progress summary.")
+        ));
+        assertThat(createdReport.statusCode()).isEqualTo(201);
+        assertThat(jsonMapper.readTree(createdReport.body()).get("aiJobId").asText()).isEqualTo(reportJobId);
     }
 }

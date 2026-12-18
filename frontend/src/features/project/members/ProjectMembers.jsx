@@ -15,15 +15,16 @@ import backlogStyles from "../backlog/ProjectBacklogTree.module.css";
 import styles from "./ProjectMembers.module.css";
 import listStyles from "../requirements/ProjectRequirements.module.css";
 import { filterProjectInvitations, InvitationExpiry, InvitationPagination, invitationPageSize, InvitationStatus } from "../shared/ProjectInvitationPresentation";
-import { changeMemberRole, changeProjectInvite, displayRole, listProjectInvites, removeProjectMember, sendProjectInvite } from "./project-invitations-api";
+import { PROJECT_SPECIALTY_PRESETS, resolveMemberPosition } from "../shared/project-specialties";
+import { changeMemberRole, changeProjectInvite, displayRole, listProjectInvites, removeProjectMember, sendProjectInvite, updateMemberSpecialty } from "./project-invitations-api";
 import { projectRoleOptions } from "../../workspace-home/workspace-project-api";
 import { useLocale } from "../../appearance/LocaleProvider";
 
 const primaryButton = "devsphere-button devsphere-button-primary";
 const invitationNoticeDuration = 3000;
 const secondaryButton = `devsphere-button ${styles.secondary}`;
-const dialogTitles = { invite: "Invite member", role: isAuthMock ? "Change project role" : "Grant project role", revokeRole: "Revoke project role", remove: "Remove member", revoke: "Cancel invite", resend: "Resend invite" };
-const submitLabels = { invite: "Send invite", role: "Save role", revokeRole: "Revoke role", remove: "Remove member", revoke: "Cancel invite", resend: "Resend invite" };
+const dialogTitles = { invite: "Invite member", role: isAuthMock ? "Change project role" : "Grant project role", specialty: "Set specialty", revokeRole: "Revoke project role", remove: "Remove member", revoke: "Cancel invite", resend: "Resend invite" };
+const submitLabels = { invite: "Send invite", role: "Save role", specialty: "Save specialty", revokeRole: "Revoke role", remove: "Remove member", revoke: "Cancel invite", resend: "Resend invite" };
 const deliveryLabels = { QUEUED: "Email queued", SENT: "Accepted by mail provider", FAILED: "Email failed", CANCELLED: "Email canceled" };
 const realRoles = projectRoleOptions.map(({ name }) => name);
 const filterableRoles = isAuthMock ? projectRoles : realRoles;
@@ -32,21 +33,23 @@ const invitationRoleFilters = ["", ...filterableRoles];
 const rowsPerPage = 6;
 
 function FilterOptions({ options, selection, onSelect }) {
+    const { t } = useLocale();
     return options.map((value) => (
         <button key={value} type="button" aria-pressed={selection === value} onClick={(event) => {
             event.currentTarget.closest("[popover]").hidePopover();
             onSelect(value);
         }}>
-            {value || "All roles"}
+            {t(value || "All roles")}
             {selection === value && <CheckCircle2 size={13} aria-hidden="true" />}
         </button>
     ));
 }
 
 function LabeledCell({ label, children }) {
+    const { t } = useLocale();
     return (
         <td className={styles.labeledCell}>
-            <span className={styles.mobileLabel} aria-hidden="true">{label}</span>
+            <span className={styles.mobileLabel} aria-hidden="true">{t(label)}</span>
             {children}
         </td>
     );
@@ -63,11 +66,12 @@ function ProjectRole({ role, position }) {
 }
 
 function SortHeading({ label, direction, onToggle }) {
+    const { t } = useLocale();
     const Arrow = direction === "ascending" ? ArrowUp : ArrowDown;
     return (
         <th scope="col" aria-sort={direction}>
             <button type="button" className={workspaceStyles.workspaceSort} onClick={onToggle}>
-                {label}
+                {t(label)}
                 <Arrow size={14} aria-hidden="true" />
             </button>
         </th>
@@ -75,11 +79,12 @@ function SortHeading({ label, direction, onToggle }) {
 }
 
 function RowActions({ label, actions }) {
+    const { t } = useLocale();
     const menuId = useId();
 
     return (
         <>
-            <button type="button" className={styles.rowMenuTrigger} popoverTarget={menuId} aria-label={`Actions for ${label}`}>
+            <button type="button" className={styles.rowMenuTrigger} popoverTarget={menuId} aria-label={t("Actions for {name}", { name: label })}>
                 <Ellipsis size={18} aria-hidden="true" />
             </button>
             <div id={menuId} popover="auto" className={`${backlogStyles.itemOptionMenu} ${styles.rowActionMenu}`}>
@@ -87,7 +92,7 @@ function RowActions({ label, actions }) {
                     <button key={name} type="button" aria-haspopup="dialog" onClick={(event) => {
                         event.currentTarget.parentElement.hidePopover();
                         onSelect();
-                    }}>{name}</button>
+                    }}>{t(name)}</button>
                 ))}
             </div>
         </>
@@ -96,7 +101,7 @@ function RowActions({ label, actions }) {
 
 export default function ProjectMembers({ workspace, project, currentUser, canManage, connection, connect,
     connectionMessage, previewInvitesSlug, onMemberRemoved }) {
-    const { t } = useLocale();
+    const { t, locale, translateError, formatNumber } = useLocale();
     const { slug } = workspace;
     const email = currentUser.email.toLowerCase();
     const [connected, setConnected] = useState(null);
@@ -140,6 +145,7 @@ export default function ProjectMembers({ workspace, project, currentUser, canMan
     const [invitationRole, setInvitationRole] = useState("");
     const [dialog, setDialog] = useState(null);
     const [draftRole, setDraftRole] = useState("");
+    const [draftSpecialty, setDraftSpecialty] = useState("");
     const [roleMenuOpen, setRoleMenuOpen] = useState(false);
     const [feedback, setFeedback] = useState("");
     const [invitationNotice, setInvitationNotice] = useState(0);
@@ -165,7 +171,7 @@ export default function ProjectMembers({ workspace, project, currentUser, canMan
                     setSavedInvites({ key: serverKey, rows, checkedAt: Date.now() });
                     setLoadIssue("");
                 },
-                (failure) => { if (active && version === invitationVersion.current) setLoadIssue(failure.message); },
+                (failure) => { if (active && version === invitationVersion.current) setLoadIssue(failure); },
             ).finally(() => {
                 if (active) timeout = window.setTimeout(refresh, 5000);
             });
@@ -175,7 +181,7 @@ export default function ProjectMembers({ workspace, project, currentUser, canMan
     }, [serverWorkspaceId, canInvite, serverKey, tab]);
 
     useEffect(() => {
-        if (dialog && canInvite) {
+        if (dialog && (canInvite || dialog.type === "specialty")) {
             dialogRef.current.showModal();
             const firstField = ["role", "revokeRole"].includes(dialog.type)
                 ? roleFieldRef.current : dialogRef.current.querySelector("input:not([type=hidden]), select");
@@ -197,6 +203,10 @@ export default function ProjectMembers({ workspace, project, currentUser, canMan
             const initialRole = next.member?.projectRole || next.invite?.role;
             setDraftRole((!canManage || next.invite?.position) && next.type === "invite" ? "Other"
                 : (isAuthMock ? projectRoles : realRoles).includes(initialRole) ? initialRole : "");
+            setDraftSpecialty(next.invite?.position || resolveMemberPosition(next.member) || "");
+            setRoleMenuOpen(false);
+        } else if (next.type === "specialty") {
+            setDraftSpecialty(resolveMemberPosition(next.member) || "");
             setRoleMenuOpen(false);
         }
         setDialog(next);
@@ -213,10 +223,10 @@ export default function ProjectMembers({ workspace, project, currentUser, canMan
             await loadSampleProjectMembers(currentUser, slug);
             setQuery("");
             setRole("");
-            setFeedback("Sample members loaded.");
+            setFeedback(t("Sample members loaded."));
             setPage(1);
         } catch (failure) {
-            setFeedback(failure.message);
+            setFeedback(translateError(failure));
         } finally {
             setLoadingSamples(false);
         }
@@ -228,7 +238,8 @@ export default function ProjectMembers({ workspace, project, currentUser, canMan
         const fields = new FormData(event.currentTarget);
         const other = dialog.type === "invite" && draftRole === "Other";
         const selectedRole = other ? fields.get("baseRole") : draftRole;
-        const position = other ? fields.get("position").trim() : undefined;
+        const rawPosition = other ? (fields.get("position")?.trim() || draftSpecialty.trim()) : draftSpecialty.trim();
+        const position = !isAuthMock && selectedRole !== "Client" && rawPosition ? rawPosition : undefined;
         if (showRoleField && (!(isAuthMock ? projectRoles : realRoles).includes(selectedRole) || (other && !position))) {
             setError(t("Select a project role."));
             roleFieldRef.current?.focus();
@@ -265,11 +276,16 @@ export default function ProjectMembers({ workspace, project, currentUser, canMan
                     invitationVersion.current += 1;
                     setSavedInvites((previous) => ({ key: serverKey, rows: (previous?.rows || []).map((row) => row.id === updated.id ? updated : row) }));
                 }
-                setFeedback(dialog.type === "resend" ? "Invitation email queued." : `Invite canceled for ${dialog.invite.email}.`);
-            } else if (!isAuthMock && (dialog.type === "role" || dialog.type === "revokeRole")) {
-                await changeMemberRole(activeConnection, dialog.member.id, selectedRole, dialog.type === "revokeRole");
+                setFeedback(dialog.type === "resend" ? t("Invitation email queued.") : t("Invite canceled for {email}.", { email: dialog.invite.email }));
+            } else if (!isAuthMock && dialog.type === "specialty") {
+                const isSelf = dialog.member.email?.toLowerCase() === email;
+                await updateMemberSpecialty(activeConnection, isSelf ? null : dialog.member.id, draftSpecialty.trim() || null);
                 onMemberRemoved?.();
-                setFeedback(`Project roles updated for ${dialog.member.displayName}.`);
+                setFeedback(t("Specialty updated for {name}.", { name: dialog.member.displayName }));
+            } else if (!isAuthMock && (dialog.type === "role" || dialog.type === "revokeRole")) {
+                await changeMemberRole(activeConnection, dialog.member.id, selectedRole, dialog.type === "revokeRole", dialog.type === "role" ? position : undefined);
+                onMemberRemoved?.();
+                setFeedback(t("Project roles updated for {name}.", { name: dialog.member.displayName }));
             } else {
                 if (isAuthMock) await manageProjectMember(currentUser, slug, dialog.member.id, dialog.type, selectedRole);
                 else {
@@ -278,13 +294,13 @@ export default function ProjectMembers({ workspace, project, currentUser, canMan
                     else setRemovedMembers((previous) => [...previous, dialog.member.id]);
                 }
                 setFeedback(dialog.type === "role"
-                    ? `Project role updated for ${dialog.member.displayName}.`
-                    : `${dialog.member.displayName} was removed from the project.`);
+                    ? t("Project role updated for {name}.", { name: dialog.member.displayName })
+                    : t("{name} was removed from the project.", { name: dialog.member.displayName }));
             }
             dialogRef.current?.close();
         } catch (failure) {
             setError(failure.retryAfterSeconds > 0
-                ? `Try again in ${failure.retryAfterSeconds} seconds.` : failure.message);
+                ? t("Try again in {seconds} seconds.", { seconds: formatNumber(failure.retryAfterSeconds) }) : translateError(failure));
         } finally {
             setSaving(false);
         }
@@ -295,12 +311,12 @@ export default function ProjectMembers({ workspace, project, currentUser, canMan
         && `${member.displayName} ${member.email ?? ""}`.toLowerCase().includes(query.trim().toLowerCase()));
     if (memberSort !== "none") {
         const direction = memberSort === "ascending" ? 1 : -1;
-        visibleMembers.sort((first, second) => direction * first.displayName.localeCompare(second.displayName));
+        visibleMembers.sort((first, second) => direction * first.displayName.localeCompare(second.displayName, locale));
     }
     const visibleInvitations = filterProjectInvitations(invitations, invitationRole, invitationQuery, (invite) => invite.email);
     if (invitationSort !== "none") {
         const direction = invitationSort === "ascending" ? 1 : -1;
-        visibleInvitations.sort((first, second) => direction * first.email.localeCompare(second.email));
+        visibleInvitations.sort((first, second) => direction * first.email.localeCompare(second.email, locale));
     }
     const showInvitations = canInvite && tab === "invitations";
     const showRoleField = ["role", "revokeRole", "invite"].includes(dialog?.type);
@@ -325,7 +341,7 @@ export default function ProjectMembers({ workspace, project, currentUser, canMan
         setPage(1);
         if (nextTab === "invitations" && isAuthMock && canManage
             && invitations.length === 0 && !workspace.sampleInvitationsLoaded) {
-            loadSampleProjectInvitations(currentUser, slug).catch((failure) => setFeedback(failure.message));
+            loadSampleProjectInvitations(currentUser, slug).catch((failure) => setFeedback(translateError(failure)));
         }
     }
 
@@ -339,61 +355,61 @@ export default function ProjectMembers({ workspace, project, currentUser, canMan
             id="main-content" tabIndex={-1}
             aria-labelledby="project-members-title"
             style={{ "--table-rows-per-page": rowsPerPage }}>
-            <h1 id="project-members-title" className={styles.pageTitle}>Project Members</h1>
+            <h1 id="project-members-title" className={styles.pageTitle}>{t("Project Members")}</h1>
             {connectionMessage && <p role="status">{connectionMessage}</p>}
-            {showInvitations && loadIssue && <p role="alert">{loadIssue}</p>}
+            {showInvitations && loadIssue && <p role="alert">{translateError(loadIssue)}</p>}
             <div className={`${listStyles.toolbar} ${styles.toolbar}`}>
                 <label className={`${listStyles.search} ${styles.search}`}>
                     <Search size={16} aria-hidden="true" />
-                    <input type="search" aria-label={showInvitations ? "Search invitations by email" : "Search by name or email"}
-                        placeholder={showInvitations ? "Search by email…" : "Search by name or email…"}
+                    <input type="search" aria-label={t(showInvitations ? "Search invitations by email" : "Search by name or email")}
+                        placeholder={t(showInvitations ? "Search by email…" : "Search by name or email…")}
                         value={showInvitations ? invitationQuery : query}
                         onChange={(event) => applyFilter(showInvitations ? setInvitationQuery : setQuery, event.target.value)} />
                 </label>
                 <div className={styles.toolbarActions}>
                     <button type="button" className={`devsphere-button ${backlogStyles.filterTrigger} ${styles.roleFilterTrigger}`}
                         popoverTarget={roleFilterId}>
-                        <ListFilter size={16} aria-hidden="true" /> Filters
-                        {selectedRoleFilter && <span className={backlogStyles.filterCount} aria-label="1 active filter">1</span>}
+                        <ListFilter size={16} aria-hidden="true" /> {t("Filters")}
+                        {selectedRoleFilter && <span className={backlogStyles.filterCount} aria-label={t("1 active filter")}>1</span>}
                     </button>
-                    <div id={roleFilterId} popover="auto" role="group" aria-label={showInvitations ? "Filter invitations" : "Filter project roles"}
+                    <div id={roleFilterId} popover="auto" role="group" aria-label={t(showInvitations ? "Filter invitations" : "Filter project roles")}
                         className={backlogStyles.itemOptionMenu}>
                         <FilterOptions options={showInvitations ? invitationRoleFilters : roleFilters} selection={selectedRoleFilter}
                             onSelect={(value) => applyFilter(showInvitations ? setInvitationRole : setRole, value)} />
                     </div>
                     {canInvite && (
                         <button type="button" className={`${primaryButton} ${styles.inviteButton}`} aria-haspopup="dialog" onClick={() => openDialog({ type: "invite" })}>
-                            <Plus size={16} aria-hidden="true" /> Invite member
+                            <Plus size={16} aria-hidden="true" /> {t("Invite member")}
                         </button>
                     )}
                 </div>
             </div>
             <p className={styles.announcement} role="status">{feedback}</p>
             {canInvite && (
-                <div className={styles.tabs} role="group" aria-label="Project members and invitations">
+                <div className={styles.tabs} role="group" aria-label={t("Project members and invitations")}>
                     <button type="button" className={`devsphere-button ${backlogStyles.filterTrigger}`} aria-pressed={!showInvitations}
-                        onClick={() => selectTab("members")}>Members <span>{members.length}</span></button>
+                        onClick={() => selectTab("members")}>{t("Members")} <span>{formatNumber(members.length)}</span></button>
                     <button type="button" className={`devsphere-button ${backlogStyles.filterTrigger}`} aria-pressed={showInvitations}
-                        onClick={() => selectTab("invitations")}>Sent invites <span>· {pendingCount} pending</span></button>
+                        onClick={() => selectTab("invitations")}>{t("Sent invites")} <span>· {t("{count} pending", { count: formatNumber(pendingCount) })}</span></button>
                 </div>
             )}
 
             <div className={styles.results} style={{ "--members-per-page": rowsPerPage }}>
                 <div className={styles.tableFrame} data-view={showInvitations ? "invitations" : "members"}
-                    role={showInvitations ? undefined : "region"} aria-label={showInvitations ? undefined : "Project member list"}
+                    role={showInvitations ? undefined : "region"} aria-label={showInvitations ? undefined : t("Project member list")}
                     tabIndex={showInvitations ? undefined : 0}>
                     {showInvitations ? (
-                        <table className={styles.table} aria-label="Project invitations">
+                        <table className={styles.table} aria-label={t("Project invitations")}>
                             <thead>
                                 <tr>
                                     <SortHeading label="Email" direction={invitationSort} onToggle={() => {
                                         setInvitationSort(invitationSort === "ascending" ? "descending" : "ascending");
                                         setPage(1);
                                     }} />
-                                    <th scope="col">Role</th>
-                                    <th scope="col">Status</th>
-                                    <th scope="col">Expires</th>
-                                    <th scope="col" className={styles.actionHeading}>Action</th>
+                                    <th scope="col">{t("Role")}</th>
+                                    <th scope="col">{t("Status")}</th>
+                                    <th scope="col">{t("Expires")}</th>
+                                    <th scope="col" className={styles.actionHeading}>{t("Action")}</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -411,8 +427,8 @@ export default function ProjectMembers({ workspace, project, currentUser, canMan
                                             <LabeledCell label="Status">
                                                 <InvitationStatus status={status} className={styles.inviteStatus}
                                                     label={status === "REVOKED" ? "Canceled" : undefined} />
-                                                {invite.previewOnly && <small> Preview only</small>}
-                                                {invite.deliveryStatus && <small> · {deliveryLabels[invite.deliveryStatus]}</small>}
+                                                {invite.previewOnly && <small> {t("Preview only")}</small>}
+                                                {invite.deliveryStatus && <small> · {t(deliveryLabels[invite.deliveryStatus])}</small>}
                                             </LabeledCell>
                                             <LabeledCell label="Expires"><InvitationExpiry value={invite.expiresAt} compact /></LabeledCell>
                                             <td className={styles.rowAction}>
@@ -432,22 +448,22 @@ export default function ProjectMembers({ workspace, project, currentUser, canMan
                                 {visibleInvitations.length === 0 && (
                                     <tr className={styles.emptyRow}>
                                         <td colSpan={5} className={styles.empty}>
-                                            {invitations.length ? "No invitations match your search or filters." : "No invitations yet."}
+                                            {t(invitations.length ? "No invitations match your search or filters." : "No invitations yet.")}
                                         </td>
                                     </tr>
                                 )}
                             </tbody>
                         </table>
                     ) : (
-                        <table className={styles.table} aria-label="Project members">
+                        <table className={styles.table} aria-label={t("Project members")}>
                             <thead>
                                 <tr>
                                     <SortHeading label="Member" direction={memberSort} onToggle={() => {
                                         setMemberSort(memberSort === "ascending" ? "descending" : "ascending");
                                         setPage(1);
                                     }} />
-                                    <th scope="col">Project role</th>
-                                    {canManage && <th scope="col" className={styles.actionHeading}>Action</th>}
+                                    <th scope="col">{t("Project role")}</th>
+                                    {canManage && <th scope="col" className={styles.actionHeading}>{t("Action")}</th>}
                                 </tr>
                             </thead>
                             <tbody>
@@ -460,13 +476,13 @@ export default function ProjectMembers({ workspace, project, currentUser, canMan
                                                 </span>
                                                 <span>
                                                     <strong className={styles.rowName} title={member.displayName}>
-                                                        {member.displayName}{member.email?.toLowerCase() === email ? " (you)" : ""}
+                                                        {member.displayName}{member.email?.toLowerCase() === email ? " " + t("(you)") : ""}
                                                     </strong>
                                                     {(member.email || member.role === "Owner") && (
                                                         <small title={member.email}>
                                                             {member.email}
                                                             {member.email && member.role === "Owner" && <span aria-hidden="true"> · </span>}
-                                                            {member.role === "Owner" && <span>Workspace owner</span>}
+                                                            {member.role === "Owner" && <span>{t("Workspace owner")}</span>}
                                                         </small>
                                                     )}
                                                 </span>
@@ -480,6 +496,8 @@ export default function ProjectMembers({ workspace, project, currentUser, canMan
                                                 {(isAuthMock ? member.projectRole !== "PM" : activeConnection) && (
                                                     <RowActions label={member.displayName} actions={[
                                                         ...(isAuthMock ? [{ name: "Change role", onSelect: () => openDialog({ type: "role", member }) }] : []),
+                                                        ...(!isAuthMock && member.roles?.some((item) => item !== "PM" && item !== "Client")
+                                                            ? [{ name: "Set specialty", onSelect: () => openDialog({ type: "specialty", member }) }] : []),
                                                         ...(!isAuthMock && realRoles.some((item) => !member.roles?.includes(item))
                                                             ? [{ name: "Grant role", onSelect: () => openDialog({ type: "role", member }) }] : []),
                                                         ...(!isAuthMock && member.roles?.some((item) => item !== "PM")
@@ -494,7 +512,7 @@ export default function ProjectMembers({ workspace, project, currentUser, canMan
                                     </tr>
                                 ))}
                                 {visibleMembers.length === 0 && (
-                                    <tr className={styles.emptyRow}><td colSpan={canManage ? 3 : 2} className={styles.empty}>No members match your search.</td></tr>
+                                    <tr className={styles.emptyRow}><td colSpan={canManage ? 3 : 2} className={styles.empty}>{t("No members match your search.")}</td></tr>
                                 )}
                             </tbody>
                         </table>
@@ -504,13 +522,13 @@ export default function ProjectMembers({ workspace, project, currentUser, canMan
                     {showInvitations ? (
                         <InvitationPagination page={currentPage} pageCount={pageCount} onPageChange={setPage} />
                     ) : (
-                        <nav className={workspaceStyles.workspacePagination} aria-label="Member pagination">
-                            <button type="button" className={workspaceStyles.workspacePageButton} aria-label="Previous page"
+                        <nav className={workspaceStyles.workspacePagination} aria-label={t("Member pagination")}>
+                            <button type="button" className={workspaceStyles.workspacePageButton} aria-label={t("Previous page")}
                                 disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}>
                                 <ChevronLeft size={17} aria-hidden="true" />
                             </button>
-                            <span className={workspaceStyles.workspaceCurrentPage} aria-live="polite" aria-current="page">{currentPage}</span>
-                            <button type="button" className={workspaceStyles.workspacePageButton} aria-label="Next page"
+                            <span className={workspaceStyles.workspaceCurrentPage} aria-live="polite" aria-current="page">{formatNumber(currentPage)}</span>
+                            <button type="button" className={workspaceStyles.workspacePageButton} aria-label={t("Next page")}
                                 disabled={currentPage === pageCount} onClick={() => setPage(currentPage + 1)}>
                                 <ChevronRight size={17} aria-hidden="true" />
                             </button>
@@ -521,7 +539,7 @@ export default function ProjectMembers({ workspace, project, currentUser, canMan
                         {showInvitations && invitationNotice > 0 && (
                             <div key={invitationNotice} className={styles.invitationNoticeBody}>
                                 <CheckCircle2 size={17} aria-hidden="true" />
-                                {isAuthMock ? "Invitation sent" : "Invitation email queued"}
+                                {t(isAuthMock ? "Invitation sent" : "Invitation email queued")}
                             </div>
                         )}
                     </div>
@@ -529,7 +547,7 @@ export default function ProjectMembers({ workspace, project, currentUser, canMan
                 {showSampleMembersAction && (
                     <div className={styles.sampleAction}>
                         <button type="button" className={secondaryButton} disabled={loadingSamples} onClick={loadSampleMembers}>
-                            {loadingSamples ? "Loading…" : "Load sample members"}
+                            {t(loadingSamples ? "Loading…" : "Load sample members")}
                         </button>
                     </div>
                 )}
@@ -540,7 +558,7 @@ export default function ProjectMembers({ workspace, project, currentUser, canMan
                 <div className={dialogStyles.header}>
                     <div className={styles.dialogHeading}>
                         <h2 id="project-members-dialog-title">{t(dialogTitles[dialog?.type])}</h2>
-                        {["role", "revokeRole"].includes(dialog?.type) && (
+                        {["role", "revokeRole", "specialty"].includes(dialog?.type) && (
                             <div className={styles.memberTag}>
                                 <span className={workspaceStyles.workspaceCreatorAvatar} style={avatarStyle(dialog.member)} aria-hidden="true">
                                     {avatarInitials(dialog.member.displayName)}
@@ -549,14 +567,14 @@ export default function ProjectMembers({ workspace, project, currentUser, canMan
                             </div>
                         )}
                     </div>
-                    <button type="button" className="devsphere-button" aria-label="Close dialog" disabled={saving}
+                    <button type="button" className="devsphere-button" aria-label={t("Close dialog")} disabled={saving}
                         onClick={() => dialogRef.current.close()}><X size={20} aria-hidden="true" /></button>
                 </div>
                 {dialog && (
                     <form className={dialogStyles.form} onSubmit={submit}>
                         {dialog.type === "invite" && (
                             <div className={`${listStyles.editorFields} ${backlogStyles.sprintFields} ${styles.roleEditor}`}>
-                                <label className={styles.emailField}>Email
+                                <label className={styles.emailField}>{t("Email")}
                                     <input className={styles.editorEmail} name="email" type="email"
                                         placeholder="name@example.com" maxLength={254} defaultValue={dialog.invite?.email || ""} required />
                                 </label>
@@ -564,7 +582,7 @@ export default function ProjectMembers({ workspace, project, currentUser, canMan
                         )}
                         {dialog.type === "invite" && !isAuthMock && !activeConnection && (
                             <label className={styles.dialogNote}>
-                                <input type="checkbox" required /> Connect my workspace and project to send this invitation. Browser-only project content stays local.
+                                <input type="checkbox" required /> {t("Connect my workspace and project to send this invitation. Browser-only project content stays local.")}
                             </label>
                         )}
                         {showRoleField && (
@@ -606,10 +624,55 @@ export default function ProjectMembers({ workspace, project, currentUser, canMan
                                 {roleInvalid && <p id={`${roleFieldId}-error`} className={dialogStyles.error} role="alert">{error}</p>}
                             </div>
                         )}
+                        {!isAuthMock && (dialog.type === "specialty" || (["invite", "role"].includes(dialog.type) && draftRole && draftRole !== "Client" && draftRole !== "Other")) && (
+                            <div className={`${listStyles.editorFields} ${backlogStyles.sprintFields} ${styles.roleEditor}`}>
+                                <span className={styles.specialtyLabel}>{t("Project specialty")}</span>
+                                <div className={styles.specialtyChips} role="group" aria-label={t("Project specialty")}>
+                                    {PROJECT_SPECIALTY_PRESETS.map((preset) => (
+                                        <button
+                                            key={preset}
+                                            type="button"
+                                            className={styles.specialtyChip}
+                                            aria-pressed={draftSpecialty.trim() === preset}
+                                            disabled={saving}
+                                            onClick={() => setDraftSpecialty((prev) => (prev.trim() === preset ? "" : preset))}
+                                        >
+                                            {t(preset)}
+                                        </button>
+                                    ))}
+                                </div>
+                                <label className={styles.emailField}>{t("Custom specialty (optional)")}
+                                    <input
+                                        maxLength={80}
+                                        value={draftSpecialty}
+                                        disabled={saving}
+                                        onChange={(event) => setDraftSpecialty(event.target.value)}
+                                        className={styles.editorEmail}
+                                    />
+                                </label>
+                            </div>
+                        )}
                         {dialog.type === "invite" && draftRole === "Other" && (
                             <div className={`${listStyles.editorFields} ${backlogStyles.sprintFields} ${styles.roleEditor}`}>
+                                <span className={styles.specialtyLabel}>{t("Project specialty")}</span>
+                                <div className={styles.specialtyChips} role="group" aria-label={t("Project specialty")}>
+                                    {PROJECT_SPECIALTY_PRESETS.map((preset) => (
+                                        <button
+                                            key={preset}
+                                            type="button"
+                                            className={styles.specialtyChip}
+                                            aria-pressed={draftSpecialty.trim() === preset}
+                                            disabled={saving}
+                                            onClick={() => setDraftSpecialty((prev) => (prev.trim() === preset ? "" : preset))}
+                                        >
+                                            {t(preset)}
+                                        </button>
+                                    ))}
+                                </div>
                                 <label className={styles.emailField}>{t("Position name")}
-                                    <input name="position" maxLength={80} pattern={String.raw`.*\S.*`} required defaultValue={dialog.invite?.position || ""}
+                                    <input name="position" maxLength={80} pattern={String.raw`.*\S.*`} required
+                                        value={draftSpecialty}
+                                        onChange={(event) => setDraftSpecialty(event.target.value)}
                                         className={styles.editorEmail} />
                                 </label>
                                 <label className={styles.emailField}>{t("Permission profile")}
@@ -620,15 +683,15 @@ export default function ProjectMembers({ workspace, project, currentUser, canMan
                                 </label>
                             </div>
                         )}
-                        {dialog.type === "remove" && <p className={styles.dialogNote}>Remove {dialog.member.displayName} from this project?</p>}
-                        {dialog.type === "revoke" && <p className={styles.dialogNote}>Cancel the invite for {dialog.invite.email}?</p>}
-                        {dialog.type === "resend" && <p className={styles.dialogNote}>Resend the invite to {dialog.invite.email}?</p>}
+                        {dialog.type === "remove" && <p className={styles.dialogNote}>{t("Remove {name} from this project?", { name: dialog.member.displayName })}</p>}
+                        {dialog.type === "revoke" && <p className={styles.dialogNote}>{t("Cancel the invite for {email}?", { email: dialog.invite.email })}</p>}
+                        {dialog.type === "resend" && <p className={styles.dialogNote}>{t("Resend the invite to {email}?", { email: dialog.invite.email })}</p>}
                         {error && !roleInvalid && <p className={dialogStyles.error} role="alert">{error}</p>}
                         <div className={dialogStyles.actions}>
                             <button type="button" className={secondaryButton} disabled={saving} onClick={() => dialogRef.current.close()}>
-                                {dialog.type === "revoke" ? "Keep invite" : "Cancel"}
+                                {t(dialog.type === "revoke" ? "Keep invite" : "Cancel")}
                             </button>
-                            <button type="submit" className={primaryButton} disabled={saving}>{saving ? "Saving…" : submitLabels[dialog.type]}</button>
+                            <button type="submit" className={primaryButton} disabled={saving}>{t(saving ? "Saving…" : submitLabels[dialog.type])}</button>
                         </div>
                     </form>
                 )}

@@ -81,6 +81,7 @@ public class WorkItemService {
                 WorkItem.Status.valueOf(rs.getString("status")),
                 rs.getBoolean("is_blocked"),
                 rs.getString("blocked_reason"),
+                rs.getString("rejection_reason"),
                 WorkItem.Priority.valueOf(rs.getString("priority")),
                 toUuid(rs.getString("assignee_id")),
                 labels,
@@ -214,7 +215,7 @@ public class WorkItemService {
 
         StringBuilder sql = new StringBuilder("""
                 SELECT id, project_id, item_key, parent_id, requirement_id, sprint_id, milestone_id,
-                       type, work_kind, title, description, status, is_blocked, blocked_reason,
+                       type, work_kind, title, description, status, is_blocked, blocked_reason, rejection_reason,
                        priority, assignee_id, labels, backlog_rank, story_points, estimate_minutes,
                        remaining_minutes, time_spent_minutes, claimed_progress, verified_progress,
                        started_at, completed_at, due_at, accepted_by, created_at, updated_at, version
@@ -268,7 +269,7 @@ public class WorkItemService {
     private WorkItemResponse fetchWorkItem(UUID projectId, UUID workItemId) {
         String sql = """
                 SELECT id, project_id, item_key, parent_id, requirement_id, sprint_id, milestone_id,
-                       type, work_kind, title, description, status, is_blocked, blocked_reason,
+                       type, work_kind, title, description, status, is_blocked, blocked_reason, rejection_reason,
                        priority, assignee_id, labels, backlog_rank, story_points, estimate_minutes,
                        remaining_minutes, time_spent_minutes, claimed_progress, verified_progress,
                        started_at, completed_at, due_at, accepted_by, created_at, updated_at, version
@@ -303,7 +304,8 @@ public class WorkItemService {
         if (!scope.hasRole(ProjectRole.PM)
                 && (!principal.userId().equals(current.assigneeId()) || request.title() != null
                 || request.description() != null || request.priority() != null || request.storyPoints() != null
-                || request.estimateMinutes() != null || request.labels() != null || request.parentId() != null
+                || request.estimateMinutes() != null || Boolean.TRUE.equals(request.clearEstimateMinutes())
+                || request.labels() != null || request.parentId() != null
                 || request.sprintId() != null || request.milestoneId() != null
                 || request.requirementId() != null || request.dueAt() != null)) {
             throw WorkspaceProjectException.accessDenied("Developers can only update remaining time on their assigned work.");
@@ -336,7 +338,12 @@ public class WorkItemService {
             sql.append(", story_points = ?");
             params.add(request.storyPoints());
         }
-        if (request.estimateMinutes() != null) {
+        if (Boolean.TRUE.equals(request.clearEstimateMinutes())) {
+            if (request.estimateMinutes() != null) {
+                throw WorkspaceProjectException.validationFailed("Cannot set and clear the estimate together");
+            }
+            sql.append(", estimate_minutes = NULL");
+        } else if (request.estimateMinutes() != null) {
             sql.append(", estimate_minutes = ?");
             params.add(request.estimateMinutes());
         }
@@ -484,8 +491,8 @@ public class WorkItemService {
     }
 
     /**
-     * Transitions task status according to strict state machine:
-     * TO_DO -> IN_PROGRESS -> IN_REVIEW.
+     * Transitions task status across adjacent active workflow states:
+     * TO_DO <-> IN_PROGRESS <-> IN_REVIEW.
      * Transition to DONE must use accept endpoint.
      */
     @Transactional
@@ -522,10 +529,11 @@ public class WorkItemService {
             throw WorkspaceProjectException.invalidStateTransition("Transition to DONE requires explicit PM acceptance");
         }
 
-        if (oldStatus == WorkItem.Status.TO_DO && newStatus == WorkItem.Status.IN_PROGRESS) {
-            // Valid transition
-        } else if (oldStatus == WorkItem.Status.IN_PROGRESS && newStatus == WorkItem.Status.IN_REVIEW) {
-            // Valid transition
+        if ((oldStatus == WorkItem.Status.TO_DO && newStatus == WorkItem.Status.IN_PROGRESS)
+                || (oldStatus == WorkItem.Status.IN_PROGRESS && newStatus == WorkItem.Status.TO_DO)
+                || (oldStatus == WorkItem.Status.IN_PROGRESS && newStatus == WorkItem.Status.IN_REVIEW)
+                || (oldStatus == WorkItem.Status.IN_REVIEW && newStatus == WorkItem.Status.IN_PROGRESS)) {
+            // Valid adjacent active-workflow transition
         } else {
             throw WorkspaceProjectException.invalidStateTransition("Invalid state transition from " + oldStatus + " to " + newStatus);
         }
@@ -533,6 +541,7 @@ public class WorkItemService {
         String sql = """
                 UPDATE work_items
                 SET status = ?,
+                    rejection_reason = NULL,
                     started_at = CASE WHEN started_at IS NULL AND ? = 'IN_PROGRESS' THEN now() ELSE started_at END,
                     version = version + 1,
                     updated_at = now()
@@ -612,6 +621,9 @@ public class WorkItemService {
 
         WorkItemResponse current = getWorkItemForUpdate(workspaceId, projectId, workItemId);
 
+        if (request.expectedVersion() != null && !Objects.equals(request.expectedVersion(), current.version())) {
+            throw WorkspaceProjectException.planStale("Work item version conflict");
+        }
         if (current.status() != WorkItem.Status.IN_REVIEW) {
             throw WorkspaceProjectException.invalidStateTransition("Only items in IN_REVIEW status can be rejected to IN_PROGRESS");
         }
@@ -619,6 +631,7 @@ public class WorkItemService {
         String sql = """
                 UPDATE work_items
                 SET status = 'IN_PROGRESS',
+                    rejection_reason = ?,
                     version = version + 1,
                     updated_at = now()
                 WHERE id = ? AND project_id = ?
@@ -626,7 +639,7 @@ public class WorkItemService {
 
         try {
             setActorContext(principal.userId());
-            jdbcTemplate.update(sql, workItemId, projectId);
+            jdbcTemplate.update(sql, request.rejectionReason(), workItemId, projectId);
         } catch (DataAccessException e) {
             handleWorkItemException(e);
         }
@@ -708,7 +721,7 @@ public class WorkItemService {
 
         String sql = """
                 SELECT id, project_id, item_key, parent_id, requirement_id, sprint_id, milestone_id,
-                       type, work_kind, title, description, status, is_blocked, blocked_reason,
+                       type, work_kind, title, description, status, is_blocked, blocked_reason, rejection_reason,
                        priority, assignee_id, labels, backlog_rank, story_points, estimate_minutes,
                        remaining_minutes, time_spent_minutes, claimed_progress, verified_progress,
                        started_at, completed_at, due_at, accepted_by, created_at, updated_at, version
@@ -723,7 +736,7 @@ public class WorkItemService {
     private WorkItemResponse getWorkItemForUpdate(UUID workspaceId, UUID projectId, UUID workItemId) {
         String sql = """
                 SELECT id, project_id, item_key, parent_id, requirement_id, sprint_id, milestone_id,
-                       type, work_kind, title, description, status, is_blocked, blocked_reason,
+                       type, work_kind, title, description, status, is_blocked, blocked_reason, rejection_reason,
                        priority, assignee_id, labels, backlog_rank, story_points, estimate_minutes,
                        remaining_minutes, time_spent_minutes, claimed_progress, verified_progress,
                        started_at, completed_at, due_at, accepted_by, created_at, updated_at, version

@@ -19,6 +19,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import com.project.devsphere.identity.infrastructure.mail.VerificationMailWorker;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.ObjectMapper;
 
@@ -54,6 +56,9 @@ class GanttApiTests {
         String sessionSigningKey = Base64.getEncoder().encodeToString(key);
         registry.add("devsphere.auth.session.signing-key", () -> sessionSigningKey);
     }
+    // This isolated fixture creates only gantt/schema.sql and has no auth job queue.
+    @MockitoBean VerificationMailWorker mailWorker;
+
     @LocalServerPort int port;
     @Autowired JdbcTemplate db;
     @Autowired ObjectMapper mapper;

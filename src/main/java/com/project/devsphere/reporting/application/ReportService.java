@@ -21,8 +21,6 @@ import com.project.devsphere.storage.application.StorageProvider;
 import com.project.devsphere.storage.domain.Attachment;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Sort;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -288,48 +286,53 @@ public class ReportService {
             UUID projectId,
             String typeFilter) {
 
+        return getReports(principal, workspaceId, projectId, typeFilter, null, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<ReportResponse> getReports(
+            SessionService.Principal principal, UUID workspaceId, UUID projectId,
+            String typeFilter, Integer page, Integer size) {
         ProjectScope scope = accessPolicy.requireProjectMember(principal, workspaceId, projectId);
-        boolean isClientOnly = scope.hasRole(ProjectRole.CLIENT) && !scope.hasAnyRole(ProjectRole.INTERNAL);
-
-        if (isClientOnly) {
-            List<ReportResponse> published = jdbcTemplate.query("""
-                    SELECT id, project_id, type, period_start, period_end, status, content, visible_to_client,
-                           milestone_id, generated_by, ai_job_id, approved_by, published_at, created_at, updated_at, version
-                    FROM reports
-                    WHERE project_id = ? AND visible_to_client = true AND status = 'PUBLISHED'
-                    ORDER BY period_end DESC
-                    """,
-                    (rs, rowNum) -> new ReportResponse(
-                            UUID.fromString(rs.getString("id")),
-                            UUID.fromString(rs.getString("project_id")),
-                            rs.getString("type"),
-                            rs.getDate("period_start").toLocalDate(),
-                            rs.getDate("period_end").toLocalDate(),
-                            rs.getString("status"),
-                            parseContentJson(rs.getString("content")),
-                            rs.getBoolean("visible_to_client"),
-                            rs.getString("milestone_id") != null ? UUID.fromString(rs.getString("milestone_id")) : null,
-                            rs.getString("generated_by") != null ? UUID.fromString(rs.getString("generated_by")) : null,
-                            rs.getString("ai_job_id") != null ? UUID.fromString(rs.getString("ai_job_id")) : null,
-                            rs.getString("approved_by") != null ? UUID.fromString(rs.getString("approved_by")) : null,
-                            rs.getTimestamp("published_at") != null ? rs.getTimestamp("published_at").toInstant() : null,
-                            rs.getTimestamp("created_at").toInstant(),
-                            rs.getTimestamp("updated_at").toInstant(),
-                            rs.getLong("version")
-                    ),
-                    projectId
-            );
-            return published.stream().map(ReportResponse::forClient)
-                    .filter(r -> typeFilter == null || typeFilter.isBlank()
-                            || (r.type() != null && r.type().equalsIgnoreCase(typeFilter.trim())))
-                    .toList();
+        boolean clientView = !scope.hasAnyRole(ProjectRole.INTERNAL);
+        if ((page != null && page < 0) || (size != null && (size < 1 || size > 100))) {
+            throw ReportException.invalidInput("Page must be non-negative and size must be between 1 and 100");
         }
-
-        return reportRepository.findAllByProjectId(projectId, PageRequest.of(0, 100, Sort.by(Sort.Direction.DESC, "createdAt")))
-                .stream()
-                .filter(r -> typeFilter == null || typeFilter.isBlank() || r.getType().name().equalsIgnoreCase(typeFilter.trim()))
-                .map(ReportResponse::from)
-                .toList();
+        // Existing unpaged consumers expect a complete list. A page without size defaults to 100.
+        Integer limit = page == null && size == null ? null : Objects.requireNonNullElse(size, 100);
+        long offset = page == null ? 0L : (long) page * limit;
+        String type = typeFilter == null || typeFilter.isBlank() ? null : typeFilter.strip().toUpperCase(Locale.ROOT);
+        List<ReportResponse> reports = jdbcTemplate.query("""
+                SELECT id, project_id, type, period_start, period_end, status, content, visible_to_client,
+                       milestone_id, generated_by, ai_job_id, approved_by, published_at, created_at, updated_at, version
+                FROM reports
+                WHERE project_id = ?
+                  AND (NOT ? OR (visible_to_client AND status = 'PUBLISHED'))
+                  AND (?::text IS NULL OR type = ?)
+                ORDER BY created_at DESC, id DESC
+                LIMIT ? OFFSET ?
+                """,
+                (rs, rowNum) -> new ReportResponse(
+                        UUID.fromString(rs.getString("id")),
+                        UUID.fromString(rs.getString("project_id")),
+                        rs.getString("type"),
+                        rs.getDate("period_start").toLocalDate(),
+                        rs.getDate("period_end").toLocalDate(),
+                        rs.getString("status"),
+                        parseContentJson(rs.getString("content")),
+                        rs.getBoolean("visible_to_client"),
+                        rs.getString("milestone_id") != null ? UUID.fromString(rs.getString("milestone_id")) : null,
+                        rs.getString("generated_by") != null ? UUID.fromString(rs.getString("generated_by")) : null,
+                        rs.getString("ai_job_id") != null ? UUID.fromString(rs.getString("ai_job_id")) : null,
+                        rs.getString("approved_by") != null ? UUID.fromString(rs.getString("approved_by")) : null,
+                        rs.getTimestamp("published_at") != null ? rs.getTimestamp("published_at").toInstant() : null,
+                        rs.getTimestamp("created_at").toInstant(),
+                        rs.getTimestamp("updated_at").toInstant(),
+                        rs.getLong("version")
+                ),
+                projectId, clientView, type, type, limit, offset
+        );
+        return clientView ? reports.stream().map(ReportResponse::forClient).toList() : reports;
     }
 
     @Transactional(readOnly = true)

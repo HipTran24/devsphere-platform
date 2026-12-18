@@ -36,6 +36,16 @@ class AiValidationGateTest {
     }
 
     @Test
+    void critiqueMustContainReadableFeedback() {
+        AiJob job = new AiJob();
+        job.setJobType(AiJob.JobType.AI_CRITIQUE);
+        assertThat(validationGate.validate(job, Map.of("verdict", "PASS"), projectId).valid()).isFalse();
+        assertThat(validationGate.validate(job, Map.of("critique", "  "), projectId).valid()).isFalse();
+        assertThat(validationGate.validate(job, Map.of("critique", List.of("OK")), projectId).valid()).isFalse();
+        assertThat(validationGate.validate(job, Map.of("critique", "Scope is clear"), projectId).valid()).isTrue();
+    }
+
+    @Test
     @DisplayName("Empty or null outputJson returns INVALID")
     void emptyOutputReturnsInvalid() {
         AiJob job = new AiJob();

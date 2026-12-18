@@ -10,9 +10,10 @@ RemainAfterExit=yes
 User=devsphere
 Group=devsphere
 WorkingDirectory=/opt/devsphere
-ExecStart=/usr/bin/docker compose -f compose.prod.yaml --env-file .env up -d --remove-orphans
+EnvironmentFile=-/opt/devsphere/.deploy-images
+ExecStart=/usr/bin/docker compose -f compose.prod.yaml --env-file .env up -d --no-build --remove-orphans
 ExecStop=/usr/bin/docker compose -f compose.prod.yaml --env-file .env down
-ExecReload=/usr/bin/docker compose -f compose.prod.yaml --env-file .env up -d --remove-orphans
+ExecReload=/usr/bin/docker compose -f compose.prod.yaml --env-file .env up -d --no-build --remove-orphans
 TimeoutStartSec=600
 TimeoutStopSec=120
 

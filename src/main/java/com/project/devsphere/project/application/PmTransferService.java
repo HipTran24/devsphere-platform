@@ -191,7 +191,7 @@ public class PmTransferService {
                     WHERE r.project_id = ? AND r.role = 'PM' AND r.revoked_at = now() AND m.user_id <> ?
                     """, UUID.class, projectId, principal.userId());
             for (UUID formerPmId : outgoing) {
-                projectRoleService.scheduleRealtimeDisconnect(workspaceId, formerPmId);
+                projectRoleService.finishRevocation(workspaceId, formerPmId);
             }
         }
     }
@@ -234,7 +234,7 @@ public class PmTransferService {
             throw WorkspaceProjectException.accessDenied("Only the candidate or proposer can decline this PM assignment");
         }
 
-        jdbcTemplate.update("""
+        int changed = jdbcTemplate.update("""
                 UPDATE projects
                 SET settings = jsonb_set(
                         settings,
@@ -243,8 +243,13 @@ public class PmTransferService {
                         false
                     ),
                     updated_at = now()
-                WHERE id = ?
-                """, projectId);
+                WHERE id = ? AND workspace_id = ?
+                  AND settings#>>'{pmAssignment,id}' = ?
+                  AND settings#>>'{pmAssignment,status}' = 'PENDING'
+                """, projectId, workspaceId, assignmentId.toString());
+        if (changed != 1) {
+            throw WorkspaceProjectException.stateTransitionInvalid("PM assignment is no longer pending");
+        }
     }
 
     private void handleProposeException(DataAccessException e) {

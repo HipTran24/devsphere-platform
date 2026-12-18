@@ -25,8 +25,16 @@ public record UpdateProjectRequest(
 
         @NotNull(message = "Expected version is required")
         @Min(value = 0, message = "Expected version must be non-negative")
-        Long expectedVersion
+        Long expectedVersion,
+        Boolean clearPlannedStart
 ) {
+    public UpdateProjectRequest(String name, String description, String objective, String timezone,
+            LocalDate plannedStart, LocalDate committedDeadline, Integer sprintLengthDays,
+            UUID deadlineApproverId, Long expectedVersion) {
+        this(name, description, objective, timezone, plannedStart, committedDeadline,
+                sprintLengthDays, deadlineApproverId, expectedVersion, false);
+    }
+
     public UpdateProjectRequest(
             String name,
             String description,

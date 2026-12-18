@@ -25,6 +25,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
@@ -58,7 +59,8 @@ public class SessionController {
 
             @NotNull(message = "Password is required")
             @CodePointLength(min = 1, max = 128, message = "Password must be between 1 and 128 characters")
-            String password
+            String password,
+            Boolean rememberMe
     ) {
         public LoginRequest {
             email = email == null ? null : email.strip().toLowerCase(Locale.ROOT);
@@ -109,7 +111,8 @@ public class SessionController {
     }
 
     @PostMapping("/login")
-    public ResponseEntity<?> login(@Valid @RequestBody LoginRequest request, HttpServletRequest httpRequest) {
+    public ResponseEntity<?> login(@Valid @RequestBody LoginRequest request, HttpServletRequest httpRequest,
+            @RequestHeader(value = "X-DevSphere-Tab", required = false) UUID tabId) {
         Duration retryAfter = loginAttemptLimiter.retryAfter(request.email(), httpRequest.getRemoteAddr());
         if (!retryAfter.isZero()) {
             long seconds = retryAfter.toSeconds() + (retryAfter.getNano() == 0 ? 0 : 1);
@@ -121,13 +124,14 @@ public class SessionController {
                     .header(HttpHeaders.CACHE_CONTROL, CACHE_CONTROL_VALUE)
                     .body(problem);
         }
-        SessionService.Attempt attempt = sessionService.login(request.email(), request.password());
+        SessionService.Attempt attempt = sessionService.login(request.email(), request.password(),
+                new SessionService.Persistence(Boolean.TRUE.equals(request.rememberMe()), tabId));
 
         return switch (attempt.outcome()) {
             case SUCCESS -> {
                 ResponseCookie refreshCookie = buildRefreshCookie(
                         attempt.refresh(),
-                        attempt.refreshExpiresAt()
+                        attempt.refreshExpiresAt(), attempt.rememberMe()
                 );
                 AccessResponse responseBody = new AccessResponse(
                         attempt.access().value(),
@@ -159,6 +163,7 @@ public class SessionController {
 
     @PostMapping("/refresh")
     public ResponseEntity<?> refresh(
+            @RequestHeader(value = "X-DevSphere-Tab", required = false) UUID tabId,
             @CookieValue(value = REFRESH_COOKIE_NAME, required = false) String rawRefreshToken
     ) {
         if (rawRefreshToken == null || rawRefreshToken.isBlank()) {
@@ -169,13 +174,13 @@ public class SessionController {
             );
         }
 
-        SessionService.Attempt attempt = sessionService.refresh(rawRefreshToken);
+        SessionService.Attempt attempt = sessionService.refresh(rawRefreshToken, tabId);
 
         return switch (attempt.outcome()) {
             case SUCCESS -> {
                 ResponseCookie newRefreshCookie = buildRefreshCookie(
                         attempt.refresh(),
-                        attempt.refreshExpiresAt()
+                        attempt.refreshExpiresAt(), attempt.rememberMe()
                 );
                 AccessResponse responseBody = new AccessResponse(
                         attempt.access().value(),
@@ -186,6 +191,8 @@ public class SessionController {
                         .header(HttpHeaders.CACHE_CONTROL, CACHE_CONTROL_VALUE)
                         .body(responseBody);
             }
+            case OTHER_TAB -> errorResponse(HttpStatus.UNAUTHORIZED, "INVALID_SESSION",
+                    "Session is not available in this tab.");
             case INVALID_SESSION -> errorResponseWithCookie(
                     HttpStatus.UNAUTHORIZED,
                     "INVALID_SESSION",
@@ -279,14 +286,14 @@ public class SessionController {
         return errorResponse(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Invalid request.");
     }
 
-    private ResponseCookie buildRefreshCookie(String tokenValue, Instant expiresAt) {
+    static ResponseCookie buildRefreshCookie(String tokenValue, Instant expiresAt, boolean rememberMe) {
         long maxAgeSeconds = Math.max(0, Duration.between(Instant.now(), expiresAt).toSeconds());
         return ResponseCookie.from(REFRESH_COOKIE_NAME, tokenValue)
                 .httpOnly(true)
                 .secure(true)
                 .sameSite("Lax")
                 .path(AUTH_PATH)
-                .maxAge(maxAgeSeconds)
+                .maxAge(rememberMe ? maxAgeSeconds : -1L)
                 .build();
     }
 

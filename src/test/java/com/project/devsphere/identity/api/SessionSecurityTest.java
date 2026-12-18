@@ -52,7 +52,7 @@ class SessionSecurityTest {
     void loginSetsScopedSecureCookieAndExposesOnlyAccessToken() throws Exception {
         Csrf csrf = csrf();
         Instant expiresAt = Instant.now().plusSeconds(900);
-        when(sessionService.login("user@example.test", "a long test password")).thenReturn(
+        when(sessionService.login("user@example.test", "a long test password", new SessionService.Persistence(false, null))).thenReturn(
                 new SessionService.Attempt(SessionService.Outcome.SUCCESS,
                         new SessionTokens.IssuedAccess("test-access", expiresAt),
                         "test-refresh", Instant.now().plusSeconds(2000)));
@@ -72,7 +72,7 @@ class SessionSecurityTest {
     @Test
     void replayResponseClearsCookieWithMatchingAttributes() throws Exception {
         Csrf csrf = csrf();
-        when(sessionService.refresh("first-refresh")).thenReturn(
+        when(sessionService.refresh("first-refresh", null)).thenReturn(
                 new SessionService.Attempt(SessionService.Outcome.SESSION_REPLAYED, null, null, null));
         var result = mvc.perform(post("/api/v1/auth/refresh")
                         .cookie(csrf.cookie(), new Cookie(REFRESH_COOKIE, "first-refresh"))

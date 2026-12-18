@@ -114,7 +114,13 @@ public class AiConnectionConfigService {
                 String model = requireBoundedText(input.model(), "model", 140);
                 boolean enabled = input.enabled() == null || input.enabled();
 
-                String encryptedCredential = resolveEncryptedCredential(input.apiKey(), existingById.get(id));
+                var previous = existingById.get(id);
+                if (previous != null && previous.encryptedCredential() != null
+                        && (input.apiKey() == null || input.apiKey().isBlank())
+                        && (previous.provider() != provider || !previous.baseUrl().equals(normalizedBaseUrl.toString()))) {
+                    throw AiException.invalidInput("Supply a new credential when changing the provider or endpoint.");
+                }
+                String encryptedCredential = resolveEncryptedCredential(input.apiKey(), previous);
 
                 Map<String, Object> stored = new LinkedHashMap<>();
                 stored.put("id", id);

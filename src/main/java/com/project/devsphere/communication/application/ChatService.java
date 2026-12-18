@@ -40,7 +40,6 @@ import java.util.stream.Collectors;
 public class ChatService {
 
     private static final Logger log = LoggerFactory.getLogger(ChatService.class);
-    private static final Pattern PROJECT_AI_MENTION = Pattern.compile("(?i)(?:^|[^\\w.])@projectai(?![\\w-])");
     private static final String INTERNAL_ROLE_NAMES = ProjectRole.INTERNAL.stream()
             .map(ProjectRole::name).sorted().collect(Collectors.joining(","));
 
@@ -294,38 +293,21 @@ public class ChatService {
         boolean outerTxActive = TransactionSynchronizationManager.isSynchronizationActive();
         TransactionTemplate txTemplate = transactionTemplate == null ? null : transactionTemplate.getIfAvailable();
 
-        ChatMessage saved;
+        StoredMessage stored;
         if (!outerTxActive && txTemplate != null) {
-            saved = txTemplate.execute(status -> persistAndNotifyUserMessage(
+            stored = txTemplate.execute(status -> persistAndNotifyUserMessage(
                     principal, workspaceId, projectId, channelId, body, mentions, replyToId));
         } else {
-            saved = persistAndNotifyUserMessage(
+            stored = persistAndNotifyUserMessage(
                     principal, workspaceId, projectId, channelId, body, mentions, replyToId);
         }
 
-        // Best-effort post-commit @ProjectAI reply trigger (TX already committed & DB connection released when !outerTxActive)
-        AiExecutionService aiExec = aiExecutionService == null ? null : aiExecutionService.getIfAvailable();
-        if (aiExec != null && saved != null && projectId != null && containsProjectAiMention(saved.getBody())) {
-            UUID savedMessageId = saved.getId();
-            String promptBody = saved.getBody();
-            Runnable aiTrigger = () -> triggerProjectAiBestEffort(
-                    aiExec, principal, workspaceId, projectId, channelId, savedMessageId, promptBody);
-            if (TransactionSynchronizationManager.isSynchronizationActive()) {
-                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                    @Override
-                    public void afterCommit() {
-                        aiTrigger.run();
-                    }
-                });
-            } else {
-                aiTrigger.run();
-            }
-        }
-
-        return saved;
+        return stored.message();
     }
 
-    private ChatMessage persistAndNotifyUserMessage(
+    private record StoredMessage(ChatMessage message, boolean aiAllowed) {}
+
+    private StoredMessage persistAndNotifyUserMessage(
             SessionService.Principal principal,
             UUID workspaceId,
             UUID projectId,
@@ -412,10 +394,10 @@ public class ChatService {
         // Publish real-time chat message event after transaction commit
         RealtimeEventPublisher publisher = realtimeEventPublisher == null ? null : realtimeEventPublisher.getIfAvailable();
         if (publisher != null && saved != null && workspaceId != null && projectId != null && channelId != null) {
-            publisher.publishChatMessage(workspaceId, projectId, channelId, ChatMessageResponse.from(saved));
+            publisher.publishChatMessage(workspaceId, projectId, channelId, toMessageResponse(projectId, saved));
         }
 
-        return saved;
+        return new StoredMessage(saved, channel.getType() != ChatChannel.Type.CLIENT_PM);
     }
 
     private boolean canReceiveMention(UUID channelId, UUID recipientId) {
@@ -440,61 +422,6 @@ public class ChatService {
                 """, Boolean.class, channelId, recipientId, INTERNAL_ROLE_NAMES));
     }
 
-    private static boolean containsProjectAiMention(String body) {
-        return body != null && PROJECT_AI_MENTION.matcher(body).find();
-    }
-
-    private void triggerProjectAiBestEffort(
-            AiExecutionService aiExec,
-            SessionService.Principal principal,
-            UUID workspaceId,
-            UUID projectId,
-            UUID channelId,
-            UUID userMessageId,
-            String promptBody) {
-        try {
-            aiExec.executeProjectAiChat(
-                    principal,
-                    workspaceId,
-                    projectId,
-                    channelId,
-                    userMessageId,
-                    promptBody,
-                    (aiJobId, replyBody, modelName) -> {
-                        ChatMessage aiMessage = new ChatMessage();
-                        aiMessage.setWorkspaceId(workspaceId);
-                        aiMessage.setProjectId(projectId);
-                        aiMessage.setChannelId(channelId);
-                        aiMessage.setSenderId(null);
-                        aiMessage.setSenderKind(ChatMessage.SenderKind.AI);
-                        aiMessage.setAiJobId(aiJobId);
-                        aiMessage.setReplyToId(userMessageId);
-                        aiMessage.setBody(replyBody);
-                        aiMessage.setMentions(new UUID[0]);
-                        Map<String, Object> provenance = new LinkedHashMap<>();
-                        provenance.put("schemaVersion", 1);
-                        provenance.put("aiJobId", aiJobId.toString());
-                        if (modelName != null && !modelName.isBlank()) {
-                            provenance.put("model", modelName);
-                        }
-                        aiMessage.setProvenance(provenance);
-                        aiMessage.setSentAt(Instant.now());
-                        aiMessage.setVersion(0L);
-
-                        ChatMessage savedReply = chatMessageRepository.save(aiMessage);
-                        RealtimeEventPublisher publisher = realtimeEventPublisher == null
-                                ? null : realtimeEventPublisher.getIfAvailable();
-                        if (publisher != null) {
-                            publisher.publishChatMessage(
-                                    workspaceId, projectId, channelId, ChatMessageResponse.from(savedReply));
-                        }
-                    }
-            );
-        } catch (RuntimeException ex) {
-            log.warn("Best-effort @ProjectAI hook failed for message {}: {}", userMessageId, ex.getMessage());
-        }
-    }
-
     @Transactional(readOnly = true)
     public Page<ChatMessage> listMessages(
             SessionService.Principal principal,
@@ -515,6 +442,78 @@ public class ChatService {
         }
 
         return chatMessageRepository.findByChannelIdOrderBySentAtAsc(channelId, pageable);
+    }
+
+    private record SenderProfile(String displayName, String role, String position) {}
+
+    public ChatMessageResponse toMessageResponse(UUID projectId, ChatMessage message) {
+        if (message == null) return null;
+        return toMessageResponses(projectId, List.of(message)).get(0);
+    }
+
+    public List<ChatMessageResponse> toMessageResponses(UUID projectId, List<ChatMessage> messages) {
+        if (messages == null || messages.isEmpty()) return List.of();
+        List<UUID> senderIds = messages.stream()
+                .map(ChatMessage::getSenderId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        Map<UUID, SenderProfile> profiles = resolveSenderProfiles(projectId, senderIds);
+        return messages.stream()
+                .map(m -> {
+                    SenderProfile profile = m.getSenderId() == null ? null : profiles.get(m.getSenderId());
+                    return ChatMessageResponse.from(
+                            m,
+                            profile == null ? null : profile.displayName(),
+                            profile == null ? null : profile.role(),
+                            profile == null ? null : profile.position()
+                    );
+                })
+                .toList();
+    }
+
+    private Map<UUID, SenderProfile> resolveSenderProfiles(UUID projectId, List<UUID> senderIds) {
+        if (projectId == null || senderIds == null || senderIds.isEmpty() || jdbcTemplate == null) {
+            return Map.of();
+        }
+        String placeholders = senderIds.stream().map(id -> "?").collect(Collectors.joining(","));
+        String sql = """
+                SELECT u.id AS user_id, u.display_name, pr.role, pr.position_name
+                FROM users u
+                LEFT JOIN project_members pm ON pm.user_id = u.id AND pm.project_id = ? AND pm.status = 'ACTIVE'
+                LEFT JOIN project_member_roles pr ON pr.project_member_id = pm.id
+                    AND pr.project_id = pm.project_id AND pr.revoked_at IS NULL
+                WHERE u.id IN (%s)
+                ORDER BY CASE pr.role
+                    WHEN 'PM' THEN 1
+                    WHEN 'PO' THEN 2
+                    WHEN 'SCRUM_MASTER' THEN 3
+                    WHEN 'BA' THEN 4
+                    WHEN 'QA' THEN 5
+                    WHEN 'DEVELOPER' THEN 6
+                    WHEN 'CLIENT' THEN 7
+                    ELSE 8
+                END ASC
+                """.formatted(placeholders);
+        Object[] params = new Object[1 + senderIds.size()];
+        params[0] = projectId;
+        for (int i = 0; i < senderIds.size(); i++) {
+            params[i + 1] = senderIds.get(i);
+        }
+        Map<UUID, SenderProfile> resolved = new LinkedHashMap<>();
+        jdbcTemplate.query(sql, rs -> {
+            UUID uid = UUID.fromString(rs.getString("user_id"));
+            String displayName = rs.getString("display_name");
+            String role = rs.getString("role");
+            String position = rs.getString("position_name");
+            SenderProfile existing = resolved.get(uid);
+            if (existing == null) {
+                resolved.put(uid, new SenderProfile(displayName, role, position));
+            } else if (existing.position() == null && position != null && !"PM".equals(existing.role())) {
+                resolved.put(uid, new SenderProfile(displayName, role, position));
+            }
+        }, params);
+        return resolved;
     }
 
     private ProjectScope verifyChannelTenantAccess(

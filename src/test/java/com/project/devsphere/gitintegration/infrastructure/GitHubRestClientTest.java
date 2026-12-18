@@ -144,6 +144,52 @@ class GitHubRestClientTest {
     }
 
     @Test
+    void reviewFilesChecksRepositoryAndPrivateInstallationBeforeFetchingImmutableRevisions() {
+        String head = "a".repeat(40);
+        String base = "b".repeat(40);
+        AtomicInteger revisions = new AtomicInteger();
+        server.createContext("/repos/org/project", exchange -> {
+            String path = exchange.getRequestURI().getPath();
+            String body;
+            if (path.equals("/repos/org/project")) {
+                body = """
+                        {"id":7,"full_name":"org/project","visibility":"private"}
+                        """;
+            } else {
+                revisions.incrementAndGet();
+                if (path.equals("/repos/org/project/commits/" + head)) {
+                    body = """
+                            {"sha":"%s","files":[{"filename":"Main.java"}]}
+                            """.formatted(head);
+                } else if (path.equals("/repos/org/project/compare/" + base + "..." + head)) {
+                    body = """
+                            {"base_commit":{"sha":"%s"},"files":[{"filename":"App.js"}]}
+                            """.formatted(base);
+                } else {
+                    body = """
+                            {"sha":"%s","files":[{"filename":"stale.js"}]}
+                            """.formatted(head);
+                }
+            }
+            byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, bytes.length);
+            try (OutputStream out = exchange.getResponseBody()) {
+                out.write(bytes);
+            }
+        });
+        GitHubRestClient client = createClient(Clock.systemUTC());
+        assertThat(client.reviewFiles(9, 7, "org/project", null, head, false)).isEmpty();
+        assertThat(client.reviewFiles(9, 8, "org/project", null, head, true)).isEmpty();
+        assertThat(revisions.get()).isZero();
+        assertThat(client.reviewFiles(9, 7, "org/project", null, head, true))
+                .isEqualTo(List.of(Map.of("filename", "Main.java")));
+        assertThat(client.reviewFiles(9, 7, "org/project", base, head, true))
+                .isEqualTo(List.of(Map.of("filename", "App.js")));
+        assertThat(client.reviewFiles(9, 7, "org/project", null, base, true)).isEmpty();
+        assertThat(revisions.get()).isEqualTo(3);
+    }
+
+    @Test
     @DisplayName("SSRF validation blocks metadata, link-local, multicast, unspecified, private, userinfo/query/fragment, and non-HTTPS")
     void validateApiBaseUrl_enforcesSsrfGuards() {
         URI github = GitHubRestClient.validateApiBaseUrl("https://api.github.com/", false);

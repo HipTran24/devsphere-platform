@@ -260,12 +260,33 @@ async function parseProblemDetail(res) {
   }
 }
 
+// sessionStorage survives reloads in one tab. The ID is a second binding for the
+// HttpOnly refresh cookie, never an access or refresh token.
+let memoryTabId;
+export function tabHeaders() {
+  if (typeof window === 'undefined') return {};
+  const key = 'devsphere.auth.tab';
+  try {
+    const stored = window.sessionStorage.getItem(key);
+    if (stored && /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(stored)) {
+      return { 'X-DevSphere-Tab': stored };
+    }
+    memoryTabId ??= crypto.randomUUID();
+    window.sessionStorage.setItem(key, memoryTabId);
+  } catch {
+    // With storage blocked the session can be refreshed only in the current document.
+    memoryTabId ??= crypto.randomUUID();
+  }
+  return { 'X-DevSphere-Tab': memoryTabId };
+}
+
 async function performSilentRefresh(version) {
   try {
     if (version !== sessionVersion || hasSignedOut()) return false;
     const csrf = await fetchCsrfToken(true);
     if (version !== sessionVersion || hasSignedOut()) return false;
     const headers = {
+      ...tabHeaders(),
       Accept: 'application/json',
       [csrf.headerName || 'X-CSRF-TOKEN']: csrf.token || '',
     };
@@ -329,18 +350,19 @@ export async function postAnonymousAuth(endpoint, body) {
   return response.json();
 }
 
-export async function login({ email, password }) {
+export async function login({ email, password, rememberMe = false }) {
   const csrf = await fetchCsrfToken(true);
   const url = `${getBaseUrl()}/api/v1/auth/login`;
   const res = await fetch(url, {
     method: 'POST',
     headers: {
+      ...tabHeaders(),
       'Content-Type': 'application/json',
       Accept: 'application/json',
       [csrf.headerName || 'X-CSRF-TOKEN']: csrf.token || '',
     },
     credentials: 'include',
-    body: JSON.stringify({ email, password }),
+    body: JSON.stringify({ email, password, rememberMe }),
   });
 
   if (!res.ok) {

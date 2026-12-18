@@ -11,6 +11,7 @@ import com.project.devsphere.ai.application.AiException;
 import com.project.devsphere.ai.application.AiTaskRouter;
 import com.project.devsphere.ai.application.AiTaskRouter.ResolvedAiRoute;
 import com.project.devsphere.ai.application.AiValidationGate;
+import com.project.devsphere.ai.application.ProjectAiContext;
 import com.project.devsphere.ai.domain.AiJob;
 import com.project.devsphere.ai.domain.AiPrivacyPolicy;
 import com.project.devsphere.ai.domain.AiProviderType;
@@ -23,6 +24,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.crypto.argon2.Argon2PasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -105,6 +107,7 @@ class AiGoldenEvalSuiteIntegrationTest {
     @Autowired private TransactionTemplate tx;
     @Autowired private SessionService sessionService;
     @Autowired private AiValidationGate aiValidationGate;
+    @Autowired private ProjectAiContext projectAiContext;
     @Autowired private AiTaskRouter aiTaskRouter;
     @Autowired private AiConnectionConfigService aiConnectionConfigService;
     @MockitoBean private JavaMailSender mailSender;
@@ -237,6 +240,105 @@ class AiGoldenEvalSuiteIntegrationTest {
                 alertId,
                 ownerPrincipal
         );
+    }
+
+    @Test
+    void projectContextSeparatesTenantsAndScopesContributorsToSharedData() {
+        var f = seedProjectFixture();
+        var other = seedProjectFixture();
+        String email = jdbc.queryForObject("SELECT email::text FROM users WHERE id = ?", String.class, f.memberId());
+        var developer = sessionService.authenticate(sessionService.login(email, TEST_PASSWORD).access().value()).orElseThrow();
+        jdbc.update("UPDATE work_items SET title = 'Contact someone@example.test' WHERE id = ?", f.activeWorkItemId());
+        var chat = projectAiContext.load(f.ownerPrincipal(), f.workspaceId(), f.projectId(), AiJob.JobType.CHAT_ANSWER, null);
+        assertThat(chat).containsOnlyKeys("schemaVersion", "project", "metrics", "activeSprintSample", "workItemSample");
+        assertThat(chat.toString()).contains("[redacted]", "Completed auth baseline")
+                .doesNotContain("someone@example.test", "Verify AI guardrails", f.ownerId().toString());
+        assertThat(((Map<?, ?>) chat.get("metrics")).get("totalWorkItems")).isEqualTo(2L);
+        assertThatThrownBy(() -> projectAiContext.load(developer, f.workspaceId(), f.projectId(), AiJob.JobType.CHAT_ANSWER, null))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThat(projectAiContext.load(developer, f.workspaceId(), f.projectId(), AiJob.JobType.PROGRESS_EXPLAIN, null))
+                .containsKey("metrics");
+        var sprint = projectAiContext.load(developer, f.workspaceId(), f.projectId(), AiJob.JobType.PROGRESS_EXPLAIN, f.sprintId());
+        assertThat(((Map<?, ?>) sprint.get("sprint")).get("name")).isEqualTo("Sprint-Eval-1");
+        assertThat((List<?>) sprint.get("workItemSample")).isEmpty();
+        var alert = projectAiContext.load(developer, f.workspaceId(), f.projectId(), AiJob.JobType.ALERT_EXPLAIN, f.alertId());
+        assertThat(((Map<?, ?>) alert.get("alert")).get("code")).isEqualTo("CRITICAL_PATH_SLIP");
+
+        for (var type : List.of(AiJob.JobType.REQUIREMENT_PLAN, AiJob.JobType.AI_CRITIQUE)) {
+            assertThatThrownBy(() -> projectAiContext.load(developer, f.workspaceId(), f.projectId(), type, UUID.randomUUID()))
+                    .isInstanceOf(AccessDeniedException.class);
+        }
+        assertThatThrownBy(() -> projectAiContext.loadReport(developer, f.workspaceId(), f.projectId(), LocalDate.now(), LocalDate.now()))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> projectAiContext.load(developer, f.workspaceId(), other.projectId(), AiJob.JobType.PROGRESS_EXPLAIN, null))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> projectAiContext.load(developer, f.workspaceId(), f.projectId(), AiJob.JobType.ALERT_EXPLAIN, other.alertId()))
+                .isInstanceOfSatisfying(AiException.class, e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.NOT_FOUND));
+        assertThatThrownBy(() -> projectAiContext.load(developer, f.workspaceId(), f.projectId(), AiJob.JobType.PROGRESS_EXPLAIN, other.sprintId()))
+                .isInstanceOfSatisfying(AiException.class, e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.NOT_FOUND));
+    }
+
+    @Test
+    void planningContextProvidesVersionedTargetsAndBoundedRedactedSamples() {
+        var f = seedProjectFixture();
+        UUID requirementId = UUID.randomUUID();
+        UUID proposalId = UUID.randomUUID();
+        tx.executeWithoutResult(status -> {
+            jdbc.update("""
+                    INSERT INTO requirements(id,project_id,code,title,description,current_version,requested_by,version)
+                    VALUES (?,?,'REQ-AI-1','Invoice','client_secret: private marker',1,?,3)
+                    """, requirementId, f.projectId(), f.ownerId());
+            jdbc.update("""
+                    INSERT INTO requirement_versions(id,project_id,requirement_id,version_no,description,acceptance_summary)
+                    VALUES (?,?,?,1,'client_secret: private marker','Accept invoice')
+                    """, UUID.randomUUID(), f.projectId(), requirementId);
+        });
+        jdbc.update("""
+                INSERT INTO plan_proposals(id,project_id,kind,base_project_version,proposal_payload,created_by,version)
+                SELECT ?,id,'MANUAL_REPLAN',version,
+                       jsonb_build_object('schemaVersion',1,'items',
+                           (SELECT jsonb_agg(jsonb_build_object('tempKey','T' || n,'title','Task ' || n,'notes','private marker') ORDER BY n)
+                            FROM generate_series(1,14) AS s(n))),?,5
+                FROM projects WHERE id = ?
+                """, proposalId, f.ownerId(), f.projectId());
+
+        var plan = projectAiContext.load(f.ownerPrincipal(), f.workspaceId(), f.projectId(), AiJob.JobType.REQUIREMENT_PLAN, requirementId);
+        var requirement = (Map<?, ?>) plan.get("requirement");
+        assertThat(requirement.get("id")).isEqualTo(requirementId.toString());
+        assertThat(requirement.get("version")).isEqualTo(3L);
+        assertThat(requirement.get("description")).isEqualTo("[redacted]");
+        var critique = projectAiContext.load(f.ownerPrincipal(), f.workspaceId(), f.projectId(), AiJob.JobType.AI_CRITIQUE, proposalId);
+        var proposal = (Map<?, ?>) critique.get("proposal");
+        assertThat(proposal.get("id")).isEqualTo(proposalId.toString());
+        assertThat(proposal.get("version")).isEqualTo(5L);
+        assertThat(proposal.get("itemCount")).isEqualTo(14);
+        assertThat((List<?>) critique.get("proposalItemSample")).hasSize(12);
+        assertThat(critique.toString()).contains("Task 12").doesNotContain("Task 13", "private marker");
+        var chat = projectAiContext.load(f.ownerPrincipal(), f.workspaceId(), f.projectId(), AiJob.JobType.CHAT_ANSWER, null);
+        assertThat(chat.toString()).doesNotContain("Invoice", "Task 12", "private marker");
+    }
+
+    @Test
+    void reportContextSeparatesInclusiveLocalDayFromValidatedProjectTotals() {
+        var f = seedProjectFixture();
+        LocalDate day = jdbc.queryForObject("""
+                SELECT (w.completed_at AT TIME ZONE p.timezone)::date
+                FROM work_items w JOIN projects p ON p.id = w.project_id WHERE w.id = ?
+                """, LocalDate.class, f.doneWorkItemId());
+        var report = projectAiContext.loadReport(f.ownerPrincipal(), f.workspaceId(), f.projectId(), day, day);
+        assertThat(((Map<?, ?>) report.get("periodActivity")).get("itemsCompleted")).isEqualTo(1L);
+        assertThat((List<?>) report.get("completedSample")).hasSize(1);
+        var nextDay = projectAiContext.loadReport(f.ownerPrincipal(), f.workspaceId(), f.projectId(), day.plusDays(1), day.plusDays(1));
+        assertThat(((Map<?, ?>) nextDay.get("periodActivity")).get("itemsCompleted")).isEqualTo(0L);
+        assertThat((List<?>) nextDay.get("completedSample")).isEmpty();
+        assertThat(nextDay.get("metrics")).isEqualTo(report.get("metrics"));
+
+        AiJob job = new AiJob();
+        job.setJobType(AiJob.JobType.REPORT_SUMMARY);
+        job.setInputRefs(report);
+        assertThat(aiValidationGate.validate(job, Map.of("summary", "Project totals", "metrics", report.get("metrics")), f.projectId()).valid()).isTrue();
+        assertThatThrownBy(() -> projectAiContext.loadReport(f.ownerPrincipal(), f.workspaceId(), f.projectId(), day, day.minusDays(1)))
+                .isInstanceOfSatisfying(AiException.class, e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST));
     }
 
     @Test

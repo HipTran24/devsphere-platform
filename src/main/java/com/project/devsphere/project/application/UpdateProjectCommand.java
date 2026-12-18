@@ -12,8 +12,16 @@ public record UpdateProjectCommand(
         LocalDate committedDeadline,
         Integer sprintLengthDays,
         UUID deadlineApproverId,
-        Long expectedVersion
+        Long expectedVersion,
+        Boolean clearPlannedStart
 ) {
+    public UpdateProjectCommand(String name, String description, String objective, String timezone,
+            LocalDate plannedStart, LocalDate committedDeadline, Integer sprintLengthDays,
+            UUID deadlineApproverId, Long expectedVersion) {
+        this(name, description, objective, timezone, plannedStart, committedDeadline,
+                sprintLengthDays, deadlineApproverId, expectedVersion, false);
+    }
+
     public UpdateProjectCommand(
             String name,
             String description,

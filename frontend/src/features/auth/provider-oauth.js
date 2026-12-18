@@ -1,4 +1,4 @@
-import { apiFetch } from "../../lib/api-client.js";
+import { apiFetch, tabHeaders } from "../../lib/api-client.js";
 import { safeSignInDestination } from "./sign-in-destination.js";
 import { forgetSignOut } from "../../lib/sign-out-marker.js";
 
@@ -27,14 +27,14 @@ export function validateProviderStart(provider, start, browserOrigin) {
     return target;
 }
 
-export async function redirectToProvider(provider, returnTo) {
+export async function redirectToProvider(provider, returnTo, rememberMe = false) {
     if (!providerConfig(provider)) throw new Error("Unsupported sign-in provider.");
     const start = await apiFetch("/api/v1/auth/" + provider + "/start", { cache: "no-store" });
     const target = validateProviderStart(provider, start, window.location.origin);
     sessionStorage.setItem(marker(provider), JSON.stringify({
         state: start.state,
         expires: Date.now() + Math.min(900, start.expiresInSeconds) * 1000,
-        ...(provider === "google" && { returnTo: safeSignInDestination(returnTo) }),
+        ...(provider === "google" && { returnTo: safeSignInDestination(returnTo), rememberMe }),
     }));
     window.location.assign(target.href);
 }
@@ -70,7 +70,10 @@ export async function finishProviderCallback(provider) {
     const query = matchCallback(params, saved, Date.now());
     const response = await fetch("/api/v1/auth/" + provider + "/callback?" + query, {
         credentials: "same-origin", cache: "no-store", redirect: "error", referrerPolicy: "no-referrer",
-        headers: { Accept: "application/json" },
+        headers: {
+            Accept: "application/json",
+            ...(provider === "google" && { ...tabHeaders(), "X-DevSphere-Remember": String(saved.rememberMe === true) }),
+        },
     });
     if (!response.ok) throw new Error("The provider could not finish this request. Start again from DevSphere.");
     if (provider === "google") forgetSignOut();

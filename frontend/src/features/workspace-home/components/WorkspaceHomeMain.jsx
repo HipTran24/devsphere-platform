@@ -141,14 +141,19 @@ function RealWorkspaceHome({ children, user }) {
         router.replace(`/w/${encodeURIComponent(singleClientContract.workspaceSlug)}/projects?section=client`);
     }, [router, singleClientContract]);
 
-    const workspaces = useMemo(
-        () => (resource.data ?? []).map((row) => ({
+    const [recentWorkspaceId] = useState(() => {
+        try { return sessionStorage.getItem(`devsphere.recent-workspace.${user.id}`); } catch { return null; }
+    });
+    const workspaces = useMemo(() => {
+        const rows = (resource.data ?? []).map((row) => ({
             ...row,
             role: row.ownerId === user.id ? "Owner" : "Member",
             createdBy: row.ownerId === user.id ? "You" : "Workspace owner",
-        })),
-        [resource.data, user.id],
-    );
+        }));
+        const recent = rows.findIndex((row) => row.id === recentWorkspaceId);
+        if (recent > 0) rows.unshift(...rows.splice(recent, 1));
+        return rows;
+    }, [resource.data, user.id, recentWorkspaceId]);
 
     const workspaceIdsKey = useMemo(
         () => (isClientOnlyAccount ? "" : workspaces.map((ws) => ws.id).filter(Boolean).slice(0, 8).join(",")),
@@ -215,7 +220,6 @@ function RealWorkspaceHome({ children, user }) {
             <main id="main-content" tabIndex={-1}>
                 <WorkspaceHomeHero workspaces={workspaces} onCreate={saveWorkspace} demo={false} />
                 <div className={styles.creationAnnouncement} role="status">{announcement}</div>
-                {children}
                 <WorkspaceHomeContent workspaces={workspaces} currentUser={user} demo={false}
                     loading={resource.loading} error={resource.error} onRetry={resource.reload}
                     onCreateWorkspace={undefined}
@@ -228,6 +232,7 @@ function RealWorkspaceHome({ children, user }) {
                     onMarkAllNotificationsRead={handleMarkAllNotificationsRead}>
                     <PersonalPreviews user={user} />
                 </WorkspaceHomeContent>
+                {children}
             </main>
             <WorkspaceHomeFooter />
         </div>

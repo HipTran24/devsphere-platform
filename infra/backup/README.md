@@ -18,7 +18,7 @@ This directory contains the production-grade backup, encryption, verification, a
                                              +--------------------------+
                                                     |            |
                                (Local Retention: N) v            v (Optional)
-                                    /tmp/devsphere-backup     AWS S3 Bucket
+                                    /var/backups/devsphere     AWS S3 Bucket
 ```
 
 ### Key Security Invariants
@@ -36,7 +36,7 @@ This directory contains the production-grade backup, encryption, verification, a
 | :--- | :--- |
 | `backup-common.sh` | Shared utilities: environment resolution, docker/local database detection, cryptographic helpers. |
 | `backup-postgres.sh` | Full encrypted backup pipeline, local retention rotation, and optional S3 shipping. |
-| `restore-verify.sh` | Automated recovery drill for V010 and V011 backups. Decrypts and restores into a temporary database, checks the schema, measures RTO, and drops the temporary database. V010 has 36 domain tables. V011 has 37, including `project_invitations`. |
+| `restore-verify.sh` | Automated recovery drill for V010 through V016 backups. Decrypts and restores into a temporary database, checks the schema, measures RTO, and drops the temporary database. V010 has 36 domain tables. V011 through V016 have 37, including `project_invitations`. |
 | `cron-backup.sh` | Wrapper with file locking (`flock`) for automated execution via systemd timer or crontab. |
 
 ---
@@ -52,7 +52,7 @@ This directory contains the production-grade backup, encryption, verification, a
 
 ### 1. Manual Backup
 ```bash
-# Local-only backup (stored in /tmp/devsphere-backup by default)
+# Local-only backup (stored in /var/backups/devsphere by default)
 ./infra/backup/backup-postgres.sh --local-only
 
 # Backup with S3 offsite upload and retention of last 14 backups
@@ -61,11 +61,11 @@ BACKUP_S3_BUCKET=my-devsphere-backups ./infra/backup/backup-postgres.sh --keep 1
 
 ### 2. Automated Restore Verification Drill
 ```bash
-# Verify the newest backup in /tmp/devsphere-backup
+# Verify the newest backup in /var/backups/devsphere
 ./infra/backup/restore-verify.sh
 
 # Verify a specific backup file
-./infra/backup/restore-verify.sh --file /tmp/devsphere-backup/devsphere_backup_20261124_000000Z.dump.enc
+./infra/backup/restore-verify.sh --file /var/backups/devsphere/devsphere_backup_20261124_000000Z.dump.enc
 ```
 
 ### 3. Production Disaster Recovery Runbook
@@ -101,3 +101,15 @@ In the event of complete data loss:
    docker compose -f compose.prod.yaml start backend
    curl -f http://127.0.0.1:8080/actuator/health
    ```
+
+## Production reader
+
+Set `BACKUP_HOST_DIR` consistently for cron, deployment and Compose. The default is
+`/var/backups/devsphere`, mounted read-only at `/backups`. The backup account needs group
+10001, matching the application container. Use a dedicated directory. Its mode is 0750 and
+access to dumps and sidecars is 0640. Never put the encryption key in this directory.
+A separate `--dir` or `BACKUP_DIR` override stays owner-only unless `BACKUP_READER_GID` is set.
+
+The nightly check and admin status select the latest regular DevSphere encrypted dump and
+verify its SHA-256 sidecar. Keep sidecars with the encrypted data. The success timestamp
+comes from the dump. A restore drill is still required to verify recoverability.

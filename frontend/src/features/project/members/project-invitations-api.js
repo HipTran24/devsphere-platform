@@ -62,12 +62,20 @@ function projectRoleCode(role) {
     return projectRoleOptions.find(({ name }) => name === role)?.code ?? role;
 }
 
-export function changeMemberRole(connection, userId, role, revoke) {
+export function changeMemberRole(connection, userId, role, revoke, position) {
     const base = `${projectPath(connection.workspace.id, connection.project.id)}/members`;
     const code = projectRoleCode(role);
     return revoke
         ? apiFetch(`${base}/${encodeURIComponent(userId)}/roles/${encodeURIComponent(code)}`, { method: "DELETE" })
-        : apiFetch(base, { method: "POST", body: { userId, role: code } });
+        : apiFetch(base, { method: "POST", body: { userId, role: code, ...(position && { position }) } });
+}
+
+export function updateMemberSpecialty(connection, userId, position) {
+    const target = userId ? encodeURIComponent(userId) : "me";
+    return apiFetch(`${projectPath(connection.workspace.id, connection.project.id)}/members/${target}/position`, {
+        method: "PATCH",
+        body: { position: position || null },
+    });
 }
 
 export function changeProjectInvite(connection, id, resend) {
@@ -78,7 +86,7 @@ export function removeProjectMember(connection, id) {
     return apiFetch(`${projectPath(connection.workspace.id, connection.project.id)}/members/${id}`, { method: "DELETE" });
 }
 
-export function recipientInvitation(id, response) {
+export function recipientInvitation(id, response, body) {
     return apiFetch(`/api/v1/project-invitations/${id}${response ? `/${response}` : ""}`,
-        { method: response ? "POST" : "GET", cache: "no-store" });
+        { method: response ? "POST" : "GET", ...(body && { body }), cache: "no-store" });
 }

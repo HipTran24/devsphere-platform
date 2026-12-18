@@ -3,6 +3,8 @@ package com.project.devsphere.ai.api;
 import com.project.devsphere.ai.api.dto.AiJobResponse;
 import com.project.devsphere.ai.api.dto.CompleteAiJobRequest;
 import com.project.devsphere.ai.api.dto.CreateAiJobRequest;
+import com.project.devsphere.ai.api.dto.RunProjectAiRequest;
+import org.springframework.http.CacheControl;
 import com.project.devsphere.ai.application.AiException;
 import com.project.devsphere.ai.application.AiExecutionService;
 import com.project.devsphere.ai.application.AiJobService;
@@ -42,6 +44,18 @@ public class AiJobController {
         this.aiExecutionService = aiExecutionService;
     }
 
+    @PostMapping(path = "/run", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<AiJobResponse> run(
+            @AuthenticationPrincipal SessionService.Principal principal,
+            @PathVariable UUID workspaceId,
+            @PathVariable UUID projectId,
+            @Valid @RequestBody RunProjectAiRequest request) {
+        var service = aiExecutionService == null ? null : aiExecutionService.getIfAvailable();
+        if (service == null) throw AiException.unavailable("Project AI is unavailable");
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(service.runProjectAction(principal, workspaceId, projectId, request));
+    }
+
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<AiJobResponse> createJob(
             @AuthenticationPrincipal SessionService.Principal principal,
@@ -63,7 +77,7 @@ public class AiJobController {
             @PathVariable UUID jobId) {
 
         AiJobResponse response = aiJobService.getJob(principal, workspaceId, projectId, jobId);
-        return ResponseEntity.ok(response);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(response);
     }
 
     @PostMapping(path = "/{jobId}/complete", consumes = MediaType.APPLICATION_JSON_VALUE)
@@ -75,7 +89,7 @@ public class AiJobController {
             @Valid @RequestBody CompleteAiJobRequest request) {
 
         AiJobResponse response = aiJobService.completeJob(principal, workspaceId, projectId, jobId, request);
-        return ResponseEntity.ok(response);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(response);
     }
 
     @PostMapping("/{jobId}/execute")
@@ -90,7 +104,7 @@ public class AiJobController {
             throw AiException.unavailable("AI execution service is unavailable");
         }
         AiJobResponse response = executionService.executeJob(principal, workspaceId, projectId, jobId);
-        return ResponseEntity.ok(response);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(response);
     }
 
     @GetMapping
@@ -100,7 +114,7 @@ public class AiJobController {
             @PathVariable UUID projectId) {
 
         List<AiJobResponse> response = aiJobService.listJobs(principal, workspaceId, projectId);
-        return ResponseEntity.ok(response);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(response);
     }
 
     @ExceptionHandler(AiException.class)

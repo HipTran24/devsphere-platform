@@ -107,6 +107,13 @@ public class WorkspaceMembershipService {
             throw WorkspaceProjectException.duplicate("User is already an active member of this workspace");
         }
 
+        // Retire expired rows before inserting against the partial PENDING index.
+        jdbcTemplate.update("""
+                UPDATE workspace_invitations SET status = 'EXPIRED'
+                WHERE workspace_id = ? AND email = ?::citext
+                  AND status = 'PENDING' AND expires_at <= clock_timestamp()
+                """, workspaceId, normalizedEmail);
+
         // 2. Check if a pending unexpired invitation exists for this email
         String pendingInvSql = """
                 SELECT count(*)
@@ -168,7 +175,9 @@ public class WorkspaceMembershipService {
         accessPolicy.requireWorkspaceOwner(principal, workspaceId);
 
         String sql = """
-                SELECT id, workspace_id, email, invited_by, role, status, expires_at, accepted_at, created_at
+                SELECT id, workspace_id, email, invited_by, role,
+                       CASE WHEN status='PENDING' AND expires_at <= clock_timestamp() THEN 'EXPIRED' ELSE status END AS status,
+                       expires_at, accepted_at, created_at
                 FROM workspace_invitations
                 WHERE workspace_id = ?
                 ORDER BY created_at DESC
@@ -202,11 +211,13 @@ public class WorkspaceMembershipService {
             throw WorkspaceProjectException.notFound("Invitation not found");
         }
 
-        jdbcTemplate.update(
-                "UPDATE workspace_invitations SET status = 'REVOKED', updated_at = now() WHERE id = ? AND workspace_id = ?",
-                invitationId,
-                workspaceId
-        );
+        int changed = jdbcTemplate.update("""
+                UPDATE workspace_invitations SET status = 'REVOKED'
+                WHERE id = ? AND workspace_id = ? AND status = 'PENDING' AND expires_at > clock_timestamp()
+                """, invitationId, workspaceId);
+        if (changed != 1) {
+            throw WorkspaceProjectException.stateTransitionInvalid("Invitation is no longer pending");
+        }
     }
 
     /**
@@ -255,7 +266,6 @@ public class WorkspaceMembershipService {
             throw WorkspaceProjectException.validationFailed("Invitation has been declined");
         }
         if ("EXPIRED".equalsIgnoreCase(status) || (expiresAt != null && expiresAt.isBefore(Instant.now()))) {
-            jdbcTemplate.update("UPDATE workspace_invitations SET status = 'EXPIRED', updated_at = now() WHERE id = ?", invitationId);
             throw WorkspaceProjectException.invitationExpired("Invitation has expired");
         }
 
@@ -271,16 +281,20 @@ public class WorkspaceMembershipService {
         }
 
         // Atomically mark invitation accepted and upsert workspace membership
-        jdbcTemplate.update(
-                "UPDATE workspace_invitations SET status = 'ACCEPTED', accepted_at = now(), updated_at = now() WHERE id = ?",
-                invitationId
-        );
+        setActorId(principal);
+        int changed = jdbcTemplate.update("""
+                UPDATE workspace_invitations SET status = 'ACCEPTED', accepted_at = clock_timestamp()
+                WHERE id = ? AND status = 'PENDING' AND expires_at > clock_timestamp()
+                """, invitationId);
+        if (changed != 1) {
+            throw WorkspaceProjectException.stateTransitionInvalid("Invitation is no longer pending");
+        }
 
         String upsertMemberSql = """
                 INSERT INTO workspace_members (id, workspace_id, user_id, role, status, joined_at, created_at, updated_at, version)
                 VALUES (gen_random_uuid(), ?, ?, 'MEMBER', 'ACTIVE', now(), now(), now(), 0)
                 ON CONFLICT (workspace_id, user_id) DO UPDATE
-                SET status = 'ACTIVE', role = 'MEMBER', updated_at = now()
+                SET status = 'ACTIVE', project_only = false, updated_at = now()
                 """;
 
         jdbcTemplate.update(upsertMemberSql, workspaceId, principal.userId());
@@ -309,7 +323,6 @@ public class WorkspaceMembershipService {
         Map<String, Object> inv = rows.get(0);
         UUID invitationId = (UUID) inv.get("id");
         String inviteEmail = Objects.toString(inv.get("email"), null);
-        String status = Objects.toString(inv.get("status"), null);
         Instant expiresAt = toInstant((Timestamp) inv.get("expires_at"));
 
         if (expiresAt != null && expiresAt.isBefore(Instant.now())) {
@@ -321,8 +334,13 @@ public class WorkspaceMembershipService {
             throw WorkspaceProjectException.accessDenied("Caller email does not match invitation email");
         }
 
-        if ("PENDING".equalsIgnoreCase(status)) {
-            jdbcTemplate.update("UPDATE workspace_invitations SET status = 'DECLINED', updated_at = now() WHERE id = ?", invitationId);
+        setActorId(principal);
+        int changed = jdbcTemplate.update("""
+                UPDATE workspace_invitations SET status = 'DECLINED'
+                WHERE id = ? AND status = 'PENDING' AND expires_at > clock_timestamp()
+                """, invitationId);
+        if (changed != 1) {
+            throw WorkspaceProjectException.stateTransitionInvalid("Invitation is no longer pending");
         }
     }
 
@@ -411,7 +429,7 @@ public class WorkspaceMembershipService {
         );
 
         jdbcTemplate.update(
-                "UPDATE workspace_members SET role = 'OWNER', updated_at = now() WHERE workspace_id = ? AND user_id = ?",
+                "UPDATE workspace_members SET role = 'OWNER', project_only = false, updated_at = now() WHERE workspace_id = ? AND user_id = ?",
                 workspaceId,
                 command.targetUserId()
         );

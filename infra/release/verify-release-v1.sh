@@ -40,16 +40,15 @@ for f in "${required_files[@]}"; do
 done
 info "Verified ${#required_files[@]} required governance, config, and profile files."
 
-# 2. Flyway migrations V001..V011
-migration_count=0
-for n in $(seq -w 1 11); do
-  matches=(src/main/resources/db/migration/V0"${n}"__*.sql)
-  [[ -e "${matches[0]}" ]] || fail "Missing Flyway migration V0${n}__*.sql"
-  migration_count=$((migration_count + 1))
+# 2. Check the full sequence, including duplicate or missing migration numbers.
+migrations=(src/main/resources/db/migration/V*.sql)
+migration_count=${#migrations[@]}
+[[ "$migration_count" -ge 16 ]] || fail "Missing Flyway migrations through V016"
+for ((i=1; i<=migration_count; i++)); do
+  printf -v version 'V%03d' "$i"
+  [[ "${migrations[i-1]##*/}" == "${version}"__?*.sql ]] || fail "Expected a unique migration ${version} in sequence"
 done
-total_migrations="$(find src/main/resources/db/migration -maxdepth 1 -type f -name 'V*.sql' | wc -l | tr -d ' ')"
-[[ "${total_migrations}" -eq 11 ]] || fail "Expected 11 Flyway migrations V001..V011, found ${total_migrations}"
-info "Verified ${migration_count} Flyway migrations (V001..V011)."
+info "Verified ${migration_count} Flyway migrations (V001..${version})."
 
 # 3. 36 @Entity classes
 entity_count="$(grep -rn '@Entity' src/main/java | wc -l | tr -d ' ')"

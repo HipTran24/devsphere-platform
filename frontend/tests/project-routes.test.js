@@ -59,3 +59,59 @@ test("legacy links resolve only through current account workspaces and reject st
     assert.equal(await resolveProjectLink({ workspace: "removed", project, section: "chat" }, fixture), null);
     assert.equal(await resolveProjectLink({ workspace: source, project, channel: "invalid", section: "chat" }, fixture), null);
 });
+
+test("AI settings are available only to workspace owners and AI Assistant only to the project creator", () => {
+    for (const roles of [[], ["PM"], ["DEVELOPER"], ["VIEWER"]]) {
+        assert.equal(availableProjectLinks("core", roles, true)["AI settings"], "/w/core/projects?section=ai-settings");
+        assert.equal(availableProjectLinks("core", roles)["AI settings"], undefined);
+        assert.equal(availableProjectLinks("core", roles, false, true)["AI Assistant"], "/w/core/projects?section=ai-assistant");
+        assert.equal(availableProjectLinks("core", roles, true, false)["AI Assistant"], undefined);
+        assert.equal(availableProjectLinks("core", roles, false, false)["AI Assistant"], undefined);
+    }
+    assert.equal(safeSignInDestination("/w/core/projects?section=ai-settings"), "/w/core/projects?section=ai-settings");
+    assert.equal(safeSignInDestination("/w/core/projects?section=ai-assistant"), "/w/core/projects?section=ai-assistant");
+});
+
+test("workspace ownership allows membership management independently of project management", () => {
+    for (const roles of [[], ["VIEWER"], ["DEVELOPER"]]) {
+        const links = availableProjectLinks("core", roles, true);
+        assert.equal(links["Workspace members"], "/w/core/projects?section=workspace-members");
+        assert.equal(links["AI Planning"], undefined);
+        assert.equal(links.Milestones, undefined);
+        assert.equal(availableProjectLinks("core", roles)["Workspace members"], undefined);
+    }
+});
+
+test("overview distinguishes restricted or failed data from empty results and only shows an active sprint", async () => {
+    const { loadOverview } = await import("../src/features/project/overview/overview-data.js");
+    const read = async (path) => {
+        if (path === "/milestones") throw Object.assign(new Error(), { status: 403 });
+        if (path === "/schedule") throw Object.assign(new Error(), { status: 500 });
+        if (path === "/work-items") throw new TypeError("network error");
+        if (path === "/sprints") return [{ status: "CLOSED" }, { status: "PLANNED" }];
+        return [];
+    };
+    const allowed = { schedule: true, milestones: true };
+    const result = await loadOverview(read, allowed);
+    assert.equal(result.activeSprint, null);
+    assert.equal(result.milestones, null);
+    assert.equal(result.scheduleEntries, null);
+    assert.equal(result.items, null);
+    assert.deepEqual(result.alerts, []);
+    assert.deepEqual(result.issues, {
+        milestones: "Access restricted", schedule: "Could not load data", items: "Could not load data",
+    });
+    const empty = await loadOverview(async () => [], allowed);
+    assert.deepEqual(empty.issues, {});
+    assert.deepEqual(empty.milestones, []);
+    assert.equal(empty.activeSprint, null);
+    const calls = [];
+    const limited = await loadOverview(async (path) => {
+        calls.push(path);
+        return path === "/sprints" ? [{ status: "PLANNED" }, { name: "Current", status: "ACTIVE" }] : [];
+    }, { schedule: false, milestones: false });
+    assert.equal(limited.activeSprint.name, "Current");
+    assert.equal(calls.includes("/schedule"), false);
+    assert.equal(calls.includes("/milestones"), false);
+    assert.equal(limited.issues.milestones, "Access restricted");
+});

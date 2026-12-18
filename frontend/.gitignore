@@ -5,5 +5,6 @@ out/
 !.env.example
 *.log
 .next-e2e/
+.next-ai-e2e/
 playwright-report/
 test-results/

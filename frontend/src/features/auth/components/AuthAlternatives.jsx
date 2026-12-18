@@ -29,7 +29,7 @@ export default function AuthAlternatives({ mode = "register", disabled = false, 
                         await auth.signInGoogle(getRemember?.() || false);
                         router.replace('/workspace-home');
                     } else {
-                        await redirectToProvider("google", returnTo);
+                        await redirectToProvider("google", returnTo, getRemember?.() || false);
                     }
                 } catch (error) { onError?.(error); }
                 finally { lock.current = false; setPending(false); }

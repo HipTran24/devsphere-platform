@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { flushSync } from 'react-dom';
-import { isAuthMock, loginAccount, loginWithGoogle, logoutAccount } from '../api';
+import { isAuthMock, loginAccount, loginWithGoogle, logoutAccount, loadConfirmedSession, discardUnconfirmedSession } from '../api';
 import { createDemoSession, restoreDemoSession, clearDemoSession } from '../demo-session';
 import { clearAuthFlow } from '../demo-store';
 import { forgetSignOut, hasSignedOut, rememberSignOut, signOutKey } from '../../../lib/sign-out-marker';
@@ -10,7 +10,6 @@ import {
     setAccessToken,
     clearAccessToken,
     refreshSession,
-    fetchCurrentUser,
     onAuthFailure,
 } from '../../../lib/api-client';
 
@@ -64,18 +63,28 @@ export default function AuthProvider({ children }) {
             try {
                 const refreshed = await refreshSession();
                 if (isCurrent() && refreshed?.accessToken) {
-                    const me = await fetchCurrentUser();
-                    if (isCurrent() && me?.userId) {
+                    let confirmed;
+                    try {
+                        confirmed = await loadConfirmedSession();
+                    } catch (error) {
+                        if (isCurrent() && error.code !== 'SESSION_CHANGED') {
+                            await discardUnconfirmedSession();
+                            if (isCurrent()) setNotice('Could not load your account. Please sign in again.');
+                        }
+                        return;
+                    }
+                    if (isCurrent()) {
+                        const me = confirmed.user;
                         setSession({
                             user: {
                                 id: me.userId,
                                 displayName: me.displayName || 'DevSphere User',
                                 email: me.email,
-                                systemRole: me.systemRole || 'USER',
+                                systemRole: me.systemRole,
                             },
-                            token: refreshed.accessToken,
-                            accessToken: refreshed.accessToken,
-                            expiresAt: refreshed.expiresAt,
+                            token: confirmed.accessToken,
+                            accessToken: confirmed.accessToken,
+                            expiresAt: confirmed.expiresAt,
                             isReal: true,
                         });
                     }
@@ -194,7 +203,7 @@ export default function AuthProvider({ children }) {
     const signIn = useCallback(async (values, remember) => {
         await pendingLogout.current?.catch(() => {});
         const version = generation.current;
-        const result = await loginAccount(values);
+        const result = await loginAccount({ ...values, rememberMe: Boolean(remember) });
         if (version !== generation.current) {
             clearAccessToken();
             throw new Error('The session changed. Sign in again.');

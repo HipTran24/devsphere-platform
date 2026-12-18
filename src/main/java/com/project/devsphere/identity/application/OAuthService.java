@@ -147,7 +147,7 @@ public class OAuthService {
         return new OAuthStartResult("GOOGLE", authorizationUrl, issued.state(), issued.expiresInSeconds());
     }
 
-    public GoogleLoginResult completeGoogleCallback(String code, String state) {
+    public GoogleLoginResult completeGoogleCallback(String code, String state, SessionService.Persistence persistence) {
         if (state == null || state.isBlank()) {
             throw OAuthException.stateInvalid("OAuth state is missing or invalid.");
         }
@@ -183,7 +183,7 @@ public class OAuthService {
             throw OAuthException.providerError("Failed to resolve authenticated Google user.");
         }
 
-        SessionService.Attempt attempt = sessionService.issueExternalSession(resolved.userId());
+        SessionService.Attempt attempt = sessionService.issueExternalSession(resolved.userId(), persistence);
         switch (attempt.outcome()) {
             case SUCCESS -> {
             }
@@ -222,7 +222,8 @@ public class OAuthService {
             throw OAuthException.notConfigured("GitHub OAuth is not configured.");
         }
         URI authUri = providerClient.validateEndpointUri(github.getAuthUrl(), "GitHub authUrl");
-        OAuthStateStore.IssuedState issued = stateStore.issue(OAuthStateStore.Purpose.GITHUB_LINK, principal.userId());
+        OAuthStateStore.IssuedState issued = stateStore.issue(OAuthStateStore.Purpose.GITHUB_LINK,
+                principal.userId(), principal.sessionId());
 
         String authorizationUrl = UriComponentsBuilder.fromUri(authUri)
                 .queryParam("client_id", github.getClientId())
@@ -263,7 +264,7 @@ public class OAuthService {
         }
 
         try {
-            return transactionTemplate.execute(status -> linkGitHubAccount(actorUserId, subject, login));
+            return transactionTemplate.execute(status -> linkGitHubAccount(actorUserId, statePayload.sessionId(), subject, login));
         } catch (DuplicateKeyException ex) {
             throw OAuthException.accountConflict("This GitHub account is already linked to another user.");
         }
@@ -347,7 +348,7 @@ public class OAuthService {
         return new ResolvedGoogleUser(newUserId, normalizedEmail, displayName, "USER", true);
     }
 
-    private GitHubLinkResult linkGitHubAccount(UUID actorUserId, String subject, String login) {
+    private GitHubLinkResult linkGitHubAccount(UUID actorUserId, UUID sessionId, String subject, String login) {
         UserRow user = lockUserById(actorUserId)
                 .orElseThrow(() -> OAuthException.stateInvalid("Authenticated user account was not found."));
         if ("LOCKED".equalsIgnoreCase(user.status())) {
@@ -355,6 +356,24 @@ public class OAuthService {
         }
         if (!"ACTIVE".equalsIgnoreCase(user.status())) {
             throw OAuthException.emailUnverified("Account must be active before linking GitHub.");
+        }
+
+        // The browser may have rotated its refresh cookie during the provider round trip.
+        // Only a live successor in the initiating family is valid. Logout, reset and revocation
+        // serialize on the same user lock, so a different sign-in cannot revive a pending link.
+        Boolean active = jdbcTemplate.queryForObject("""
+                SELECT EXISTS (
+                    SELECT 1 FROM auth_sessions original
+                    JOIN auth_sessions current_session
+                      ON current_session.user_id = original.user_id
+                     AND current_session.session_family_id = original.session_family_id
+                    WHERE original.id = ? AND original.user_id = ?
+                      AND current_session.revoked_at IS NULL
+                      AND current_session.expires_at > clock_timestamp()
+                )
+                """, Boolean.class, sessionId, actorUserId);
+        if (!Boolean.TRUE.equals(active)) {
+            throw OAuthException.stateInvalid("The session that started GitHub linking is no longer active.");
         }
 
         Optional<OAuthAccount> existingSubjectLink = oauthAccountRepository

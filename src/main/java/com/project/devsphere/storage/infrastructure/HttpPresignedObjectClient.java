@@ -103,6 +103,33 @@ public class HttpPresignedObjectClient implements StorageObjectClient {
     }
 
     @Override
+    public byte[] readObject(String presignedUrl, int expectedSize) {
+        URI uri = validatePresignedUrl(presignedUrl, allowInsecureEndpoint);
+        HttpRequest request = HttpRequest.newBuilder(uri).timeout(requestTimeout).GET().build();
+        try {
+            HttpResponse<byte[]> response = httpClient.send(request, info ->
+                    info.statusCode() == 200
+                            ? HttpResponse.BodySubscribers.limiting(HttpResponse.BodySubscribers.ofByteArray(), expectedSize + 1L)
+                            : HttpResponse.BodySubscribers.replacing(new byte[0]));
+            if (response.statusCode() == 404) {
+                throw StorageException.storageObjectMissing("Uploaded object not found");
+            }
+            if (response.statusCode() != 200) {
+                throw StorageException.storageUnavailable("Could not read the uploaded object");
+            }
+            if (response.body().length != expectedSize) {
+                throw StorageException.invalidFileSize("Uploaded size differs from the declared size");
+            }
+            return response.body();
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw StorageException.storageUnavailable("Storage read interrupted");
+        } catch (IOException ex) {
+            throw StorageException.storageUnavailable("Storage read failed or exceeded the declared size");
+        }
+    }
+
+    @Override
     public void uploadObject(String presignedPutUrl, byte[] content, String contentType) {
         URI uri = validatePresignedUrl(presignedPutUrl, allowInsecureEndpoint);
         if (content == null) {

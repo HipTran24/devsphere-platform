@@ -120,7 +120,8 @@ public class ProjectController {
                 request.committedDeadline(),
                 request.sprintLengthDays(),
                 request.deadlineApproverId(),
-                request.expectedVersion()
+                request.expectedVersion(),
+                request.clearPlannedStart()
         );
 
         Project project = projectService.updateProject(principal, workspaceId, projectId, command);

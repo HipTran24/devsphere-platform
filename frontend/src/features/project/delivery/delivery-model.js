@@ -4,6 +4,11 @@ export const workTypes = ["EPIC", "USER_STORY", "TASK", "SUBTASK", "BUG"];
 export const workPriorities = ["LOW", "MEDIUM", "HIGH", "CRITICAL"];
 export const workStatuses = ["TO_DO", "IN_PROGRESS", "IN_REVIEW", "DONE"];
 
+export function boardLanes(items) {
+    const grouped = Object.groupBy(items, (item) => item.status);
+    return workStatuses.map((status) => ({ status, lane: grouped[status] ?? [] }));
+}
+
 export function label(value) {
     if (!value) return "";
     const text = String(value).replaceAll("_", " ").toLowerCase();
@@ -37,6 +42,18 @@ export function getWorkActions(item, access, userId) {
         canBlock: active && canAdvance,
         canAssign: active && access.pm,
     };
+}
+
+export function getBoardTargets(item, access, userId) {
+    const assignedDeveloper = access.developer && item.assigneeId === userId;
+    const canAdvance = access.pm || assignedDeveloper;
+    if (item.status === "TO_DO") return canAdvance ? ["IN_PROGRESS"] : [];
+    if (item.status === "IN_PROGRESS") return canAdvance ? ["TO_DO", "IN_REVIEW"] : [];
+    if (item.status === "IN_REVIEW") {
+        if (access.pm) return ["IN_PROGRESS", "DONE"];
+        return assignedDeveloper ? ["IN_PROGRESS"] : [];
+    }
+    return [];
 }
 
 export function workHierarchy(items) {

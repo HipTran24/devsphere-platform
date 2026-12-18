@@ -3,15 +3,17 @@
 import { useCallback, useState } from "react";
 import { GripVertical } from "lucide-react";
 import Link from "next/link";
+import EdgeDetailDrawer, { EdgeDetailStage } from "../../../components/ui/EdgeDetailDrawer";
 import { useLocale } from "../../appearance/LocaleProvider";
 import { projectHref } from "../project-routes";
 import {
     ActionFeedback, Choice, DataView, Field, formValues, NoRecords, SectionHeader, Status, Submit,
     TextField, useDeliveryAction, useDeliveryData,
 } from "./DeliveryUI";
-import { getWorkActions, label, workHierarchy, workPriorities, workStatuses, workTypes } from "./delivery-model";
+import { boardLanes, getBoardTargets, getWorkActions, label, workHierarchy, workPriorities, workStatuses, workTypes } from "./delivery-model";
 import styles from "./Delivery.module.css";
 import WorkEvidence from "./WorkEvidence";
+import ProjectAIAction from "../ai/ProjectAIAction";
 
 const childTypes = {
     EPIC: ["USER_STORY"],
@@ -38,14 +40,26 @@ export default function WorkDelivery({ api, access, userId, members, board, link
     const canCreate = access.pm || access.developer || access.qa;
     const title = board ? "Board" : "Backlog";
 
-    function openItem(id) {
+    function openItem(id, { toggle = false } = {}) {
+        if (toggle && selectedId === id && !draft && !editing) {
+            setSelectedId(null);
+            return;
+        }
         setDraft(null);
         setEditing(false);
         setSelectedId(id);
     }
 
+    function closeDrawer() {
+        setSelectedId(null);
+        setDraft(null);
+        setEditing(false);
+    }
+
+    const hasOpenDrawer = Boolean(draft || selectedId);
+
     return (
-        <>
+        <EdgeDetailStage open={hasOpenDrawer} wide={board}>
             <SectionHeader title={title}>
                 {board && <div className={styles.actions}>
                     <Link className={styles.button} href={projectHref(slug, "sprints")}>{t("Open Sprints")}</Link>
@@ -81,69 +95,150 @@ export default function WorkDelivery({ api, access, userId, members, board, link
                     const match = query.trim().toLowerCase();
                     const matches = workHierarchy(scopedItems).filter(({ item }) => `${item.itemKey} ${item.title}`.toLowerCase().includes(match));
                     const activeFilters = Boolean(match || statusFilter || typeFilter || mineOnly);
+                    const missingLinkedItem = !board && linkedTaskId && selectedId === linkedTaskId && !item;
                     const activeDetail = draft || (editing && item)
                         ? <WorkEditor key={editing ? `${item.id}-${item.version}` : draft.parentId ?? "new"}
                             api={api} access={access} draft={draft} editing={editing ? item : null} items={items} action={action}
-                            onCancel={() => { setEditing(false); setDraft(null); }} onSave={openItem} />
-                        : item && (
-                            <WorkDetail key={item.id} api={api} access={access} userId={userId} members={members}
-                                item={item} items={items} action={action} onEdit={() => setEditing(true)}
-                                onDecompose={!board && childTypes[item.type] && (access.pm ||
-                                    (access.developer && item.assigneeId === userId && childTypes[item.type].includes("SUBTASK")))
-                                    ? () => setDraft({ parentId: item.id, parentType: item.type, requirementId: item.requirementId }) : undefined} />
-                        );
+                            onCancel={() => {
+                                if (editing && item) setEditing(false);
+                                else closeDrawer();
+                            }}
+                            onSave={openItem} />
+                        : item
+                            ? (
+                                <WorkDetail key={item.id} api={api} access={access} userId={userId} members={members}
+                                    item={item} items={items} action={action} onEdit={() => setEditing(true)}
+                                    onDecompose={!board && childTypes[item.type] && (access.pm ||
+                                        (access.developer && item.assigneeId === userId && childTypes[item.type].includes("SUBTASK")))
+                                        ? () => setDraft({ parentId: item.id, parentType: item.type, requirementId: item.requirementId }) : undefined} />
+                            )
+                            : missingLinkedItem
+                                ? <NoRecords title="Work item unavailable" description="The linked item is no longer available in this backlog." />
+                                : null;
+
+                    const drawerBadge = draft
+                        ? t("Create")
+                        : editing && item
+                            ? item.itemKey
+                            : item
+                                ? item.itemKey
+                                : t("Backlog");
+                    const drawerCaption = draft
+                        ? t(draft.parentId ? "New child work item" : "New work item")
+                        : item
+                            ? t(label(item.type))
+                            : t("Work item details");
+
                     if (board) {
                         if (!activeSprint) return <NoRecords title="No active sprint" description="Start a sprint in Sprints to use the board." />;
                         return (
                             <>
-                                <h2>{activeSprint.name}</h2>
-                                <SprintBoard items={scopedItems} access={access} userId={userId}
-                                    selectedId={selectedId} onOpen={openItem} action={action} api={api} />
-                                {activeDetail}
+                                <div className={styles.toolbar}>
+                                    <h2>{activeSprint.name}</h2>
+                                    {(access.pm || access.developer) && (
+                                        <ProjectAIAction scope={api.scope} type="PROGRESS_EXPLAIN" targetId={activeSprint.id} />
+                                    )}
+                                </div>
+                                <SprintBoard members={members} items={scopedItems} access={access} userId={userId}
+                                    selectedId={selectedId}
+                                    onOpen={(id, options = { toggle: true }) => openItem(id, options)}
+                                    action={action} api={api} />
+                                <EdgeDetailDrawer
+                                    open={Boolean(activeDetail)}
+                                    onClose={closeDrawer}
+                                    badge={drawerBadge}
+                                    caption={drawerCaption}
+                                    ariaLabel="Work item details panel"
+                                >
+                                    {activeDetail}
+                                </EdgeDetailDrawer>
                             </>
                         );
                     }
                     return (
-                        <div className={styles.columns}>
-                            {matches.length ? (
-                                <section className={styles.panel} aria-label={t("Work item hierarchy")}>
-                                    <ul className={styles.list}>{matches.map(({ item: row, depth }) => (
-                                        <li key={row.id} style={{ paddingInlineStart: `${Math.min(depth, 5) * .7}rem` }}>
-                                            <WorkRow item={row} selected={selectedId === row.id} onOpen={openItem} />
-                                        </li>
-                                    ))}</ul>
-                                </section>
-                            ) : <NoRecords title={activeFilters ? "No matching work items" : "No work items yet"} />}
-                            {activeDetail ?? (linkedTaskId && selectedId === linkedTaskId && !item &&
-                                <NoRecords title="Work item unavailable" description="The linked item is no longer available in this backlog." />)}
-                        </div>
+                        <>
+                            <div className={styles.columns}>
+                                {matches.length ? (
+                                    <section className={styles.panel} aria-label={t("Work item hierarchy")}>
+                                        <ul className={styles.list}>{matches.map(({ item: row, depth }) => (
+                                            <li key={row.id} style={{ paddingInlineStart: `${Math.min(depth, 5) * .7}rem` }}>
+                                                <WorkRow members={members} item={row} selected={selectedId === row.id} onOpen={(id) => openItem(id, { toggle: true })} />
+                                            </li>
+                                        ))}</ul>
+                                    </section>
+                                ) : <NoRecords title={activeFilters ? "No matching work items" : "No work items yet"} />}
+                            </div>
+                            <EdgeDetailDrawer
+                                open={Boolean(activeDetail)}
+                                onClose={closeDrawer}
+                                badge={drawerBadge}
+                                caption={drawerCaption}
+                                ariaLabel="Work item details panel"
+                            >
+                                {activeDetail}
+                            </EdgeDetailDrawer>
+                        </>
                     );
                 }}
             </DataView>
-        </>
+        </EdgeDetailStage>
     );
 }
 
 const workDragType = "application/x-devsphere-work-item";
 
-function SprintBoard({ items, access, userId, selectedId, onOpen, action, api }) {
-    const { t } = useLocale();
+function SprintBoard({ members, items, access, userId, selectedId, onOpen, action, api }) {
+    const { t, formatNumber } = useLocale();
+    const lanes = boardLanes(items);
     const [draggingId, setDraggingId] = useState(null);
     const draggedItem = items.find((item) => item.id === draggingId);
-    const targetStatus = draggedItem ? getWorkActions(draggedItem, access, userId).nextStatus : null;
+    const targetStatuses = draggedItem ? getBoardTargets(draggedItem, access, userId) : [];
 
-    function move(item, status) {
-        if (action.pending || getWorkActions(item, access, userId).nextStatus !== status) return;
-        action.run(() => api.moveWorkItem(item, status), "Work item moved.");
+    async function move(item, status) {
+        const targets = getBoardTargets(item, access, userId);
+        if (action.pending || !targets.includes(status)) return;
+        if (status === "DONE") {
+            const accepted = await action.run(() => api.acceptWorkItem(item), "Work item accepted.");
+            if (!accepted) onOpen(item.id, { toggle: false });
+            return;
+        }
+        await action.run(() => api.moveWorkItem(item, status), "Work item moved.");
+    }
+
+    function startCardDrag(event, item, cardElement) {
+        const targets = getBoardTargets(item, access, userId);
+        if (action.pending || targets.length === 0) {
+            event.preventDefault();
+            return;
+        }
+        event.dataTransfer.effectAllowed = "move";
+        event.dataTransfer.setData(workDragType, item.id);
+        if (cardElement && event.target !== cardElement && typeof event.dataTransfer.setDragImage === "function") {
+            const rect = cardElement.getBoundingClientRect();
+            const offsetX = Math.min(Math.max(event.clientX - rect.left, 16), Math.max(rect.width - 16, 16));
+            const offsetY = Math.min(Math.max(event.clientY - rect.top, 16), Math.max(rect.height - 16, 16));
+            event.dataTransfer.setDragImage(cardElement, offsetX, offsetY);
+        }
+        setDraggingId(item.id);
     }
 
     return (
+        <>
+        <nav className={styles.laneLinks} aria-label={t("Active sprint board")}>
+            {lanes.map(({ status, lane }) => <button key={status} className={styles.button} type="button"
+                aria-controls={`board-${status}`} onClick={() => {
+                    const lane = document.getElementById(`board-${status}`);
+                    lane?.focus({ preventScroll: true });
+                    lane?.scrollIntoView({ block: "nearest", inline: "start" });
+                }}>
+                {t(label(status))} · {formatNumber(lane.length)}
+            </button>)}
+        </nav>
         <div className={styles.board} aria-label={t("Active sprint board")}>
-            {workStatuses.map((status) => {
-                const lane = items.filter((item) => item.status === status);
-                const canDrop = targetStatus === status && !action.pending;
+            {lanes.map(({ status, lane }) => {
+                const canDrop = targetStatuses.includes(status) && !action.pending;
                 return (
-                    <section className={`${styles.panel} ${styles.lane}`} key={status} aria-label={t(label(status))}
+                    <section className={`${styles.panel} ${styles.lane}`} id={`board-${status}`} tabIndex={-1} key={status} aria-label={t(label(status))}
                         data-drop-target={canDrop}
                         onDragOver={(event) => {
                             if (!canDrop || !event.dataTransfer.types.includes(workDragType)) return;
@@ -156,29 +251,44 @@ function SprintBoard({ items, access, userId, selectedId, onOpen, action, api })
                             setDraggingId(null);
                             move(draggedItem, status);
                         }}>
-                        <h3>{t(label(status))} <span className={styles.subtle}>{lane.length}</span></h3>
+                        <h3>{t(label(status))} <span className={styles.subtle}>{formatNumber(lane.length)}</span></h3>
                         <ul className={styles.list}>{lane.map((item) => {
-                            const nextStatus = getWorkActions(item, access, userId).nextStatus;
+                            const targets = getBoardTargets(item, access, userId);
+                            const canDrag = targets.length > 0 && !action.pending;
+                            const dragTitle = targets.length > 0
+                                ? t("Drag {key} to {status}", {
+                                    key: item.itemKey,
+                                    status: targets.map((target) => t(label(target))).join(" / "),
+                                })
+                                : undefined;
                             return (
-                                <li key={item.id} className={styles.boardCard}>
-                                    {nextStatus && <span className={styles.dragHandle} draggable={!action.pending}
-                                        title={t("Drag {key} to {status}", { key: item.itemKey, status: t(label(nextStatus)) })}
-                                        onDragStart={(event) => {
-                                            if (action.pending) {
-                                                event.preventDefault();
-                                                return;
-                                            }
-                                            event.dataTransfer.effectAllowed = "move";
-                                            event.dataTransfer.setData(workDragType, item.id);
-                                            setDraggingId(item.id);
-                                        }}
-                                        onDragEnd={() => setDraggingId(null)}>
-                                        <GripVertical size={16} aria-hidden="true" />
+                                <li key={item.id} className={styles.boardCard}
+                                    draggable={canDrag || undefined}
+                                    data-draggable={canDrag || undefined}
+                                    data-dragging={draggingId === item.id || undefined}
+                                    title={dragTitle}
+                                    onDragStart={(event) => startCardDrag(event, item, event.currentTarget)}
+                                    onDragEnd={() => setDraggingId(null)}>
+                                    {targets.length > 0 && <span className={styles.dragHandle} aria-hidden="true">
+                                        <GripVertical size={15} aria-hidden="true" />
                                     </span>}
-                                    <WorkRow item={item} selected={selectedId === item.id} onOpen={onOpen} />
-                                    {nextStatus && <button type="button" className={styles.boardMove} disabled={action.pending}
-                                        aria-label={`${t(moveLabel(nextStatus))} · ${item.itemKey}`}
-                                        onClick={() => move(item, nextStatus)}>{t(moveLabel(nextStatus))}</button>}
+                                    <WorkRow members={members} item={item} selected={selectedId === item.id} onOpen={onOpen}
+                                        draggable={canDrag || undefined} />
+                                    {targets.length > 0 && (
+                                        <div className={styles.boardActions}>
+                                            {targets.map((target) => (
+                                                <button key={target} type="button"
+                                                    className={styles.boardMove}
+                                                    data-primary={target === "DONE" || target === "IN_REVIEW" || (item.status === "TO_DO" && target === "IN_PROGRESS") || undefined}
+                                                    disabled={action.pending}
+                                                    draggable={canDrag || undefined}
+                                                    aria-label={`${t(moveLabel(target, item.status))} · ${item.itemKey}`}
+                                                    onClick={() => move(item, target)}>
+                                                    {t(moveLabel(target, item.status))}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    )}
                                 </li>
                             );
                         })}</ul>
@@ -186,18 +296,25 @@ function SprintBoard({ items, access, userId, selectedId, onOpen, action, api })
                 );
             })}
         </div>
+        </>
     );
 }
 
-function moveLabel(status) {
-    return status === "IN_PROGRESS" ? "Start work" : "Send to review";
+function moveLabel(status, fromStatus) {
+    if (status === "TO_DO") return "Move to To do";
+    if (status === "IN_PROGRESS") return fromStatus === "IN_REVIEW" ? "Return to progress" : "Start work";
+    if (status === "IN_REVIEW") return "Send to review";
+    return "Accept work";
 }
 
-function WorkRow({ item, selected, onOpen }) {
+function WorkRow({ members, item, selected, onOpen, draggable }) {
+    const assignee = item.assigneeId && members?.find((person) => (person.userId ?? person.id) === item.assigneeId);
     const { t } = useLocale();
     return (
-        <button type="button" className={styles.rowButton} aria-pressed={selected} onClick={() => onOpen(item.id)}>
-            <span><span className={styles.identity}>{item.itemKey} · {t(label(item.type))}</span>{item.title}</span>
+        <button type="button" className={styles.rowButton} draggable={draggable} aria-pressed={selected} onClick={() => onOpen(item.id)}>
+            <span><span className={styles.identity}>{item.itemKey} · {t(label(item.type))}</span>{item.title}
+                {assignee?.displayName && <span className={styles.identity}>{t("Assigned to")} {assignee.displayName}</span>}
+            </span>
             <Status value={item.isBlocked ? "BLOCKED" : item.status} />
         </button>
     );
@@ -232,7 +349,8 @@ function WorkEditor({ api, access, editing, draft, items, action, onCancel, onSa
                 ...form,
                 ...(access.pm && requirementId ? { requirementId } : {}),
                 ...(parentId ? { parentId } : {}),
-                ...(estimateMinutes ? { estimateMinutes: Number(estimateMinutes) } : {}),
+                ...(estimateMinutes ? { estimateMinutes: Number(estimateMinutes) }
+                    : editing?.estimateMinutes != null ? { clearEstimateMinutes: true } : {}),
             };
             let saved;
             if (await action.run(async () => {
@@ -278,21 +396,29 @@ function WorkEditor({ api, access, editing, draft, items, action, onCancel, onSa
 function WorkDetail({ api, access, userId, members, item, items, action, onEdit, onDecompose }) {
     const { t } = useLocale();
     const capabilities = getWorkActions(item, access, userId);
+    const boardTargets = getBoardTargets(item, access, userId);
     const [panel, setPanel] = useState(null);
     const assignee = members?.find((person) => (person.userId ?? person.id) === item.assigneeId);
     const parent = items.find(({ id }) => id === item.parentId);
     return (
         <section className={styles.panel} aria-label={t("Work item details")}>
-            <span className={styles.identity}>{item.itemKey} · {t(label(item.type))}</span>
-            <h2>{item.title}</h2>
-            <div className={styles.toolbar}>
-                <Status value={item.status} /><Status value={item.priority} />
-                {item.isBlocked && <Status value="BLOCKED" />}
+            <div className={styles.detailHeaderCard}>
+                <span className={styles.identity}>{item.itemKey} · {t(label(item.type))}</span>
+                <h2>{item.title}</h2>
+                <div className={styles.toolbar}>
+                    <Status value={item.status} /><Status value={item.priority} />
+                    {item.isBlocked && <Status value="BLOCKED" />}
+                </div>
             </div>
-            {item.description && <p className={styles.text}>{item.description}</p>}
-            {item.isBlocked && item.blockedReason && <p className={styles.text}>{item.blockedReason}</p>}
-            {parent && <p className={styles.subtle}>{t("Parent work item")} {parent.itemKey} {parent.title}</p>}
-            {item.assigneeId && <p className={styles.subtle}>{t("Assigned to")} {assignee?.displayName ?? t(item.assigneeId === userId ? "you" : "project member")}</p>}
+            {(item.rejectionReason || item.description || (item.isBlocked && item.blockedReason) || parent || item.assigneeId) && (
+                <div className={styles.detailCard}>
+                    {item.rejectionReason && <p className={styles.text}><strong>{t("Review feedback")}</strong> · {item.rejectionReason}</p>}
+                    {item.description && <p className={styles.text}>{item.description}</p>}
+                    {item.isBlocked && item.blockedReason && <p className={styles.text}>{item.blockedReason}</p>}
+                    {parent && <p className={styles.subtle}>{t("Parent work item")} {parent.itemKey} {parent.title}</p>}
+                    {item.assigneeId && <p className={styles.subtle}>{t("Assigned to")} {assignee?.displayName ?? t(item.assigneeId === userId ? "you" : "project member")}</p>}
+                </div>
+            )}
             <div className={styles.actions}>
                 {capabilities.canEdit && (
                     <button className={styles.button} type="button" disabled={action.pending} onClick={onEdit}>
@@ -302,10 +428,20 @@ function WorkDetail({ api, access, userId, members, item, items, action, onEdit,
                 {onDecompose && <button className={styles.button} type="button" disabled={action.pending} onClick={onDecompose}>{t("Add child item")}</button>}
                 {capabilities.canAssign && <button className={styles.button} type="button" disabled={action.pending}
                     onClick={() => setPanel(panel === "assign" ? null : "assign")}>{t("Assign developer")}</button>}
+                {boardTargets.includes("TO_DO") && <button className={styles.button} type="button" disabled={action.pending}
+                    onClick={() => action.run(() => api.moveWorkItem(item, "TO_DO"), "Work item moved.")}>
+                    {t("Move to To do")}
+                </button>}
                 {capabilities.nextStatus && <button className={styles.primary} type="button" disabled={action.pending}
                     onClick={() => action.run(() => api.moveWorkItem(item, capabilities.nextStatus), "Work item moved.")}>
-                    {t(moveLabel(capabilities.nextStatus))}
+                    {t(moveLabel(capabilities.nextStatus, item.status))}
                 </button>}
+                {!capabilities.canReview && boardTargets.includes("IN_PROGRESS") && item.status === "IN_REVIEW" && (
+                    <button className={styles.button} type="button" disabled={action.pending}
+                        onClick={() => action.run(() => api.moveWorkItem(item, "IN_PROGRESS"), "Work item moved.")}>
+                        {t("Return to progress")}
+                    </button>
+                )}
                 {capabilities.canBlock && <button className={styles.button} type="button" disabled={action.pending} onClick={() => {
                     if (item.isBlocked) action.run(() => api.setBlocked(item, false), "Work item unblocked.");
                     else setPanel(panel === "block" ? null : "block");

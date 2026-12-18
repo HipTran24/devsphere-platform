@@ -39,16 +39,16 @@ Ensure the following core variables are defined:
 
 ### OAuth2 PKCE & Backup/Retention Variables (Optional Overrides in `.env`)
 - **OAuth2 PKCE (`Google` login & `GitHub` linking)**:
-  - `GOOGLE_OAUTH_ENABLED`, `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GOOGLE_OAUTH_REDIRECT_URI`
-  - `GITHUB_OAUTH_ENABLED`, `GITHUB_OAUTH_CLIENT_ID`, `GITHUB_OAUTH_CLIENT_SECRET`, `GITHUB_OAUTH_REDIRECT_URI`
+  - `OAUTH_GOOGLE_ENABLED`, `OAUTH_GOOGLE_CLIENT_ID`, `OAUTH_GOOGLE_CLIENT_SECRET`, `OAUTH_GOOGLE_REDIRECT_URI`
+  - `OAUTH_GITHUB_ENABLED`, `OAUTH_GITHUB_CLIENT_ID`, `OAUTH_GITHUB_CLIENT_SECRET`, `OAUTH_GITHUB_REDIRECT_URI`
 - **Admin Backup Readiness & Retention Purge**:
   - `BACKUP_DIRECTORY`, `BACKUP_MAX_AGE_HOURS=26`
   - Retention windows enforced by `POST /api/v1/admin/operations/maintenance/purge-expired` preserve 100% of `audit_logs`.
 
 ### Week 9 Runtime Tuning Variables (Optional Overrides in `.env`)
 - **RESP2 Redis Cache & Rate Limiter** (falls back seamlessly to bounded in-memory LRU+TTL if `REDIS_ENABLED=false` or Redis circuit opens):
-  - `REDIS_ENABLED=false` (set `true` when connecting to the Compose `redis` service)
-  - `REDIS_HOST=localhost` (set `redis` in Docker network if overriding)
+  - `REDIS_ENABLED` defaults to true in production Compose and false outside Compose
+  - `REDIS_HOST` defaults to redis in Compose and localhost outside Compose
   - `REDIS_PORT=6379`
   - `REDIS_USERNAME=` (optional Redis ACL username)
   - `REDIS_TLS_ENABLED=false`
@@ -90,13 +90,31 @@ Triggered via `workflow_dispatch` (`staging` or `production`, `run_rollback_on_f
 2. `build-and-publish-images`: Builds and pushes immutable `ghcr.io/<owner>/devsphere-{backend,frontend}:${{ github.sha }}` images with SPDX SBOM (`sbom: true`) and provenance (`provenance: true`), exporting `docker buildx imagetools` metadata artifacts.
 3. `deploy-aws-ec2`: Connects over ephemeral SSH, invokes `IMAGE_TAG=${{ github.sha }} ./infra/aws/deploy.sh --from-secrets-manager`, smoke-checks `/healthz` and `/login`, and automatically runs `./infra/aws/deploy.sh --rollback` on failure when `run_rollback_on_failure` is enabled.
 
+### Attachment verification
+
+Production Compose runs ClamAV on a dedicated bridge, with signature updates persisted in the
+`clamav-signatures` volume. Allow outbound signature updates and size the host for the scanner.
+A local clamd can also listen on loopback port 3310. Never publish the unauthenticated port.
+Use `DEVSPHERE_STORAGE_CLAMAV_HOST` and `DEVSPHERE_STORAGE_CLAMAV_PORT` for a separate trusted
+service. Configure the stream and scan limits for at least 20 MiB and alert on exceeded limits.
+Wait for the first signature update and verify a clean sample and a rejected sample before rollout.
+
+Confirmation reads the object, checks the declared byte count and SHA-256, and requires a clean
+[INSTREAM verdict](https://docs.clamav.net/manual/Usage/ClamdProtocol.html). An unavailable or
+ambiguous verdict leaves the upload pending. A detection rejects the file. Successful verification
+publishes a new key so replaying the original upload cannot overwrite the verified bytes.
+Keep the bucket private. When collecting abandoned objects, reconcile against all live keys and
+allow for in-flight uploads and signed URL expiry. Never expire the whole attachments prefix.
+Reconcile and rescan existing CLEAN objects separately before rollout. This change does not
+retroactively establish their scan history. Application-generated report exports remain trusted.
+
 ### Production Rollout, Rollback & Secret Rotation (`infra/aws/`)
 Execute the deployment script on the EC2 host:
 ```bash
 ./infra/aws/deploy.sh [--pull] [--from-secrets-manager [secret-id]] [--skip-build] [--skip-backup] [--rollback]
 ```
 - **Secrets Manager Hardening**: `--from-secrets-manager` validates variable names (`^[A-Z_][A-Z0-9_]*$`), rejects control characters, and writes `.env` atomically via `os.replace` with `0o600` permissions.
-- **State Snapshot & Rollback**: Snapshots current image tags into `.deploy-previous-state` before rollout; `--rollback` restores the previous `IMAGE_TAG`, restarts `backend`, `frontend`, and `nginx`, and re-verifies `/healthz`, `/actuator/health`, and WebSocket `/ws` (`Upgrade: websocket`).
+- **Release images and backups** follow the [EC2 runbook](../infra/aws/README.md). Provision the host fingerprint, update the Compose and deployment files, and configure encrypted backups before deploying. Rollback restores the recorded images only. Database recovery is a separate operation.
 - **Automated Secret Rotation**: Rotate high-sensitivity keys in AWS Secrets Manager without writing plaintext to disk or CLI args (`--secret-id`, `--rotate`, `--dry-run`, `--redeploy`) for `AUTH_SESSION_SIGNING_KEY`, `AUTH_OTP_HMAC_KEY`, `BACKUP_ENCRYPTION_KEY`, and `STORAGE_SIGNING_SECRET`:
   ```bash
   ./infra/aws/rotate-secrets.sh --secret-id prod/devsphere/env --rotate AUTH_SESSION_SIGNING_KEY --redeploy

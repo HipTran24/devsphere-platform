@@ -371,6 +371,29 @@ class OAuthAndUserProfileIntegrationTest {
     }
 
     @Test
+    void githubLinkCannotOutliveTheSessionFamilyThatStartedIt() throws Exception {
+        UUID userId = createUser("revoked-link@example.test", "Developer", "USER", "ACTIVE", true);
+        String token = issueAccessToken(userId);
+        var result = mvc.perform(get("/api/v1/auth/github/start").secure(true)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                .andExpect(status().isOk()).andReturn();
+        JsonNode start = json.readTree(result.getResponse().getContentAsString());
+        String code = registerExpectedPkceChallengeFromAuthUrl(start.get("authorizationUrl").asText());
+
+        SessionService.Principal original = sessionService.authenticate(token).orElseThrow();
+        UUID family = sessionService.list(original).getFirst().familyId();
+        assertThat(sessionService.revoke(original, family)).isTrue();
+        issueAccessToken(userId); // A new sign-in must not resurrect the pending link.
+        mvc.perform(get("/api/v1/auth/github/callback").secure(true)
+                        .param("code", code).param("state", start.get("state").asText()))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("OAUTH_STATE_INVALID"));
+        assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM oauth_accounts WHERE user_id = ? AND provider = 'GITHUB'",
+                Integer.class, userId)).isZero();
+    }
+
+    @Test
     void githubLinkRequiresBearerPreventsDuplicateConflictAndSupportsProfilePatchSessionsAndUnlink() throws Exception {
         // Unauthenticated github/start rejected with 401
         mvc.perform(get("/api/v1/auth/github/start").secure(true))

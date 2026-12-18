@@ -1,18 +1,42 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { CalendarClock, CheckCircle2, ChevronRight, Clock3, Cpu, Layers, Sparkles } from "lucide-react";
+import EdgeDetailDrawer, { EdgeDetailStage } from "../../components/ui/EdgeDetailDrawer";
 import { useLocale } from "../appearance/LocaleProvider";
 import { apiFetch } from "../../lib/api-client";
 import useAction from "./useAction";
 import useResource from "./useResource";
 import { deadlineReviewHref, manualProposalPayload } from "./deadline-review-api";
 import { ActionResult, displayDate, displayStatus, projectPath, ResourceState } from "./WorkflowState";
+import ProjectAIAction from "../project/ai/ProjectAIAction";
 import styles from "./Governance.module.css";
 
 const feasible = ["OPTIMAL", "FEASIBLE"];
-const title = (proposal) => displayStatus(proposal.kind) + " · " + displayDate(proposal.createdAt);
 
-function PlanDetail({ proposal, project, path, roles, refresh, slug }) {
+function statusTone(status) {
+    if (status === "APPLIED") return "good";
+    if (status === "APPROVED") return "brand";
+    if (status === "PENDING_APPROVAL") return "warn";
+    if (status === "REJECTED") return "danger";
+    return undefined;
+}
+
+function solverTone(solverStatus) {
+    if (solverStatus === "OPTIMAL") return "good";
+    if (solverStatus === "FEASIBLE") return "brand";
+    if (["INFEASIBLE", "ERROR"].includes(solverStatus)) return "danger";
+    if (solverStatus === "UNKNOWN") return "warn";
+    return undefined;
+}
+
+function ProposalKindIcon({ kind }) {
+    if (kind === "AI_REQUIREMENT") return <Sparkles size={17} aria-hidden="true" />;
+    if (kind === "AUTO_REPLAN") return <Cpu size={17} aria-hidden="true" />;
+    return <CalendarClock size={17} aria-hidden="true" />;
+}
+
+function PlanDetail({ proposal, project, path, scope, roles, refresh, slug }) {
     const { locale, t, formatNumber } = useLocale();
     const action = useAction();
     const dialog = useRef(null);
@@ -35,19 +59,55 @@ function PlanDetail({ proposal, project, path, roles, refresh, slug }) {
     }
 
     return <section className={styles.panel} aria-label={t("Selected proposal")}>
-        <div className={styles.row}><h2>{t(displayStatus(proposal.kind))} · {displayDate(proposal.createdAt, locale)}</h2><span className={styles.chip}>{t(displayStatus(proposal.status))}</span></div>
-        <dl className={styles.metrics}>
-            <div><dt>{t("Source revision")}</dt><dd>{formatNumber(proposal.baseProjectVersion)}</dd></div>
-            <div><dt>{t("Solver")}</dt><dd>{t(displayStatus(proposal.solverStatus))}</dd></div>
-            <div><dt>{t("Current project revision")}</dt><dd>{formatNumber(project.version)}</dd></div>
+        <div className={styles.capacityHeader}>
+            <div className={styles.proposalLead}>
+                <span className={styles.proposalIcon} data-kind={proposal.kind}>
+                    <ProposalKindIcon kind={proposal.kind} />
+                </span>
+                <div>
+                    <h2>{t(displayStatus(proposal.kind))} · {displayDate(proposal.createdAt, locale)}</h2>
+                </div>
+            </div>
+            <span className={styles.toneBadge} data-tone={statusTone(proposal.status)}>
+                {t(displayStatus(proposal.status))}
+            </span>
+        </div>
+
+        {isPm && <ProjectAIAction scope={scope} type="AI_CRITIQUE" targetId={proposal.id} />}
+
+        <dl className={styles.metricTiles}>
+            <div className={styles.metricTile}>
+                <dt>{t("Source revision")}</dt>
+                <dd>{formatNumber(proposal.baseProjectVersion)}</dd>
+            </div>
+            <div className={styles.metricTile}>
+                <dt>{t("Solver")}</dt>
+                <dd>
+                    <span className={styles.toneBadge} data-tone={solverTone(proposal.solverStatus)}>
+                        {t(displayStatus(proposal.solverStatus))}
+                    </span>
+                </dd>
+            </div>
+            <div className={styles.metricTile}>
+                <dt>{t("Current project revision")}</dt>
+                <dd>{formatNumber(project.version)}</dd>
+            </div>
         </dl>
+
         {!current && proposal.status !== "APPLIED" && <p className={styles.error}>{t("Project data changed. Create a new proposal to use the current revision.")}</p>}
         {["INFEASIBLE", "UNKNOWN", "ERROR"].includes(proposal.solverStatus) && <p role="status">{t("No ready schedule. Check dependencies, capacity and dates before solving again.")}</p>}
+
         {(solved || proposal.status === "APPLIED") && <ResourceState resource={preview}>
             {preview.data && <div className={styles.stack}>
-                <dl className={styles.metrics}>
-                    <div><dt>{t("Scheduled tasks")}</dt><dd>{formatNumber(preview.data.proposedTaskCount)}</dd></div>
-                    <div><dt>{t("Forecast finish")}</dt><dd>{t(displayDate(preview.data.forecastFinish, locale))}</dd></div>
+                <dl className={styles.metricTiles} style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))" }}>
+                    <div className={styles.metricTile}>
+                        <dt>{t("Scheduled tasks")}</dt>
+                        <dd>{formatNumber(preview.data.proposedTaskCount)}</dd>
+                    </div>
+                    <div className={styles.metricTile}>
+                        <dt>{t("Forecast finish")}</dt>
+                        <dd>{t(displayDate(preview.data.forecastFinish, locale))}</dd>
+                    </div>
                 </dl>
                 {preview.data.tasks?.length > 0 && <div className={styles.tableFrame}><table className={styles.table} aria-label={t("Proposed dates")}>
                     <thead><tr><th scope="col">{t("Task")}</th><th scope="col">{t("Start")}</th><th scope="col">{t("Finish")}</th></tr></thead>
@@ -57,18 +117,20 @@ function PlanDetail({ proposal, project, path, roles, refresh, slug }) {
                 </table></div>}
             </div>}
         </ResourceState>}
+
         {isPm && proposal.changesCommittedDeadline && (
             consent.pending || consent.data || consent.error ? <ResourceState resource={consent}>
                 {consent.data && <DeadlineConsentSummary consent={consent} slug={slug}
                     canShare={current && proposal.status === "APPROVED"} />}
-            </ResourceState> : <p>{t("Proposed deadline {date}", { date: displayDate(proposal.proposedCommittedDeadline, locale) })}</p>
+            </ResourceState> : <div className={styles.detailBlock}><p>{t("Proposed deadline {date}", { date: displayDate(proposal.proposedCommittedDeadline, locale) })}</p></div>
         )}
+
         {isPm && current && <div className={styles.row}>
-            {proposal.status === "DRAFT" && <button type="button" className="devsphere-button devsphere-button-primary"
+            {proposal.status === "DRAFT" && <button type="button" className={styles.govBtnPrimary}
                 disabled={action.pending} onClick={() => change("solve")}>{t(action.pending ? "Solving…" : "Solve schedule")}</button>}
-            {proposal.status === "PENDING_APPROVAL" && solved && preview.data && <button type="button" className="devsphere-button devsphere-button-primary"
+            {proposal.status === "PENDING_APPROVAL" && solved && preview.data && <button type="button" className={styles.govBtnPrimary}
                 disabled={action.pending} onClick={() => change("approve")}>{t("Approve proposal")}</button>}
-            {proposal.status === "APPROVED" && solved && preview.data && (!proposal.changesCommittedDeadline || consent.data?.confirmed) && <button type="button" className="devsphere-button devsphere-button-primary"
+            {proposal.status === "APPROVED" && solved && preview.data && (!proposal.changesCommittedDeadline || consent.data?.confirmed) && <button type="button" className={styles.govBtnPrimary}
                 disabled={action.pending} onClick={() => dialog.current.showModal()}>{t("Apply plan")}</button>}
         </div>}
         <ActionResult action={action} className={styles.status} errorClassName={styles.error}/>
@@ -78,8 +140,8 @@ function PlanDetail({ proposal, project, path, roles, refresh, slug }) {
                 <p>{t("Apply the approved schedule for {count} tasks.", { count: formatNumber(preview.data?.proposedTaskCount ?? 0) })}</p>
                 <ActionResult action={action} className={styles.status} errorClassName={styles.error}/>
                 <div className={styles.row}>
-                    <button type="button" className="devsphere-button" disabled={action.pending} onClick={() => dialog.current.close()}>{t("Cancel")}</button>
-                    <button type="submit" className="devsphere-button devsphere-button-primary" disabled={action.pending}>{t("Confirm apply")}</button>
+                    <button type="button" className={styles.govBtn} disabled={action.pending} onClick={() => dialog.current.close()}>{t("Cancel")}</button>
+                    <button type="submit" className={styles.govBtnPrimary} disabled={action.pending}>{t("Confirm apply")}</button>
                 </div>
             </form>
         </dialog>
@@ -91,31 +153,31 @@ function DeadlineConsentSummary({ consent, slug, canShare }) {
     const copy = useAction();
     const { data } = consent;
     const reviewPath = slug && deadlineReviewHref(slug, data.proposalId);
-    return <section className={styles.stack} aria-label={t("Client deadline consent")}>
+    return <section className={styles.detailBlock} aria-label={t("Client deadline consent")}>
         <h3>{t("Client deadline consent")}</h3>
         <p>{t("Proposed deadline {date}", { date: displayDate(data.proposedCommittedDeadline, locale) })}</p>
         <p>{data.confirmed ? t("Confirmed on {date}", { date: displayDate(data.confirmedAt, locale) })
             : t(data.deadlineApproverUserId ? "Awaiting client confirmation" : "Choose a deadline approver in Project Settings.")}</p>
         <div className={styles.row}>
             {reviewPath && canShare && !data.confirmed && data.deadlineApproverUserId && (
-                <button type="button" className="devsphere-button" disabled={copy.pending} onClick={() =>
+                <button type="button" className={styles.govBtn} disabled={copy.pending} onClick={() =>
                     copy.run(() => navigator.clipboard.writeText(new URL(reviewPath, window.location.origin).href), "Review link copied.")}>{t("Copy client review link")}</button>
             )}
-            <button type="button" className="devsphere-button" onClick={consent.reload}>{t("Refresh consent")}</button>
+            <button type="button" className={styles.govBtn} onClick={consent.reload}>{t("Refresh consent")}</button>
         </div>
         <ActionResult action={copy} className={styles.status} errorClassName={styles.error}/>
     </section>;
 }
 
 export default function ProjectPlanning({ workspaceId, projectId, workspace, roles, requestedProposal }) {
-    const { locale, t } = useLocale();
+    const { locale, t, formatNumber } = useLocale();
     const path = projectPath(workspaceId, projectId);
     const access = roles.includes("PM");
     const plans = useResource(access ? path + "/plan-proposals" : null);
     const project = useResource(access ? path : null);
     const action = useAction();
-    const [selected, setSelected] = useState(requestedProposal);
-    const proposal = selected ? plans.data?.find((row) => row.id === selected) : plans.data?.[0];
+    const [selected, setSelected] = useState(requestedProposal ?? null);
+    const proposal = selected ? plans.data?.find((row) => row.id === selected) : null;
 
     function refresh() {
         plans.reload();
@@ -135,29 +197,151 @@ export default function ProjectPlanning({ workspaceId, projectId, workspace, rol
         }, "Draft proposal created.");
     }
 
+    const detailOpen = Boolean(proposal && project.data);
+    const list = plans.data ?? [];
+    const appliedProposal = list.find((item) => item.status === "APPLIED");
+    const pendingCount = list.filter((item) => item.status === "PENDING_APPROVAL").length;
+    const solvedCount = list.filter((item) => feasible.includes(item.solverStatus)).length;
+
     return <main className={styles.page} id="main-content" tabIndex={-1}>
-        <header className={styles.top}><div><h1>{t("Planning")}</h1><p className={styles.muted}>{t("Compare schedule proposals and solver results.")}</p></div>
-            {roles.includes("PM") && <form className={`${styles.panel} ${styles.row}`} onSubmit={create}>
-                <label>{t("Proposed committed deadline (optional)")}<input name="proposedDeadline" type="date"
-                    disabled={action.pending || !project.data} /></label>
-                <button type="submit" className="devsphere-button devsphere-button-primary"
-                    disabled={action.pending || !project.data}>{t("Create manual proposal")}</button>
-            </form>}</header>
-        {!access ? <p>{t("Planning access is restricted.")}</p> : <div className={styles.split}>
-            <div className={styles.stack}>
-                <ActionResult action={action} className={styles.status} errorClassName={styles.error}/>
-                {selected && plans.data && !proposal && <p role="status">{t("This proposal is no longer available. Choose a proposal from history.")}</p>}
-                <ResourceState resource={plans} empty={plans.data?.length === 0} emptyTitle="No proposals yet">
-                    <ResourceState resource={project}>{proposal && project.data && <PlanDetail key={`${proposal.id}-${proposal.version}`} path={path + "/plan-proposals/" + encodeURIComponent(proposal.id)}
-                        proposal={proposal} project={project.data} roles={roles} refresh={refresh} slug={workspace?.slug}/>}</ResourceState>
-                </ResourceState>
-            </div>
-            <aside className={styles.panel}>
-                <h2>{t("Proposal history")}</h2>
-                {plans.data?.length ? plans.data.map((item) => <button key={item.id} type="button" className="devsphere-button"
-                    aria-pressed={item.id === proposal?.id} onClick={() => setSelected(item.id)}>{t(displayStatus(item.kind))} · {displayDate(item.createdAt, locale)} · {t(displayStatus(item.status))}</button>)
-                    : <p className={styles.muted}>{t("Saved proposals appear here.")}</p>}
-            </aside>
-        </div>}
+        <EdgeDetailStage open={detailOpen}>
+            <header className={styles.top}>
+                <div>
+                    <h1>{t("AI Planning")}</h1>
+                    <p className={styles.muted}>{t("Compare schedule proposals and solver results.")}</p>
+                </div>
+                {project.data && (
+                    <span className={styles.toneBadge} data-tone="brand">
+                        {t("Revision #{version}", { version: formatNumber(project.version ?? project.data.version ?? 0) })}
+                    </span>
+                )}
+            </header>
+
+            {!access ? <p>{t("Planning access is restricted.")}</p> : (
+                <div className={styles.stack}>
+                    {roles.includes("PM") && (
+                        <form className={styles.planningToolbar} onSubmit={create}>
+                            <div className={styles.planningToolbarLead}>
+                                <span className={styles.formIcon} aria-hidden="true"><CalendarClock size={18} /></span>
+                                <div>
+                                    <h2>{t("Create manual proposal")}</h2>
+                                    <p>{t("Draft a new schedule snapshot from current work items or test an updated target deadline.")}</p>
+                                </div>
+                            </div>
+                            <div className={styles.planningToolbarControls}>
+                                <label>
+                                    {t("Proposed committed deadline (optional)")}
+                                    <input name="proposedDeadline" type="date" disabled={action.pending || !project.data} />
+                                </label>
+                                <button type="submit" className={styles.govBtnPrimary}
+                                    disabled={action.pending || !project.data}>{t("Create manual proposal")}</button>
+                            </div>
+                        </form>
+                    )}
+
+                    {plans.data && (
+                        <section className={styles.summaryGrid} aria-label={t("AI Planning")}>
+                            <article className={styles.summaryTile} data-accent="brand">
+                                <span className={styles.summaryLabel}>{t("Total proposals")}<Layers size={16} aria-hidden="true" /></span>
+                                <strong className={styles.summaryValue}>{formatNumber(list.length)}</strong>
+                                <span className={styles.summarySub}>{t("Proposal history")}</span>
+                            </article>
+                            <article className={styles.summaryTile} data-accent={appliedProposal ? "good" : undefined}>
+                                <span className={styles.summaryLabel}>{t("Applied plan")}<CheckCircle2 size={16} aria-hidden="true" /></span>
+                                <strong className={styles.summaryValue} style={{ fontSize: "1.18rem" }}>
+                                    {appliedProposal ? displayDate(appliedProposal.createdAt, locale) : t("None applied")}
+                                </strong>
+                                <span className={styles.summarySub}>
+                                    {appliedProposal ? t(displayStatus(appliedProposal.kind)) : t("Saved proposals appear here.")}
+                                </span>
+                            </article>
+                            <article className={styles.summaryTile} data-accent={pendingCount > 0 ? "warn" : undefined}>
+                                <span className={styles.summaryLabel}>{t("Pending approval")}<Clock3 size={16} aria-hidden="true" /></span>
+                                <strong className={styles.summaryValue}>{formatNumber(pendingCount)}</strong>
+                                <span className={styles.summarySub}>{t("Approve proposal")}</span>
+                            </article>
+                            <article className={styles.summaryTile}>
+                                <span className={styles.summaryLabel}>{t("Optimal / Feasible")}<Cpu size={16} aria-hidden="true" /></span>
+                                <strong className={styles.summaryValue}>{formatNumber(solvedCount)}</strong>
+                                <span className={styles.summarySub}>{t("Solver")}</span>
+                            </article>
+                        </section>
+                    )}
+
+                    <ActionResult action={action} className={styles.status} errorClassName={styles.error}/>
+                    {selected && plans.data && !proposal && <p role="status">{t("This proposal is no longer available. Choose a proposal from history.")}</p>}
+
+                    <ResourceState resource={plans} empty={plans.data?.length === 0} emptyTitle="No proposals yet">
+                        <section className={styles.stack} aria-label={t("Proposal history")}>
+                            <div className={styles.sectionTitleRow}>
+                                <h2>{t("Proposal history")}</h2>
+                            </div>
+                            {list.length ? (
+                                <ul className={styles.proposalList}>
+                                    {list.map((item) => (
+                                        <li key={item.id}>
+                                            <button
+                                                type="button"
+                                                className={styles.proposalRow}
+                                                aria-pressed={item.id === proposal?.id}
+                                                onClick={() => setSelected((prev) => (prev === item.id ? null : item.id))}
+                                            >
+                                                <span className={styles.proposalLead}>
+                                                    <span className={styles.proposalIcon} data-kind={item.kind}>
+                                                        <ProposalKindIcon kind={item.kind} />
+                                                    </span>
+                                                    <span className={styles.proposalMeta}>
+                                                        <strong>{t(displayStatus(item.kind))} · {displayDate(item.createdAt, locale)}</strong>
+                                                        <span className={styles.proposalSubRow}>
+                                                            <small>{t("Solver")}:</small>
+                                                            <span className={styles.toneBadge} data-tone={solverTone(item.solverStatus)}>
+                                                                {t(displayStatus(item.solverStatus))}
+                                                            </span>
+                                                            {item.baseProjectVersion != null && (
+                                                                <small>· {t("Revision #{version}", { version: formatNumber(item.baseProjectVersion) })}</small>
+                                                            )}
+                                                            {item.proposedCommittedDeadline && (
+                                                                <small>· {t("Proposed deadline {date}", { date: displayDate(item.proposedCommittedDeadline, locale) })}</small>
+                                                            )}
+                                                        </span>
+                                                    </span>
+                                                </span>
+                                                <span className={styles.proposalTrail}>
+                                                    <span className={styles.toneBadge} data-tone={statusTone(item.status)}>
+                                                        {t(displayStatus(item.status))}
+                                                    </span>
+                                                    <ChevronRight size={16} className={styles.proposalChevron} aria-hidden="true" />
+                                                </span>
+                                            </button>
+                                        </li>
+                                    ))}
+                                </ul>
+                            ) : <p className={styles.muted}>{t("Saved proposals appear here.")}</p>}
+                        </section>
+                    </ResourceState>
+
+                    <EdgeDetailDrawer
+                        open={detailOpen}
+                        onClose={() => setSelected(null)}
+                        badge={t("AI Planning")}
+                        caption={proposal ? `${t(displayStatus(proposal.kind))} · ${displayDate(proposal.createdAt, locale)}` : t("Selected proposal")}
+                        ariaLabel="Proposal details panel"
+                    >
+                        {proposal && project.data && (
+                            <PlanDetail
+                                key={`${proposal.id}-${proposal.version}`}
+                                scope={path}
+                                path={path + "/plan-proposals/" + encodeURIComponent(proposal.id)}
+                                proposal={proposal}
+                                project={project.data}
+                                roles={roles}
+                                refresh={refresh}
+                                slug={workspace?.slug}
+                            />
+                        )}
+                    </EdgeDetailDrawer>
+                </div>
+            )}
+        </EdgeDetailStage>
     </main>;
 }

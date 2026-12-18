@@ -7,20 +7,21 @@
 #   ./backup-postgres.sh [--local-only] [--keep <count>] [--dir <path>]
 #
 # Environment variables:
-#   BACKUP_DIR              Target directory for backups (default: /tmp/devsphere-backup)
+#   BACKUP_DIR              Target directory for backups (default: /var/backups/devsphere)
 #   BACKUP_KEEP             Number of local backups to retain (default: 7)
 #   BACKUP_ENCRYPTION_KEY   Min 32-char passphrase for OpenSSL AES-256 encryption
 #   BACKUP_S3_BUCKET        Optional AWS S3 bucket for offsite backups
 #   BACKUP_S3_PREFIX        Optional S3 key prefix (default: backups/postgres)
 
 set -euo pipefail
+umask 077
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/backup-common.sh"
 
 LOCAL_ONLY=0
 KEEP_COUNT="${BACKUP_KEEP:-7}"
-TARGET_DIR="${BACKUP_DIR:-/tmp/devsphere-backup}"
+TARGET_DIR="${BACKUP_DIR:-$(env_default BACKUP_HOST_DIR /var/backups/devsphere)}"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -41,7 +42,7 @@ while [[ $# -gt 0 ]]; do
 Usage: $0 [options]
   --local-only      Save backup locally only; skip AWS S3 upload
   --keep <count>    Number of local backups to retain (default: 7)
-  --dir <path>      Output backup directory (default: /tmp/devsphere-backup)
+  --dir <path>      Output backup directory (default: /var/backups/devsphere)
   -h, --help        Show this help message
 EOF
       exit 0
@@ -56,7 +57,18 @@ require_encryption_key
 load_db_settings
 
 mkdir -p "${TARGET_DIR}"
-chmod 700 "${TARGET_DIR}"
+# The backend runs as 10001:10001. Local --dir test runs stay owner-only.
+READER_GID="$(env_default BACKUP_READER_GID)"
+if [[ -z "$READER_GID" && "$TARGET_DIR" == "$(env_default BACKUP_HOST_DIR /var/backups/devsphere)" ]]; then
+  READER_GID=10001
+fi
+if [[ -n "$READER_GID" ]]; then
+  [[ "$READER_GID" =~ ^[1-9][0-9]*$ ]] || die "Invalid BACKUP_READER_GID"
+  chgrp "$READER_GID" "$TARGET_DIR"
+  chmod 750 "$TARGET_DIR"
+else
+  chmod 700 "$TARGET_DIR"
+fi
 
 TIMESTAMP="$(date -u +%Y%m%d_%H%M%SZ)"
 BASE_NAME="devsphere_backup_${TIMESTAMP}"
@@ -97,6 +109,10 @@ cat <<EOF > "${METADATA_FILE}"
 }
 EOF
 chmod 600 "${METADATA_FILE}"
+if [[ -n "$READER_GID" ]]; then
+  chgrp "$READER_GID" "$ENC_FILE" "$SHA_FILE" "$METADATA_FILE"
+  chmod 640 "$ENC_FILE" "$SHA_FILE" "$METADATA_FILE"
+fi
 
 log "Backup completed successfully:"
 log "  Encrypted file: ${ENC_FILE} (${ENC_SIZE} bytes)"

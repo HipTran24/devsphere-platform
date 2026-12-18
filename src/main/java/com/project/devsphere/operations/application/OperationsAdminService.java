@@ -39,32 +39,21 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.regex.Pattern;
-import java.util.stream.Stream;
 
 /** Use cases behind {@code /api/v1/admin/operations}; callers must already be verified system admins. */
 @Service
 public class OperationsAdminService {
 
     private static final ObjectMapper JSON = new ObjectMapper();
-    private static final Pattern BACKUP_FILENAME_PATTERN = Pattern.compile("^devsphere_backup_[A-Za-z0-9_.-]+\\.dump\\.enc$");
-    private static final Pattern SHA256_HEX_PATTERN = Pattern.compile("^[0-9a-fA-F]{64}$");
-    private static final int MAX_LISTED_BACKUP_ARTIFACTS = 20;
-    private static final long MAX_SIDECAR_BYTES = 65_536L;
     private static final long DEFAULT_MAX_BACKUP_AGE_HOURS = 26L;
     private static final int DEFAULT_RETENTION_SESSIONS_DAYS = 30;
     private static final int DEFAULT_RETENTION_TOKENS_DAYS = 7;
@@ -550,7 +539,7 @@ public class OperationsAdminService {
 
         boolean configured = !backupDirectory.isEmpty();
         List<BackupStatusResponse.BackupArtifact> artifacts = configured
-                ? inspectBackupDirectory(backupDirectory)
+                ? BackupInventory.inspectBackupDirectory(backupDirectory)
                 : List.of();
 
         Instant now = Instant.now();
@@ -565,7 +554,7 @@ public class OperationsAdminService {
         } else {
             BackupStatusResponse.BackupArtifact newest = artifacts.getFirst();
             Duration age = Duration.between(newest.lastModifiedAt(), now);
-            boolean artifactValid = newest.sizeBytes() > 0 && (!newest.sha256Present() || newest.sha256() != null);
+            boolean artifactValid = !age.isNegative() && BackupInventory.valid(backupDirectory, newest);
             BackgroundJobResponse latestJob = recentBackupJobs.isEmpty() ? null : recentBackupJobs.getFirst();
             boolean latestJobFailedAfterNewest = latestJob != null
                     && "FAILED".equals(latestJob.status())
@@ -714,134 +703,5 @@ public class OperationsAdminService {
                 batchLimit,
                 Instant.now()
         );
-    }
-
-    private List<BackupStatusResponse.BackupArtifact> inspectBackupDirectory(String configuredDir) {
-        try {
-            Path realDir = Path.of(configuredDir).toRealPath();
-            if (!Files.isDirectory(realDir)) {
-                return List.of();
-            }
-            List<BackupCandidate> candidates;
-            try (Stream<Path> stream = Files.list(realDir)) {
-                candidates = stream
-                        .filter(Files::isRegularFile)
-                        .map(path -> toCandidate(realDir, path))
-                        .filter(c -> c != null)
-                        .sorted(Comparator.comparing(BackupCandidate::lastModifiedAt).reversed()
-                                .thenComparing(BackupCandidate::filename, Comparator.reverseOrder()))
-                        .limit(MAX_LISTED_BACKUP_ARTIFACTS)
-                        .toList();
-            }
-            return candidates.stream()
-                    .map(c -> buildArtifact(realDir, c.filename(), c.sizeBytes(), c.lastModifiedAt()))
-                    .toList();
-        } catch (IOException | RuntimeException ex) {
-            return List.of();
-        }
-    }
-
-    private static BackupCandidate toCandidate(Path realDir, Path path) {
-        try {
-            String filename = path.getFileName().toString();
-            if (!BACKUP_FILENAME_PATTERN.matcher(filename).matches()) {
-                return null;
-            }
-            Path realFile = path.toRealPath();
-            if (realFile.getParent() == null || !realFile.getParent().equals(realDir) || !Files.isRegularFile(realFile)) {
-                return null;
-            }
-            return new BackupCandidate(
-                    realFile,
-                    filename,
-                    Files.size(realFile),
-                    Files.getLastModifiedTime(realFile).toInstant()
-            );
-        } catch (IOException ex) {
-            return null;
-        }
-    }
-
-    private record BackupCandidate(Path path, String filename, long sizeBytes, Instant lastModifiedAt) {}
-
-    private static BackupStatusResponse.BackupArtifact buildArtifact(
-            Path realDir, String filename, long sizeBytes, Instant lastModifiedAt) {
-        String shaContent = readSafeSibling(realDir, filename + ".sha256");
-        boolean shaPresent = shaContent != null;
-        String sha256 = parseSha256(shaContent);
-
-        String base = filename.substring(0, filename.length() - ".dump.enc".length());
-        String metaContent = readSafeSibling(realDir, base + ".meta.json");
-        boolean metaPresent = metaContent != null;
-        String encryption = null;
-        String database = null;
-        String timestamp = null;
-        if (metaContent != null) {
-            try {
-                JsonNode root = JSON.readTree(metaContent);
-                if (root != null && root.isObject()) {
-                    encryption = safeText(root, "encryption");
-                    database = safeText(root, "database");
-                    timestamp = safeText(root, "timestamp");
-                    if (sha256 == null) {
-                        String metaSha = safeText(root, "sha256");
-                        if (metaSha != null && SHA256_HEX_PATTERN.matcher(metaSha).matches()) {
-                            sha256 = metaSha;
-                        }
-                    }
-                }
-            } catch (Exception ignored) {
-            }
-        }
-        return new BackupStatusResponse.BackupArtifact(
-                filename,
-                sizeBytes,
-                lastModifiedAt,
-                sha256,
-                shaPresent,
-                metaPresent,
-                encryption,
-                database,
-                timestamp
-        );
-    }
-
-    private static String readSafeSibling(Path realDir, String siblingName) {
-        if (siblingName == null || siblingName.contains("/") || siblingName.contains("\\") || siblingName.contains("..")) {
-            return null;
-        }
-        try {
-            Path candidate = realDir.resolve(siblingName).normalize();
-            if (candidate.getParent() == null || !candidate.getParent().equals(realDir) || !Files.isRegularFile(candidate)) {
-                return null;
-            }
-            Path realSibling = candidate.toRealPath();
-            if (realSibling.getParent() == null || !realSibling.getParent().equals(realDir)) {
-                return null;
-            }
-            if (Files.size(realSibling) > MAX_SIDECAR_BYTES) {
-                return null;
-            }
-            return Files.readString(realSibling, StandardCharsets.UTF_8);
-        } catch (IOException ex) {
-            return null;
-        }
-    }
-
-    private static String parseSha256(String shaContent) {
-        if (shaContent == null || shaContent.isBlank()) {
-            return null;
-        }
-        String firstToken = shaContent.strip().split("\\s+", 2)[0];
-        return SHA256_HEX_PATTERN.matcher(firstToken).matches() ? firstToken : null;
-    }
-
-    private static String safeText(JsonNode root, String field) {
-        JsonNode node = root.get(field);
-        if (node == null || !node.isTextual()) {
-            return null;
-        }
-        String value = node.asText().strip();
-        return value.isEmpty() || value.length() > 120 ? null : value;
     }
 }

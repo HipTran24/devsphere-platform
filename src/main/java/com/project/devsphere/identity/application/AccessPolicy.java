@@ -95,12 +95,19 @@ public class AccessPolicy {
         if (scope.owner()) {
             return false;
         }
+        // Keep the restricted projection for legacy guest rows after revocation.
+        // Historical CLIENT is never a grant. An active internal role still takes precedence.
         var roles = jdbcTemplate.queryForList("""
                 SELECT DISTINCT r.role
                 FROM projects p
                 JOIN project_members m ON m.project_id = p.id AND m.workspace_id = p.workspace_id
                 JOIN project_member_roles r ON r.project_id = p.id AND r.project_member_id = m.id
-                WHERE p.workspace_id = ? AND m.user_id = ? AND m.status = 'ACTIVE' AND r.revoked_at IS NULL
+                WHERE p.workspace_id = ? AND m.user_id = ?
+                  AND ((m.status = 'ACTIVE' AND r.revoked_at IS NULL)
+                       OR (r.role = 'CLIENT' AND NOT EXISTS (
+                            SELECT 1 FROM workspace_invitations i JOIN users u ON u.email = i.email
+                            WHERE i.workspace_id = p.workspace_id AND u.id = m.user_id AND i.status = 'ACCEPTED'
+                       )))
                 """, String.class, scope.workspaceId(), scope.userId());
         return !roles.isEmpty() && roles.stream().allMatch(ProjectRole.CLIENT.name()::equals);
     }

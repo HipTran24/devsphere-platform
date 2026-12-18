@@ -1,7 +1,10 @@
 "use client";
 
+import ProjectAIAction from "../ai/ProjectAIAction";
+
 import { useState } from "react";
 import { Download, FileText, Plus } from "lucide-react";
+import EdgeDetailDrawer, { EdgeDetailStage } from "../../../components/ui/EdgeDetailDrawer";
 import { useLocale } from "../../appearance/LocaleProvider";
 import EmptyState from "../../../components/ui/EmptyState";
 import {
@@ -38,63 +41,94 @@ function Reports({ scope, access }) {
         reports.refresh();
     }
 
+    function closeDrawer() {
+        setSelected(null);
+        setCreating(false);
+    }
+
+    const activeReportEntry = visible.find((report) => report.id === selected);
+    const activeReport = activeReportEntry
+        ? (revisions[activeReportEntry.id]?.version >= activeReportEntry.version ? revisions[activeReportEntry.id] : activeReportEntry)
+        : null;
+    const detailPane = creating && access.contribute
+        ? <ReportForm canSummarize={access.manage} scope={scope} onCancel={closeDrawer} onSuccess={afterCreate} />
+        : activeReport
+            ? <ReportDetail key={selected} scope={scope} reportId={selected} access={access}
+                onChange={(report) => setRevisions((previous) => ({ ...previous, [report.id]: report }))} />
+            : null;
+
     return (
         <main className={styles.tools} id="main-content" tabIndex={-1}>
-            <ToolsHeading title="Reports" description="Draft, review and publish project reports."
-                actions={access.contribute && !creating && <button className={styles.primary} type="button" onClick={() => setCreating(true)}><Plus size={16} /> {t("Create report")}</button>} />
-            {creating && access.contribute && <ReportForm scope={scope} onCancel={() => setCreating(false)} onSuccess={afterCreate} />}
-            <div className={styles.reportIndex}>
-                <div className={styles.sectionHeading}>
-                    <h2>{t("Report index")}</h2>
-                    <div className={styles.actions}>
-                        <label className={styles.inlineField}>{t("Report type")}
-                            <select value={type} onChange={(event) => { setType(event.target.value); setSelected(null); }}>
-                                <option value="">{t("All types")}</option>
-                                {REPORT_TYPES.map((value) => <option key={value} value={value}>{t(enumLabel(value))}</option>)}
-                            </select>
-                        </label>
-                        <label className={styles.inlineField}>{t("Period includes")}
-                            <input type="date" value={periodDate} onChange={(event) => { setPeriodDate(event.target.value); setSelected(null); }} />
-                        </label>
-                    </div>
-                </div>
-                <ToolsResource resource={reports} label="reports">
-                    {() => visible.length ? (
-                        <div className={styles.tableScroll} role="region" aria-label={t("Report index")} tabIndex={0}>
-                            <table className={styles.table}>
-                                <thead><tr><th scope="col">{t("Title")}</th><th scope="col">{t("Period")}</th><th scope="col">{t("State")}</th><th scope="col">{t("Updated")}</th></tr></thead>
-                                <tbody>{visible.map((entry) => {
-                                    const report = revisions[entry.id]?.version >= entry.version ? revisions[entry.id] : entry;
-                                    return (
-                                        <tr key={report.id} data-selected={selected === report.id}>
-                                            <th scope="row"><button className={styles.textButton} type="button" aria-pressed={selected === report.id} onClick={() => setSelected(report.id)}>{reportTitle(report)}</button></th>
-                                            <td><Period report={report} /></td>
-                                            <td><ToolsStatus value={report.status} /></td>
-                                            <td>{displayDate(report.updatedAt || report.createdAt, locale)}</td>
-                                        </tr>
-                                    );
-                                })}</tbody>
-                            </table>
+            <EdgeDetailStage open={Boolean(detailPane)}>
+                <ToolsHeading title="Reports" description="Draft, review and publish project reports."
+                    actions={access.contribute && !creating && <button className={styles.primary} type="button" onClick={() => { setSelected(null); setCreating(true); }}><Plus size={16} /> {t("Create report")}</button>} />
+                <div className={styles.reportIndex}>
+                    <div className={styles.sectionHeading}>
+                        <h2>{t("Report index")}</h2>
+                        <div className={styles.actions}>
+                            <label className={styles.inlineField}>{t("Report type")}
+                                <select value={type} onChange={(event) => { setType(event.target.value); setSelected(null); }}>
+                                    <option value="">{t("All types")}</option>
+                                    {REPORT_TYPES.map((value) => <option key={value} value={value}>{t(enumLabel(value))}</option>)}
+                                </select>
+                            </label>
+                            <label className={styles.inlineField}>{t("Period includes")}
+                                <input type="date" value={periodDate} onChange={(event) => { setPeriodDate(event.target.value); setSelected(null); }} />
+                            </label>
                         </div>
-                    ) : (type || periodDate) ? (
-                        <EmptyState compact title="No matching reports" description="Change the report type or period filter." />
-                    ) : (
-                        <EmptyState icon={FileText} compact title="No reports yet"
-                            description={access.contribute ? "Create a draft for a reporting period." : "Drafts and published reports appear here."} />
-                    )}
-                </ToolsResource>
-            </div>
-            {selected && visible.some((report) => report.id === selected) && (
-                <ReportDetail key={selected} scope={scope} reportId={selected} access={access} onChange={(report) => setRevisions((previous) => ({ ...previous, [report.id]: report }))} />
-            )}
+                    </div>
+                    <ToolsResource resource={reports} label="reports">
+                        {() => visible.length ? (
+                            <div className={styles.tableScroll} role="region" aria-label={t("Report index")} tabIndex={0}>
+                                <table className={styles.table}>
+                                    <thead><tr><th scope="col">{t("Title")}</th><th scope="col">{t("Period")}</th><th scope="col">{t("State")}</th><th scope="col">{t("Updated")}</th></tr></thead>
+                                    <tbody>{visible.map((entry) => {
+                                        const report = revisions[entry.id]?.version >= entry.version ? revisions[entry.id] : entry;
+                                        return (
+                                            <tr key={report.id} data-selected={selected === report.id}>
+                                                <th scope="row"><button className={styles.textButton} type="button" aria-pressed={selected === report.id}
+                                                    onClick={() => {
+                                                        if (selected === report.id && !creating) closeDrawer();
+                                                        else { setCreating(false); setSelected(report.id); }
+                                                    }}>{reportTitle(report)}</button></th>
+                                                <td><Period report={report} /></td>
+                                                <td><ToolsStatus value={report.status} /></td>
+                                                <td>{displayDate(report.updatedAt || report.createdAt, locale)}</td>
+                                            </tr>
+                                        );
+                                    })}</tbody>
+                                </table>
+                            </div>
+                        ) : (type || periodDate) ? (
+                            <EmptyState compact title="No matching reports" description="Change the report type or period filter." />
+                        ) : (
+                            <EmptyState icon={FileText} compact title="No reports yet"
+                                description={access.contribute ? "Create a draft for a reporting period." : "Drafts and published reports appear here."} />
+                        )}
+                    </ToolsResource>
+                </div>
+                <EdgeDetailDrawer
+                    open={Boolean(detailPane)}
+                    onClose={closeDrawer}
+                    badge={creating ? t("Create") : t("Reports")}
+                    caption={creating ? t("Create draft") : (activeReport ? reportTitle(activeReport) : t("Report detail"))}
+                    ariaLabel="Report details panel"
+                >
+                    {detailPane}
+                </EdgeDetailDrawer>
+            </EdgeDetailStage>
         </main>
     );
 }
 
-function ReportForm({ scope, onSuccess, onCancel }) {
+function ReportForm({ canSummarize, scope, onSuccess, onCancel }) {
     const { t } = useLocale();
     const action = useToolsAction();
     const [periodStart, setPeriodStart] = useState("");
+
+    const [periodEnd, setPeriodEnd] = useState("");
+    const [draft, setDraft] = useState({ text: "" });
+    const validPeriod = periodStart && periodEnd && periodStart <= periodEnd;
 
     function create(event) {
         event.preventDefault();
@@ -104,6 +138,7 @@ function ReportForm({ scope, onSuccess, onCancel }) {
         const clientSummary = String(fields.get("clientSummary")).trim();
         const payload = {
             type: fields.get("type"),
+            ...(draft.aiJobId && summary.includes(draft.inserted) && { aiJobId: draft.aiJobId }),
             periodStart: fields.get("periodStart"),
             periodEnd: fields.get("periodEnd"),
             content: { schemaVersion: 1, ...(title && { title }), ...(summary && { summary }), ...(clientSummary && { clientSummary }) },
@@ -121,9 +156,23 @@ function ReportForm({ scope, onSuccess, onCancel }) {
                     </select>
                 </label>
                 <label>{t("Title")} <span>({t("optional")})</span><input name="title" maxLength={200} /></label>
-                <label>{t("Period start")}<input name="periodStart" type="date" value={periodStart} onChange={(event) => setPeriodStart(event.target.value)} required /></label>
-                <label>{t("Period end")}<input name="periodEnd" type="date" min={periodStart || undefined} required /></label>
-                <label className={styles.wide}>{t("Internal summary")} <span>({t("optional")})</span><textarea name="summary" rows={4} /></label>
+                <label>{t("Period start")}<input name="periodStart" type="date" value={periodStart} onChange={(event) => { setPeriodStart(event.target.value); setDraft({ text: draft.text }); }} required /></label>
+                <label>{t("Period end")}<input name="periodEnd" type="date" min={periodStart || undefined} value={periodEnd}
+                    onChange={(event) => { setPeriodEnd(event.target.value); setDraft({ text: draft.text }); }} required /></label>
+                <label className={styles.wide}>{t("Internal summary")} <span>({t("optional")})</span><textarea name="summary" rows={4}
+                    value={draft.text} onChange={(event) => setDraft({ ...draft, text: event.target.value })} /></label>
+                {canSummarize && <div className={styles.wide}>
+                    <ProjectAIAction scope={scope} type="REPORT_SUMMARY" periodStart={periodStart} periodEnd={periodEnd}
+                        disabled={!validPeriod || action.pending} renderActions={(job, close) => (
+                            <button type="button" className={styles.primary} onClick={() => {
+                                const inserted = job.outputJson.summary.trim();
+                                const text = draft.text.includes(inserted) ? draft.text : [draft.text, inserted].filter(Boolean).join("\n\n");
+                                setDraft({ text, inserted, aiJobId: job.id });
+                                close();
+                            }}>{t("Add to internal summary")}</button>
+                        )} />
+                    {!validPeriod && <p className={styles.notice}>{t("Select a reporting period to use ProjectAI.")}</p>}
+                </div>}
                 <label className={styles.wide}>{t("Client summary")} <span>({t("visible when shared")})</span><textarea name="clientSummary" rows={3} maxLength={4000} /></label>
             </div>
             <ToolsActionError error={action.error} fallback="Could not create this draft. Check the report index before submitting again." />

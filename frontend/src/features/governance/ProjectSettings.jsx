@@ -34,7 +34,8 @@ function SettingsContent({ data, path, workspace, userId, roles, reload, onAccep
             await apiFetch(path, { method: "PATCH", body: {
                 name: values.get("name").trim(), description: values.get("description").trim(),
                 objective: values.get("objective").trim(), timezone: values.get("timezone").trim(),
-                ...(values.get("plannedStart") ? { plannedStart: values.get("plannedStart") } : {}),
+                ...(values.get("plannedStart") ? { plannedStart: values.get("plannedStart") }
+                    : data.plannedStart ? { clearPlannedStart: true } : {}),
                 ...(values.get("deadlineApproverId") && values.get("deadlineApproverId") !== data.deadlineApproverId
                     ? { deadlineApproverId: values.get("deadlineApproverId") } : {}),
                 sprintLengthDays: Number(values.get("sprintLengthDays")), expectedVersion: data.version,
@@ -82,7 +83,8 @@ function SettingsContent({ data, path, workspace, userId, roles, reload, onAccep
                     <label>{t("Description")}<textarea name="description" defaultValue={data.description || ""}/></label>
                     <label>{t("Objective")}<textarea name="objective" defaultValue={data.objective || ""}/></label>
                     <label>{t("Time zone")}<input name="timezone" defaultValue={data.timezone} required/></label>
-                    <label>{t("Planned start")}<input name="plannedStart" type="date" defaultValue={data.plannedStart || ""}/></label>
+                    <label>{t("Planned start")}<input name="plannedStart" type="date" required={data.status === "ACTIVE"} defaultValue={data.plannedStart || ""}/></label>
+                    {data.status === "ACTIVE" && <small>{t("Active projects require a planned start date.")}</small>}
                     <label>{t("Sprint length (days)")}<input name="sprintLengthDays" type="number" min={1} max={90} defaultValue={data.sprintLengthDays} required/></label>
                     {canEdit && <ResourceState resource={projectMembers}>
                         <ResourceState resource={candidates}>

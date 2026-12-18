@@ -41,6 +41,8 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -171,6 +173,36 @@ class DemoSeedDataIntegrationTest {
         assertThatThrownBy(() -> legacyController.seedDemo(adminPrincipal))
                 .isInstanceOf(OperationsException.class)
                 .satisfies(ex -> assertThat(((OperationsException) ex).getCode()).isEqualTo("DEMO_SEED_DISABLED"));
+    }
+
+    @Test
+    void revokingLegacyClientDoesNotExpandTheRosterOrProjectProjection() throws Exception {
+        var seed = demoSeedDataService.seedDemoData();
+        String pm = "Bearer " + issueAccessToken(DemoSeedDataService.PM_USER_ID);
+        String client = "Bearer " + issueAccessToken(DemoSeedDataService.CLIENT_USER_ID);
+        String workspace = "/api/v1/workspaces/" + seed.workspaceId();
+        String project = workspace + "/projects/" + seed.projectId();
+        mvc.perform(get(workspace + "/members").header(HttpHeaders.AUTHORIZATION, pm))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(6));
+        mvc.perform(get(workspace + "/members").header(HttpHeaders.AUTHORIZATION, client))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1));
+        mvc.perform(delete(project + "/members/" + DemoSeedDataService.CLIENT_USER_ID + "/roles/CLIENT")
+                        .header(HttpHeaders.AUTHORIZATION, pm)).andExpect(status().isNoContent());
+        mvc.perform(get(workspace + "/members").header(HttpHeaders.AUTHORIZATION, client))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].userId").value(DemoSeedDataService.CLIENT_USER_ID.toString()));
+        mvc.perform(get(project).header(HttpHeaders.AUTHORIZATION, client))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.description").doesNotExist());
+        mvc.perform(get(project + "/work-items").header(HttpHeaders.AUTHORIZATION, client))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(project + "/members").header(HttpHeaders.AUTHORIZATION, pm)
+                        .contentType("application/json")
+                        .content("""
+                                {"role":"CLIENT","userId":"%s"}
+                                """.formatted(DemoSeedDataService.CLIENT_USER_ID)))
+                .andExpect(status().is2xxSuccessful());
+        mvc.perform(get(workspace + "/members").header(HttpHeaders.AUTHORIZATION, client))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1));
     }
 
     @Test

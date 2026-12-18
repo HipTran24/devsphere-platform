@@ -25,7 +25,7 @@ apt-get update -y
 apt-get upgrade -y
 apt-get install -y --no-install-recommends \
   ca-certificates curl gnupg ufw fail2ban unattended-upgrades \
-  unzip jq openssl cron git
+  unzip jq openssl cron git python3 util-linux
 
 echo "==> Installing Docker Engine and Compose plugin"
 if ! command -v docker >/dev/null 2>&1; then
@@ -55,7 +55,18 @@ if ! id "${APP_USER}" >/dev/null 2>&1; then
   useradd --system --create-home --shell /bin/bash --groups docker "${APP_USER}"
 fi
 BACKUP_HOST_DIR="${BACKUP_HOST_DIR:-/var/backups/devsphere}"
-install -d -o "${APP_USER}" -g "${APP_USER}" -m 0750 "${APP_DIR}" "${BACKUP_HOST_DIR}"
+BACKUP_READER_GID="${BACKUP_READER_GID:-10001}"
+[[ "$BACKUP_READER_GID" =~ ^[1-9][0-9]*$ ]] || { echo "Invalid BACKUP_READER_GID" >&2; exit 1; }
+if ! getent group devsphere-backup >/dev/null; then
+  groupadd --gid "$BACKUP_READER_GID" devsphere-backup
+fi
+if [[ "$(getent group devsphere-backup | cut -d: -f3)" != "$BACKUP_READER_GID" ]]; then
+  echo "Existing devsphere-backup group does not match BACKUP_READER_GID" >&2
+  exit 1
+fi
+usermod --append --groups devsphere-backup "$APP_USER"
+install -d -o "${APP_USER}" -g "${APP_USER}" -m 0750 "${APP_DIR}"
+install -d -o "${APP_USER}" -g devsphere-backup -m 0750 "${BACKUP_HOST_DIR}"
 
 echo "==> Configuring firewall (SSH, HTTP, HTTPS only)"
 ufw --force reset

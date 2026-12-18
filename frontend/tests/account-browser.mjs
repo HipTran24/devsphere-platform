@@ -17,7 +17,7 @@ await page.route('**/api/v1/**', async route => {
     const denied = status => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify({ detail: 'Fixture denied' }) });
     if (path.endsWith('/auth/csrf')) return json({ token: 'fixture-csrf', headerName: 'X-CSRF-TOKEN' });
     if (path.endsWith('/auth/refresh')) return signedOut ? denied(401) : json({ accessToken: 'fixture', expiresAt: new Date(Date.now() + 3600000).toISOString() });
-    if (path.endsWith('/auth/me')) return json(profile);
+    if (path.endsWith('/auth/me')) return json({ ...profile, systemRole: 'USER' });
     if (path.endsWith('/auth/logout')) { signedOut = true; return route.fulfill({ status: 204 }); }
     if (path === '/api/v1/users/me') {
         if (request.method() === 'PATCH') {

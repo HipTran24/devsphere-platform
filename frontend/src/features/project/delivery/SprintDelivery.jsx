@@ -1,8 +1,11 @@
 "use client";
 
+import ProjectAIAction from "../ai/ProjectAIAction";
+
 import { useCallback, useState } from "react";
 import Link from "next/link";
 import { CalendarDays, ChevronRight, CircleCheck, Timer } from "lucide-react";
+import EdgeDetailDrawer, { EdgeDetailStage } from "../../../components/ui/EdgeDetailDrawer";
 import { useLocale } from "../../appearance/LocaleProvider";
 import { projectHref } from "../project-routes";
 import {
@@ -18,8 +21,14 @@ export default function SprintDelivery({ api, access, slug }) {
     const data = useDeliveryData(api.sprints, action.revision);
     const [selectedId, setSelectedId] = useState(null);
     const [creating, setCreating] = useState(false);
+
+    function closeDrawer() {
+        setSelectedId(null);
+        setCreating(false);
+    }
+
     return (
-        <>
+        <EdgeDetailStage open={Boolean(creating || selectedId)}>
             <SectionHeader title="Sprints">
                 {(access.pm || access.scrumMaster) && <button className={styles.primary} type="button"
                     onClick={() => { setSelectedId(null); setCreating(true); }}>{t("Plan sprint")}</button>}
@@ -29,41 +38,56 @@ export default function SprintDelivery({ api, access, slug }) {
                 {(sprints) => {
                     const selected = sprints.find(({ id }) => id === selectedId);
                     const active = sprints.find(({ status }) => status === "ACTIVE");
+                    const detailPane = creating ? (
+                        <CreateSprint api={api} action={action} onCancel={closeDrawer} onSaved={(sprint) => {
+                            setSelectedId(sprint.id);
+                            setCreating(false);
+                        }} />
+                    ) : selected && <SprintDetail key={selected.id} sprint={selected} active={active} api={api} access={access} action={action} slug={slug} />;
+
                     return (
-                        <div className={styles.columns}>
-                            {sprints.length ? (
-                                <section className={styles.panel} aria-label={t("Project sprints")}>
-                                    <ul className={`${styles.list} ${styles.sprintList}`}>
-                                        {sprints.map((sprint) => {
-                                            const Icon = sprint.status === "ACTIVE" ? Timer : sprint.status === "CLOSED" ? CircleCheck : CalendarDays;
-                                            return <li key={sprint.id}>
-                                                <button type="button" className={styles.rowButton} aria-pressed={selectedId === sprint.id}
-                                                    onClick={() => { setCreating(false); setSelectedId(sprint.id); }}>
-                                                    <span className={styles.sprintIcon} data-state={sprint.status}><Icon size={20} aria-hidden="true" /></span>
-                                                    <span className={styles.sprintName}>{sprint.name}</span>
-                                                    <span className={styles.sprintDates}>
-                                                        <time dateTime={sprint.startDate}>{displayDate(sprint.startDate, locale)}</time>
-                                                        {" – "}<time dateTime={sprint.endDate}>{displayDate(sprint.endDate, locale)}</time>
-                                                    </span>
-                                                    <Status value={sprint.status} />
-                                                    <ChevronRight size={17} aria-hidden="true" />
-                                                </button>
-                                            </li>;
-                                        })}
-                                    </ul>
-                                </section>
-                            ) : <NoRecords title="No sprints yet" />}
-                            {creating ? (
-                                <CreateSprint api={api} action={action} onCancel={() => setCreating(false)} onSaved={(sprint) => {
-                                    setSelectedId(sprint.id);
-                                    setCreating(false);
-                                }} />
-                            ) : selected && <SprintDetail key={selected.id} sprint={selected} active={active} api={api} access={access} action={action} slug={slug} />}
-                        </div>
+                        <>
+                            <div className={styles.columns}>
+                                {sprints.length ? (
+                                    <section className={styles.panel} aria-label={t("Project sprints")}>
+                                        <ul className={`${styles.list} ${styles.sprintList}`}>
+                                            {sprints.map((sprint) => {
+                                                const Icon = sprint.status === "ACTIVE" ? Timer : sprint.status === "CLOSED" ? CircleCheck : CalendarDays;
+                                                return <li key={sprint.id}>
+                                                    <button type="button" className={styles.rowButton} aria-pressed={selectedId === sprint.id}
+                                                        onClick={() => {
+                                                            if (selectedId === sprint.id && !creating) closeDrawer();
+                                                            else { setCreating(false); setSelectedId(sprint.id); }
+                                                        }}>
+                                                        <span className={styles.sprintIcon} data-state={sprint.status}><Icon size={20} aria-hidden="true" /></span>
+                                                        <span className={styles.sprintName}>{sprint.name}</span>
+                                                        <span className={styles.sprintDates}>
+                                                            <time dateTime={sprint.startDate}>{displayDate(sprint.startDate, locale)}</time>
+                                                            {" – "}<time dateTime={sprint.endDate}>{displayDate(sprint.endDate, locale)}</time>
+                                                        </span>
+                                                        <Status value={sprint.status} />
+                                                        <ChevronRight size={17} aria-hidden="true" />
+                                                    </button>
+                                                </li>;
+                                            })}
+                                        </ul>
+                                    </section>
+                                ) : <NoRecords title="No sprints yet" />}
+                            </div>
+                            <EdgeDetailDrawer
+                                open={Boolean(detailPane)}
+                                onClose={closeDrawer}
+                                badge={creating ? t("Create") : t("Sprints")}
+                                caption={creating ? t("Plan sprint") : (selected?.name || t("Sprint details"))}
+                                ariaLabel="Sprint details panel"
+                            >
+                                {detailPane}
+                            </EdgeDetailDrawer>
+                        </>
                     );
                 }}
             </DataView>
-        </>
+        </EdgeDetailStage>
     );
 }
 
@@ -102,12 +126,15 @@ function SprintDetail({ sprint, active, api, access, action, slug }) {
     const progress = useDeliveryData(load, action.revision);
     return (
         <section className={styles.panel} aria-label={t("Sprint details")}>
-            <h2>{sprint.name}</h2>
-            <div className={styles.toolbar}><Status value={sprint.status} />
-                <span className={styles.subtle}>{displayDate(sprint.startDate, locale)} – {displayDate(sprint.endDate, locale)}</span>
-                {sprint.status === "ACTIVE" && <Link className={styles.button} href={projectHref(slug, "board")}>{t("Open sprint board")}</Link>}
+            <div className={styles.detailHeaderCard}>
+                <h2>{sprint.name}</h2>
+                <div className={styles.toolbar}><Status value={sprint.status} />
+                    {(access.pm || access.developer) && <ProjectAIAction scope={api.scope} type="PROGRESS_EXPLAIN" targetId={sprint.id} />}
+                    <span className={styles.subtle}>{displayDate(sprint.startDate, locale)} – {displayDate(sprint.endDate, locale)}</span>
+                    {sprint.status === "ACTIVE" && <Link className={styles.button} href={projectHref(slug, "board")}>{t("Open sprint board")}</Link>}
+                </div>
             </div>
-            {sprint.goal && <p className={styles.text}>{sprint.goal}</p>}
+            {sprint.goal && <div className={styles.detailCard}><p className={styles.text}>{sprint.goal}</p></div>}
             <DataView result={progress} noun="sprint progress">
                 {(value) => (
                     <dl className={styles.metrics}>
@@ -139,8 +166,8 @@ function SprintDetail({ sprint, active, api, access, action, slug }) {
                 </form>
             )}
             {sprint.status === "CLOSED" && <>
-                {sprint.reviewNotes && <><h3>{t("Review notes")}</h3><p className={styles.text}>{sprint.reviewNotes}</p></>}
-                {sprint.retrospectiveNotes && <><h3>{t("Retrospective notes")}</h3><p className={styles.text}>{sprint.retrospectiveNotes}</p></>}
+                {sprint.reviewNotes && <div className={styles.detailCard}><h3>{t("Review notes")}</h3><p className={styles.text}>{sprint.reviewNotes}</p></div>}
+                {sprint.retrospectiveNotes && <div className={styles.detailCard}><h3>{t("Retrospective notes")}</h3><p className={styles.text}>{sprint.retrospectiveNotes}</p></div>}
             </>}
             <SprintItems api={api} sprint={sprint} access={access} action={action} slug={slug} />
         </section>
@@ -152,7 +179,7 @@ function SprintItems({ api, sprint, access, action, slug }) {
     const data = useDeliveryData(api.workItems, action.revision);
     const canPlan = (access.pm || access.scrumMaster || access.developer) && sprint.status !== "CLOSED";
     return (
-        <>
+        <section className={styles.fields}>
             <h3>{t("Sprint work items")}</h3>
             <DataView result={data} noun="sprint work items">
                 {(items) => {
@@ -161,18 +188,21 @@ function SprintItems({ api, sprint, access, action, slug }) {
                     return (
                         <>
                             {sprintItems.length === 0 ? <p className={styles.subtle}>{t("No work items in this sprint.")}</p> :
-                                <ul className={styles.list}>
+                                <ul className={styles.linkedItemList}>
                                     {sprintItems.map((item) => (
-                                        <li key={item.id} className={styles.toolbar}>
-                                            <span><span className={styles.identity}>{item.itemKey}</span>
-                                                <Link href={projectHref(slug, "backlog", { task: item.id })}>{item.title}</Link>
+                                        <li key={item.id} className={styles.linkedItemRow}>
+                                            <span className={styles.linkedItemBody}>
+                                                <span className={styles.identity}>{item.itemKey}</span>
+                                                <Link className={styles.linkedItemLink} href={projectHref(slug, "backlog", { task: item.id })}>{item.title}</Link>
                                             </span>
-                                            <Status value={item.status} />
-                                            {canPlan && item.status !== "DONE" && <button type="button" className={styles.button} disabled={action.pending}
-                                                aria-label={t("Remove {key} from sprint", { key: item.itemKey })}
-                                                onClick={() => action.run(() => api.removeSprintItem(sprint.id, item.id), "Work item returned to backlog.")}>
-                                                {t("Remove")}
-                                            </button>}
+                                            <span className={styles.linkedItemActions}>
+                                                <Status value={item.status} />
+                                                {canPlan && item.status !== "DONE" && <button type="button" className={styles.button} disabled={action.pending}
+                                                    aria-label={t("Remove {key} from sprint", { key: item.itemKey })}
+                                                    onClick={() => action.run(() => api.removeSprintItem(sprint.id, item.id), "Work item returned to backlog.")}>
+                                                    {t("Remove")}
+                                                </button>}
+                                            </span>
                                         </li>
                                     ))}
                                 </ul>}
@@ -192,6 +222,6 @@ function SprintItems({ api, sprint, access, action, slug }) {
                     );
                 }}
             </DataView>
-        </>
+        </section>
     );
 }

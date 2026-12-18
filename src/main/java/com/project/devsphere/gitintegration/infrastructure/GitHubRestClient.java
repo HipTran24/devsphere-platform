@@ -158,6 +158,41 @@ public class GitHubRestClient {
         return getJsonList(installationId, path);
     }
 
+    /** Read the selected revision, never a moving branch or a URL from a webhook payload. */
+    public List<?> reviewFiles(long installationId, long repositoryId, String fullName,
+                               String baseSha, String headSha, boolean verifiedInstallation) {
+        if (headSha == null || !headSha.matches("[a-f0-9]{40}")
+                || (baseSha != null && !baseSha.matches("[a-f0-9]{40}"))) {
+            throw new GitHubApiUnavailableException("Invalid review revision");
+        }
+        String[] names = fullName.split("/", -1);
+        if (names.length != 2) throw new GitHubApiUnavailableException("Invalid repository name");
+        String path = "/repos/" + encodeSegment(names[0], "owner") + "/" + encodeSegment(names[1], "repo");
+        // IDs and names entered by a PM can be mismatched or stale after a repository transfer.
+        Map<String, Object> repo = getJsonObject(installationId, path);
+        if (!(repo.get("id") instanceof Number id) || id.longValue() != repositoryId
+                || !fullName.equalsIgnoreCase(Objects.toString(repo.get("full_name"), ""))
+                || (!verifiedInstallation && !"public".equals(repo.get("visibility")))) {
+            return List.of();
+        }
+        String revision = baseSha == null ? "/commits/" + headSha : "/compare/" + baseSha + "..." + headSha;
+        Map<String, Object> comparison = getJsonObject(installationId, path + revision + "?per_page=10");
+        if (baseSha == null && !headSha.equals(comparison.get("sha"))) return List.of();
+        if (baseSha != null && (!(comparison.get("base_commit") instanceof Map<?, ?> base)
+                || !baseSha.equals(base.get("sha")))) return List.of();
+        return comparison.get("files") instanceof List<?> files ? files : List.of();
+    }
+
+    private Map<String, Object> getJsonObject(long installationId, String path) {
+        String body = executeGetWithAuthRetry(installationId, path);
+        try {
+            Map<String, Object> result = objectMapper.readValue(body, new TypeReference<>() {});
+            return result == null ? Map.of() : result;
+        } catch (IOException ex) {
+            throw new GitHubApiUnavailableException("Failed to parse GitHub API object");
+        }
+    }
+
     /**
      * Fetches check runs for a commit ref via {@code GET /repos/{owner}/{repo}/commits/{ref}/check-runs}.
      */

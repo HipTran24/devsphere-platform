@@ -58,7 +58,7 @@ class InfraConfigTests(unittest.TestCase):
                 )
 
     def test_compose_prod_defines_required_services(self):
-        """compose.prod.yaml must define all 9 production services."""
+        """compose.prod.yaml must define required production services."""
         compose_path = REPO_ROOT / "compose.prod.yaml"
         self.assertTrue(compose_path.exists(), "compose.prod.yaml not found")
         content = compose_path.read_text(encoding="utf-8")
@@ -69,6 +69,7 @@ class InfraConfigTests(unittest.TestCase):
             "frontend",
             "postgres",
             "redis",
+            "clamav",
             "prometheus",
             "grafana",
             "loki",
@@ -81,6 +82,21 @@ class InfraConfigTests(unittest.TestCase):
                     re.search(pattern, content),
                     f"Service '{service}' not declared at top-level under services: in compose.prod.yaml",
                 )
+
+    def test_production_backend_dependencies(self):
+        content = (REPO_ROOT / "compose.prod.yaml").read_text(encoding="utf-8")
+        backend = content.split("\n  backend:\n", 1)[1].split("\n  frontend:\n", 1)[0]
+        for provider in ("GOOGLE", "GITHUB"):
+            for option in ("ENABLED", "CLIENT_ID", "CLIENT_SECRET", "REDIRECT_URI"):
+                self.assertIn(f"- OAUTH_{provider}_{option}", backend)
+        self.assertIn("REDIS_HOST=${REDIS_HOST:-redis}", backend)
+        self.assertIn("REDIS_PASSWORD=${REDIS_PASSWORD:", backend)
+        self.assertIn("DEVSPHERE_STORAGE_CLAMAV_HOST=clamav", backend)
+        self.assertNotIn("ports:", content.split("\n  clamav:\n", 1)[1].split("\n  backend:\n", 1)[0])
+        self.assertIn("${BACKUP_HOST_DIR:-/var/backups/devsphere}:/backups:ro", backend)
+        for script in ("backup-postgres.sh", "restore-verify.sh"):
+            self.assertIn("env_default BACKUP_HOST_DIR /var/backups/devsphere",
+                          (REPO_ROOT / "infra/backup" / script).read_text(encoding="utf-8"))
 
     def test_compose_prod_security_hygiene(self):
         """compose.prod.yaml must not expose internal databases or metrics to public ports."""
@@ -245,7 +261,7 @@ class InfraConfigTests(unittest.TestCase):
         self.assertIn("--exit-on-error", restore_content)
         self.assertIn("010:t|010:true|10:t|10:true)", restore_content)
         self.assertIn("011:t|011:true|11:t|11:true|", restore_content)
-        self.assertIn("013:t|013:true|13:t|13:true)", restore_content)
+        self.assertIn("016:t|016:true|16:t|16:true)", restore_content)
         self.assertIn('"${TABLE_COUNT}" == "36"', restore_content)
         self.assertIn('"${TABLE_COUNT}" == "37"', restore_content)
         self.assertIn('"${INVITATION_TABLE_COUNT}" == "1"', restore_content)
@@ -387,7 +403,7 @@ class InfraConfigTests(unittest.TestCase):
             "production",
             "run_rollback_on_failure:",
             "'v*.*.*'",
-            "cd-deploy-${{ github.ref_name }}",
+            "cd-deploy-${{ inputs.environment || 'production' }}",
             "cancel-in-progress: false",
             "permissions:",
             "contents: read",
@@ -400,6 +416,12 @@ class InfraConfigTests(unittest.TestCase):
             "${{ secrets.GITHUB_TOKEN }}",
             "${{ github.sha }}",
             "docker buildx imagetools",
+            "@${{ steps.backend.outputs.digest }}",
+            "@${{ steps.frontend.outputs.digest }}",
+            "needs.build-and-publish-images.outputs.backend_image",
+            "needs.build-and-publish-images.outputs.frontend_image",
+            "--published",
+            "DEPLOY_RUN_ID",
             "deploy-aws-ec2:",
             "timeout-minutes: 20",
             "${{ secrets.AWS_EC2_HOST }}",

@@ -262,6 +262,43 @@ class ProjectInvitationIntegrationTest {
                         .contentType("application/json").content(sprint)).andExpect(status().isCreated());
     }
 
+    @Test
+    void lastClientGrantEndsOnlyProjectDerivedWorkspaceAccess() throws Exception {
+        Account pm = account();
+        Account guest = account();
+        Account existing = account();
+        Scope scope = project(pm);
+        jdbc.update("INSERT INTO workspace_members(workspace_id,user_id,role) VALUES (?,?,'MEMBER')",
+                scope.workspace(), existing.id());
+        String roster = "/api/v1/workspaces/" + scope.workspace() + "/members";
+        String projectPath = scope.path().replace("/invitations", "");
+        for (Account user : java.util.List.of(guest, existing)) {
+            acceptInvite(scope, pm, user, "CLIENT");
+            mvc.perform(get(roster).header("Authorization", user.bearer()))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1));
+            mvc.perform(delete(projectPath + "/members/" + user.id() + "/roles/CLIENT")
+                            .header("Authorization", pm.bearer()))
+                    .andExpect(status().isNoContent());
+        }
+        mvc.perform(get(roster).header("Authorization", guest.bearer())).andExpect(status().isForbidden());
+        mvc.perform(get(projectPath).header("Authorization", guest.bearer())).andExpect(status().isForbidden());
+        mvc.perform(get(roster).header("Authorization", existing.bearer())).andExpect(status().isOk());
+
+        // A separate internal project grant survives CLIENT revocation.
+        acceptInvite(scope, pm, guest, "CLIENT");
+        mvc.perform(post(projectPath + "/members").header("Authorization", pm.bearer())
+                        .contentType("application/json").content(json.writeValueAsString(Map.of(
+                                "userId", guest.id(), "role", "VIEWER"))))
+                .andExpect(status().is2xxSuccessful());
+        mvc.perform(delete(projectPath + "/members/" + guest.id() + "/roles/CLIENT")
+                        .header("Authorization", pm.bearer())).andExpect(status().isNoContent());
+        mvc.perform(get(projectPath + "/work-items").header("Authorization", guest.bearer()))
+                .andExpect(status().isOk());
+        mvc.perform(delete(projectPath + "/members/" + guest.id()).header("Authorization", pm.bearer()))
+                .andExpect(status().isNoContent());
+        mvc.perform(get(roster).header("Authorization", guest.bearer())).andExpect(status().isForbidden());
+    }
+
     private void acceptInvite(Scope scope, Account pm, Account recipient, String role) throws Exception {
         UUID id = invite(scope, pm, recipient.email(), role);
         mvc.perform(post(recipientPath(id) + "/accept").header("Authorization", recipient.bearer()))

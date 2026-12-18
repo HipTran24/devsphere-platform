@@ -1,0 +1,104 @@
+.review {
+    display: grid;
+    min-width: 0;
+    gap: 12px;
+    margin-block: 12px;
+    color: inherit;
+    font-size: .9rem;
+    overflow-wrap: anywhere;
+}
+
+.review p {
+    margin: 0;
+    color: var(--muted);
+    font-size: .85rem;
+}
+
+.task {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 6px 12px;
+    align-items: start;
+    padding: 14px;
+    border: 1px solid light-dark(#d4dee5, #40505f);
+    background: light-dark(#f7fafb, #1b2836);
+    border-radius: 12px;
+}
+
+.include {
+    display: flex;
+    gap: 7px;
+    align-items: center;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+    max-width: 6rem;
+}
+
+.include input {
+    width: 17px;
+    height: 17px;
+    margin: 0;
+    accent-color: var(--ai-ink);
+}
+
+.task summary {
+    cursor: pointer;
+    font-weight: 600;
+}
+
+.task details[open] {
+    grid-column: 1 / -1;
+}
+
+.task fieldset,
+.choices,
+.task fieldset label {
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+}
+
+.task fieldset {
+    border: 0;
+    margin: 10px 0 0;
+    padding: 0;
+    font-size: .84rem;
+}
+
+.choices {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 124px), 1fr));
+    align-items: end;
+}
+
+.task fieldset :is(input, textarea, select) {
+    min-width: 0;
+    width: 100%;
+    padding: 9px;
+    font: inherit;
+    font-size: .94rem;
+    color: inherit;
+    border: 1px solid light-dark(#d4dee5, #40505f);
+    border-radius: 8px;
+    background: light-dark(#fff, #151e29);
+    resize: vertical;
+}
+
+.meta { grid-column: 1 / -1; }
+
+.submit {
+    justify-self: end;
+    background: #00786c;
+    color: #fff;
+    border-radius: 9px;
+    border: 0;
+    min-height: 42px;
+    padding: 10px 18px;
+    font: inherit;
+    font-weight: 650;
+    cursor: pointer;
+}
+
+.submit:disabled,
+.task fieldset:disabled { opacity: .65; cursor: default; }
+.review :focus-visible { outline: 2px solid var(--ai-ink); outline-offset: 2px; }

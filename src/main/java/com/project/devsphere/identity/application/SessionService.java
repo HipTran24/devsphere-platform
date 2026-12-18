@@ -63,6 +63,7 @@ public class SessionService {
         ACCOUNT_LOCKED,
         EMAIL_UNVERIFIED,
         INVALID_SESSION,
+        OTHER_TAB,
         SESSION_REPLAYED
     }
 
@@ -71,10 +72,11 @@ public class SessionService {
             SessionTokens.IssuedAccess access,
             String refresh,
             Instant refreshExpiresAt,
-            VerificationReceipt verification) {
+            VerificationReceipt verification,
+            boolean rememberMe) {
 
         public Attempt(Outcome outcome, SessionTokens.IssuedAccess access, String refresh, Instant refreshExpiresAt) {
-            this(outcome, access, refresh, refreshExpiresAt, null);
+            this(outcome, access, refresh, refreshExpiresAt, null, false);
         }
 
         @Override
@@ -100,9 +102,41 @@ public class SessionService {
 
     private record LockedUserState(String passwordHash, String status) {}
 
-    private record RefreshLookup(UUID id, UUID userId, UUID familyId, Instant expiresAt, Instant revokedAt, Instant rotatedAt) {}
+    public record Persistence(boolean rememberMe, UUID tabId) {
+        public Persistence {
+            if (rememberMe) tabId = null;
+        }
+    }
+
+    private record RefreshLookup(UUID id, UUID userId, UUID familyId, Instant expiresAt,
+                                 Instant revokedAt, Instant rotatedAt, Persistence persistence) {}
+
+    private RefreshLookup findRefresh(String digest, UUID lockedUserId) {
+        String sql = """
+                SELECT id, user_id, session_family_id, expires_at, revoked_at, rotated_at, remember_me, browser_tab_id
+                FROM auth_sessions WHERE refresh_hash = ?
+                """;
+        if (lockedUserId != null) sql += " AND user_id = ? FOR UPDATE";
+        return jdbcTemplate.queryForObject(sql, (rs, rowNum) -> {
+            OffsetDateTime rev = rs.getObject("revoked_at", OffsetDateTime.class);
+            OffsetDateTime rot = rs.getObject("rotated_at", OffsetDateTime.class);
+            return new RefreshLookup(
+                    rs.getObject("id", UUID.class),
+                    rs.getObject("user_id", UUID.class),
+                    rs.getObject("session_family_id", UUID.class),
+                    rs.getObject("expires_at", OffsetDateTime.class).toInstant(),
+                    rev != null ? rev.toInstant() : null,
+                    rot != null ? rot.toInstant() : null,
+                    new Persistence(rs.getBoolean("remember_me"), rs.getObject("browser_tab_id", UUID.class))
+            );
+        }, lockedUserId == null ? new Object[]{digest} : new Object[]{digest, lockedUserId});
+    }
 
     public Attempt login(String email, String password) {
+        return login(email, password, new Persistence(false, null));
+    }
+
+    public Attempt login(String email, String password, Persistence persistence) {
         if (email == null || password == null) {
             return new Attempt(Outcome.INVALID_CREDENTIALS, null, null, null);
         }
@@ -154,13 +188,13 @@ public class SessionService {
                 return new Attempt(Outcome.ACCOUNT_LOCKED, null, null, null);
             }
             if ("PENDING".equalsIgnoreCase(lockedUser.status())) {
-                return new Attempt(Outcome.EMAIL_UNVERIFIED, null, null, null, pendingVerification(targetUserId, normalizedEmail));
+                return new Attempt(Outcome.EMAIL_UNVERIFIED, null, null, null, pendingVerification(targetUserId, normalizedEmail), false);
             }
             if (!"ACTIVE".equalsIgnoreCase(lockedUser.status())) {
                 return new Attempt(Outcome.INVALID_CREDENTIALS, null, null, null);
             }
 
-            return issueActiveUserSession(targetUserId);
+            return issueActiveUserSession(targetUserId, persistence);
         });
     }
 
@@ -182,7 +216,7 @@ public class SessionService {
      * Issues a real {@code auth_sessions} row, JWT access token, and refresh token for an externally
      * authenticated user (e.g. OAuth2 login), enforcing live {@code ACTIVE} account status.
      */
-    public Attempt issueExternalSession(UUID userId) {
+    public Attempt issueExternalSession(UUID userId, Persistence persistence) {
         if (userId == null) {
             return new Attempt(Outcome.INVALID_CREDENTIALS, null, null, null);
         }
@@ -209,11 +243,11 @@ public class SessionService {
                 return new Attempt(Outcome.INVALID_CREDENTIALS, null, null, null);
             }
 
-            return issueActiveUserSession(userId);
+            return issueActiveUserSession(userId, persistence);
         });
     }
 
-    private Attempt issueActiveUserSession(UUID userId) {
+    private Attempt issueActiveUserSession(UUID userId, Persistence persistence) {
         Instant now = databaseNow();
         OffsetDateTime nowOdt = now.atOffset(ZoneOffset.UTC);
         UUID sessionId = UUID.randomUUID();
@@ -224,22 +258,26 @@ public class SessionService {
         OffsetDateTime refreshExpiresOdt = refreshExpiresAt.atOffset(ZoneOffset.UTC);
 
         jdbcTemplate.update(
-                "INSERT INTO auth_sessions (id, user_id, refresh_hash, issued_at, expires_at, revoked_at, created_at, session_family_id, user_agent, ip, rotated_at) " +
-                        "VALUES (?, ?, ?, ?, ?, NULL, ?, ?, NULL, NULL, NULL)",
+                "INSERT INTO auth_sessions (id, user_id, refresh_hash, issued_at, expires_at, revoked_at, created_at, session_family_id, user_agent, ip, rotated_at, remember_me, browser_tab_id) " +
+                        "VALUES (?, ?, ?, ?, ?, NULL, ?, ?, NULL, NULL, NULL, ?, ?)",
                 sessionId,
                 userId,
                 refreshDigest,
                 nowOdt,
                 refreshExpiresOdt,
                 nowOdt,
-                familyId
+                familyId, persistence.rememberMe(), persistence.tabId()
         );
 
         SessionTokens.IssuedAccess issuedAccess = tokens.issueAccess(userId, sessionId);
-        return new Attempt(Outcome.SUCCESS, issuedAccess, rawRefresh, refreshExpiresAt);
+        return new Attempt(Outcome.SUCCESS, issuedAccess, rawRefresh, refreshExpiresAt, null, persistence.rememberMe());
     }
 
     public Attempt refresh(String rawRefresh) {
+        return refresh(rawRefresh, null);
+    }
+
+    public Attempt refresh(String rawRefresh, UUID tabId) {
         if (rawRefresh == null || rawRefresh.isBlank()) {
             return new Attempt(Outcome.INVALID_SESSION, null, null, null);
         }
@@ -253,24 +291,7 @@ public class SessionService {
 
         RefreshLookup preLookup;
         try {
-            preLookup = jdbcTemplate.queryForObject(
-                    "SELECT id, user_id, session_family_id, expires_at, revoked_at, rotated_at " +
-                            "FROM auth_sessions WHERE refresh_hash = ?",
-                    (rs, rowNum) -> {
-                        OffsetDateTime exp = rs.getObject("expires_at", OffsetDateTime.class);
-                        OffsetDateTime rev = rs.getObject("revoked_at", OffsetDateTime.class);
-                        OffsetDateTime rot = rs.getObject("rotated_at", OffsetDateTime.class);
-                        return new RefreshLookup(
-                                UUID.fromString(rs.getString("id")),
-                                UUID.fromString(rs.getString("user_id")),
-                                UUID.fromString(rs.getString("session_family_id")),
-                                exp != null ? exp.toInstant() : null,
-                                rev != null ? rev.toInstant() : null,
-                                rot != null ? rot.toInstant() : null
-                        );
-                    },
-                    digest
-            );
+            preLookup = findRefresh(digest, null);
         } catch (EmptyResultDataAccessException e) {
             return new Attempt(Outcome.INVALID_SESSION, null, null, null);
         }
@@ -295,25 +316,7 @@ public class SessionService {
 
             RefreshLookup session;
             try {
-                session = jdbcTemplate.queryForObject(
-                        "SELECT id, user_id, session_family_id, expires_at, revoked_at, rotated_at " +
-                                "FROM auth_sessions WHERE refresh_hash = ? AND user_id = ? FOR UPDATE",
-                        (rs, rowNum) -> {
-                            OffsetDateTime exp = rs.getObject("expires_at", OffsetDateTime.class);
-                            OffsetDateTime rev = rs.getObject("revoked_at", OffsetDateTime.class);
-                            OffsetDateTime rot = rs.getObject("rotated_at", OffsetDateTime.class);
-                            return new RefreshLookup(
-                                    UUID.fromString(rs.getString("id")),
-                                    UUID.fromString(rs.getString("user_id")),
-                                    UUID.fromString(rs.getString("session_family_id")),
-                                    exp != null ? exp.toInstant() : null,
-                                    rev != null ? rev.toInstant() : null,
-                                    rot != null ? rot.toInstant() : null
-                            );
-                        },
-                        digest,
-                        ownerUserId
-                );
+                session = findRefresh(digest, ownerUserId);
             } catch (EmptyResultDataAccessException e) {
                 return new Attempt(Outcome.INVALID_SESSION, null, null, null);
             }
@@ -322,6 +325,12 @@ public class SessionService {
             OffsetDateTime nowOdt = now.atOffset(ZoneOffset.UTC);
             if (session.expiresAt() == null || !now.isBefore(session.expiresAt())) {
                 return new Attempt(Outcome.INVALID_SESSION, null, null, null);
+            }
+
+            Persistence persistence = session.persistence();
+            if (persistence.tabId() != null && !persistence.tabId().equals(tabId)) {
+                // A different tab shares the cookie jar. Never clear or rotate the owner's cookie here.
+                return new Attempt(Outcome.OTHER_TAB, null, null, null);
             }
 
             if (session.revokedAt() != null) {
@@ -355,19 +364,19 @@ public class SessionService {
             OffsetDateTime familyExpiryOdt = session.expiresAt().atOffset(ZoneOffset.UTC);
 
             jdbcTemplate.update(
-                    "INSERT INTO auth_sessions (id, user_id, refresh_hash, issued_at, expires_at, revoked_at, created_at, session_family_id, user_agent, ip, rotated_at) " +
-                            "VALUES (?, ?, ?, ?, ?, NULL, ?, ?, NULL, NULL, NULL)",
+                    "INSERT INTO auth_sessions (id, user_id, refresh_hash, issued_at, expires_at, revoked_at, created_at, session_family_id, user_agent, ip, rotated_at, remember_me, browser_tab_id) " +
+                            "VALUES (?, ?, ?, ?, ?, NULL, ?, ?, NULL, NULL, NULL, ?, ?)",
                     successorSessionId,
                     ownerUserId,
                     successorDigest,
                     nowOdt,
                     familyExpiryOdt,
                     nowOdt,
-                    session.familyId()
+                    session.familyId(), persistence.rememberMe(), persistence.tabId()
             );
 
             SessionTokens.IssuedAccess access = tokens.issueAccess(ownerUserId, successorSessionId);
-            return new Attempt(Outcome.SUCCESS, access, successorRawRefresh, session.expiresAt());
+            return new Attempt(Outcome.SUCCESS, access, successorRawRefresh, session.expiresAt(), null, persistence.rememberMe());
         });
     }
 
@@ -385,24 +394,7 @@ public class SessionService {
 
         RefreshLookup preLookup;
         try {
-            preLookup = jdbcTemplate.queryForObject(
-                    "SELECT id, user_id, session_family_id, expires_at, revoked_at, rotated_at " +
-                            "FROM auth_sessions WHERE refresh_hash = ?",
-                    (rs, rowNum) -> {
-                        OffsetDateTime exp = rs.getObject("expires_at", OffsetDateTime.class);
-                        OffsetDateTime rev = rs.getObject("revoked_at", OffsetDateTime.class);
-                        OffsetDateTime rot = rs.getObject("rotated_at", OffsetDateTime.class);
-                        return new RefreshLookup(
-                                UUID.fromString(rs.getString("id")),
-                                UUID.fromString(rs.getString("user_id")),
-                                UUID.fromString(rs.getString("session_family_id")),
-                                exp != null ? exp.toInstant() : null,
-                                rev != null ? rev.toInstant() : null,
-                                rot != null ? rot.toInstant() : null
-                        );
-                    },
-                    digest
-            );
+            preLookup = findRefresh(digest, null);
         } catch (EmptyResultDataAccessException e) {
             return;
         }
@@ -422,25 +414,7 @@ public class SessionService {
 
             RefreshLookup session;
             try {
-                session = jdbcTemplate.queryForObject(
-                        "SELECT id, user_id, session_family_id, expires_at, revoked_at, rotated_at " +
-                                "FROM auth_sessions WHERE refresh_hash = ? AND user_id = ? FOR UPDATE",
-                        (rs, rowNum) -> {
-                            OffsetDateTime exp = rs.getObject("expires_at", OffsetDateTime.class);
-                            OffsetDateTime rev = rs.getObject("revoked_at", OffsetDateTime.class);
-                            OffsetDateTime rot = rs.getObject("rotated_at", OffsetDateTime.class);
-                            return new RefreshLookup(
-                                    UUID.fromString(rs.getString("id")),
-                                    UUID.fromString(rs.getString("user_id")),
-                                    UUID.fromString(rs.getString("session_family_id")),
-                                    exp != null ? exp.toInstant() : null,
-                                    rev != null ? rev.toInstant() : null,
-                                    rot != null ? rot.toInstant() : null
-                            );
-                        },
-                        digest,
-                        ownerUserId
-                );
+                session = findRefresh(digest, ownerUserId);
             } catch (EmptyResultDataAccessException e) {
                 return;
             }
@@ -610,7 +584,7 @@ public class SessionService {
         return Boolean.TRUE.equals(result);
     }
 
-    private void scheduleDisconnectAuthSessions(List<UUID> revokedSessionIds) {
+    void scheduleDisconnectAuthSessions(List<UUID> revokedSessionIds) {
         if (revokedSessionIds == null || revokedSessionIds.isEmpty()) {
             return;
         }

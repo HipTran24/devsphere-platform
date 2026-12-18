@@ -163,6 +163,12 @@ public class ProjectService {
             project.setPlannedStart(command.plannedStart());
             project.setCommittedDeadline(command.committedDeadline());
             project.setSprintLengthDays(sprintLength);
+            Map<String, Object> initialSettings = new LinkedHashMap<>();
+            initialSettings.put("schemaVersion", 1);
+            if (principal != null && principal.userId() != null) {
+                initialSettings.put("createdBy", principal.userId().toString());
+            }
+            project.setSettings(initialSettings);
             project = projectRepository.save(project);
             try {
                 projectRepository.flush();
@@ -244,7 +250,7 @@ public class ProjectService {
 
     private ProjectResponse toClientResponse(Project project) {
         var response = toResponse(project);
-        return new ProjectResponse(response.id(), response.workspaceId(), response.projectKey(), response.name(),
+        return new ProjectResponse(response.id(), response.workspaceId(), null, response.projectKey(), response.name(),
                 null, response.objective(), response.status(), response.timezone(), null,
                 response.committedDeadline(), null, response.deadlineApproverId(), null,
                 null, null, null);
@@ -282,7 +288,8 @@ public class ProjectService {
                 request.committedDeadline(),
                 request.sprintLengthDays(),
                 request.deadlineApproverId(),
-                request.expectedVersion()
+                request.expectedVersion(),
+                request.clearPlannedStart()
         );
         Project project = updateProject(principal, workspaceId, projectId, command);
         return toResponse(project);
@@ -310,6 +317,7 @@ public class ProjectService {
         return new ProjectResponse(
                 project.getId(),
                 project.getWorkspaceId(),
+                resolveCreatedBy(project),
                 project.getProjectKey(),
                 project.getName(),
                 project.getDescription(),
@@ -325,6 +333,35 @@ public class ProjectService {
                 project.getUpdatedAt(),
                 version
         );
+    }
+
+    private UUID resolveCreatedBy(Project project) {
+        if (project.getSettings() != null && project.getSettings().get("createdBy") instanceof String raw && !raw.isBlank()) {
+            try {
+                return UUID.fromString(raw.trim());
+            } catch (IllegalArgumentException ignored) {}
+        }
+        if (project.getId() != null) {
+            try {
+                List<UUID> actors = jdbcTemplate.queryForList("""
+                        SELECT actor_id FROM audit_logs
+                        WHERE entity_type = 'projects' AND entity_id = ? AND action = 'INSERT' AND actor_id IS NOT NULL
+                        ORDER BY occurred_at ASC, id ASC LIMIT 1
+                        """, UUID.class, project.getId());
+                if (actors != null && !actors.isEmpty() && actors.getFirst() != null) {
+                    return actors.getFirst();
+                }
+            } catch (Exception ignored) {}
+        }
+        if (project.getWorkspaceId() != null) {
+            try {
+                Optional<Workspace> ws = workspaceRepository.findById(project.getWorkspaceId());
+                if (ws != null && ws.isPresent()) {
+                    return ws.get().getOwnerId();
+                }
+            } catch (Exception ignored) {}
+        }
+        return null;
     }
 
     /**
@@ -406,7 +443,12 @@ public class ProjectService {
             }
         }
 
-        if (command.plannedStart() != null) {
+        if (Boolean.TRUE.equals(command.clearPlannedStart())) {
+            if (command.plannedStart() != null || project.getStatus() == Project.Status.ACTIVE) {
+                throw WorkspaceProjectException.validationFailed("Cannot clear a supplied start date or the start date of an active project");
+            }
+            project.setPlannedStart(null);
+        } else if (command.plannedStart() != null) {
             project.setPlannedStart(command.plannedStart());
         }
 

@@ -33,7 +33,7 @@ const portalSections = [
     },
 ];
 
-export default function ClientPortalShell({ workspace, project, slug, section, children }) {
+export default function ClientPortalShell({ workspace, project, slug, section, children, isOwner }) {
     const { locale, setLocale, t, formatDate } = useLocale();
     const [drawerOpen, setDrawerOpen] = useState(false);
     const [activeSection, setActiveSection] = useState("overview");
@@ -181,6 +181,9 @@ export default function ClientPortalShell({ workspace, project, slug, section, c
                 </div>
 
                 <nav className={styles.nav} aria-label={t("Client portal navigation")}>
+                    {isOwner && <Link href={routeToProject(slug, "workspace-members")} className={styles.navItem}>
+                        <BriefcaseBusiness size={17} aria-hidden="true" /> {t("Workspace members")}
+                    </Link>}
                     {portalSections.map(({ group, items }) => (
                         <div className={styles.navGroup} key={group}>
                             <p className={styles.navGroupLabel}>{t(group)}</p>

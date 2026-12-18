@@ -1,5 +1,7 @@
 package com.project.devsphere;
 
+import com.project.devsphere.storage.application.StorageObjectClient;
+import com.project.devsphere.storage.application.AttachmentScanner;
 import com.project.devsphere.identity.domain.SessionTokens;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -48,6 +50,8 @@ public class AttachmentSecurityIntegrationTest {
     @Autowired private SessionTokens sessionTokens;
     @Autowired private MockMvc mvc;
     @MockitoBean private JavaMailSender mailSender;
+    @MockitoBean private AttachmentScanner scanner;
+    @MockitoBean private StorageObjectClient objectClient;
 
     private static final String VALID_SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
     private static final long MAX_FILE_SIZE = 20L * 1024 * 1024; // 20,971,520 bytes
@@ -221,6 +225,9 @@ public class AttachmentSecurityIntegrationTest {
             String id = new com.fasterxml.jackson.databind.ObjectMapper().readTree(result).path("attachmentId").asText();
             String download = path + "/" + id + "/download";
             String confirm = path + "/" + id + "/confirm";
+            org.mockito.Mockito.when(scanner.isClean(org.mockito.ArgumentMatchers.any(byte[].class))).thenReturn(true);
+            org.mockito.Mockito.when(objectClient.readObject(org.mockito.ArgumentMatchers.anyString(),
+                    org.mockito.ArgumentMatchers.eq(0))).thenReturn(new byte[0]);
 
             mvc.perform(get(path + "/chat-messages/" + fixture.message()).header(HttpHeaders.AUTHORIZATION, uploader))
                     .andExpect(status().isOk())

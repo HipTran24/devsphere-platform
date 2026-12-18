@@ -726,3 +726,39 @@ main.page {
         row-gap: 2px;
     }
 }
+
+.specialtyLabel {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--color-text);
+}
+
+.specialtyChips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.specialtyChip {
+    padding: 5px 10px;
+    border-radius: 999px;
+    border: 1px solid color-mix(in srgb, var(--color-text) 18%, transparent);
+    background: transparent;
+    color: var(--color-text-secondary);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
+}
+
+.specialtyChip:hover:not(:disabled) {
+    border-color: var(--color-primary);
+    color: var(--color-text);
+}
+
+.specialtyChip[aria-pressed="true"] {
+    border-color: var(--color-primary);
+    background: color-mix(in srgb, var(--color-primary) 16%, transparent);
+    color: var(--color-primary);
+}

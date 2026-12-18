@@ -1,5 +1,6 @@
 package com.project.devsphere.operations.application.handlers;
 
+import com.project.devsphere.operations.application.BackupInventory;
 import com.project.devsphere.operations.application.ClaimedJob;
 import com.project.devsphere.operations.application.JobHandler;
 import com.project.devsphere.operations.application.JobResult;
@@ -11,16 +12,11 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.attribute.FileTime;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.Optional;
-import java.util.stream.Stream;
 
 /**
  * Nightly backup readiness check.
@@ -86,11 +82,18 @@ public class BackupCheckJobHandler implements JobHandler {
         details.put("backupDirectoryConfigured", !backupDirectory.isEmpty());
 
         if (!backupDirectory.isEmpty()) {
-            Instant newest = newestBackup(Path.of(backupDirectory))
+            var artifact = BackupInventory.inspectBackupDirectory(backupDirectory).stream().findFirst()
                     .orElseThrow(() -> new IllegalStateException("BACKUP_MISSING"));
+            Instant newest = artifact.lastModifiedAt();
+            if (newest.isAfter(clock.instant()) || !BackupInventory.valid(backupDirectory, artifact)) {
+                throw new IllegalStateException("BACKUP_INVALID");
+            }
             Duration age = Duration.between(newest, clock.instant());
             if (age.compareTo(maxBackupAge) > 0) {
                 throw new IllegalStateException("BACKUP_STALE: newest backup is " + age.toHours() + "h old");
+            }
+            if (metrics != null) {
+                metrics.recordBackupSuccess(newest);
             }
             details.put("latestBackupAt", newest.toString());
             details.put("latestBackupAgeSeconds", age.toSeconds());
@@ -98,30 +101,6 @@ public class BackupCheckJobHandler implements JobHandler {
         Instant checkedAt = clock.instant();
         details.put("checkedAt", checkedAt.toString());
         details.put("outcome", "HEALTHY");
-        if (metrics != null) {
-            metrics.recordBackupSuccess(checkedAt);
-        }
         return JobResult.of(details);
-    }
-
-    static Optional<Instant> newestBackup(Path directory) throws IOException {
-        if (!Files.isDirectory(directory)) {
-            return Optional.empty();
-        }
-        try (Stream<Path> files = Files.list(directory)) {
-            return files.filter(Files::isRegularFile)
-                    .map(BackupCheckJobHandler::lastModified)
-                    .flatMap(Optional::stream)
-                    .max(Instant::compareTo);
-        }
-    }
-
-    private static Optional<Instant> lastModified(Path file) {
-        try {
-            FileTime time = Files.getLastModifiedTime(file);
-            return Optional.of(time.toInstant());
-        } catch (IOException ex) {
-            return Optional.empty();
-        }
     }
 }

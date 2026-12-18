@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useLocale } from "../../appearance/LocaleProvider";
 import { useAuth } from "../../auth/components/AuthProvider";
+import { PROJECT_SPECIALTY_PRESETS, defaultSpecialtyForRole } from "../shared/project-specialties";
 import { displayRole, recipientInvitation } from "./project-invitations-api";
 import styles from "../ProjectPage.module.css";
 
@@ -12,6 +13,7 @@ export default function ProjectInvitationRecipient({ id }) {
     const { ready, session, logout } = useAuth();
     const userId = session?.user.id;
     const [result, setResult] = useState(null);
+    const [specialty, setSpecialty] = useState("");
     const [pending, setPending] = useState(false);
     const [error, setError] = useState("");
     const key = JSON.stringify([id, userId]);
@@ -22,17 +24,27 @@ export default function ProjectInvitationRecipient({ id }) {
         if (!session?.isReal) return;
         let active = true;
         recipientInvitation(id).then(
-            (data) => { if (active) setResult({ key, invite: data }); },
+            (data) => {
+                if (!active) return;
+                setResult({ key, invite: data });
+                setSpecialty(data?.position || defaultSpecialtyForRole(data?.role) || "");
+            },
             (failure) => { if (active) setResult({ key, error: failure.message }); },
         );
         return () => { active = false; };
     }, [id, key, session?.isReal]);
 
+    const canSelectSpecialty = Boolean(invite && invite.status === "PENDING" && invite.role !== "CLIENT" && invite.role !== "PM");
+
     async function respond(response) {
         setPending(true);
         setError("");
         try {
-            setResult({ key, invite: await recipientInvitation(id, response) });
+            const trimmedSpecialty = specialty.trim();
+            const payload = response === "accept" && canSelectSpecialty && trimmedSpecialty
+                ? { position: trimmedSpecialty }
+                : undefined;
+            setResult({ key, invite: await recipientInvitation(id, response, payload) });
         } catch (failure) {
             setError(failure.message);
         } finally {
@@ -59,6 +71,36 @@ export default function ProjectInvitationRecipient({ id }) {
                     <>
                         <p>{t("Project")} <strong>{invite.projectName}</strong> · {t("Workspace")} <strong>{invite.workspaceSlug}</strong></p>
                         <p>{t("Invited role")} {invite.position ? `${invite.position} (${t(displayRole(invite.role))})` : t(displayRole(invite.role))} · {t("Status")} {t(invite.status)}</p>
+                        {canSelectSpecialty && (
+                            <div className={styles.specialtyBox}>
+                                <span className={styles.specialtyHeading}>{t("Choose your specialty when joining this project (optional)")}</span>
+                                <div className={styles.specialtyChips} role="group" aria-label={t("Project specialty")}>
+                                    {PROJECT_SPECIALTY_PRESETS.map((preset) => (
+                                        <button
+                                            key={preset}
+                                            type="button"
+                                            className={styles.specialtyChip}
+                                            aria-pressed={specialty.trim() === preset}
+                                            disabled={pending}
+                                            onClick={() => setSpecialty((prev) => (prev.trim() === preset ? "" : preset))}
+                                        >
+                                            {t(preset)}
+                                        </button>
+                                    ))}
+                                </div>
+                                <label className={styles.specialtyInputLabel}>
+                                    <span>{t("Custom specialty (optional)")}</span>
+                                    <input
+                                        type="text"
+                                        maxLength={80}
+                                        value={specialty}
+                                        disabled={pending}
+                                        onChange={(event) => setSpecialty(event.target.value)}
+                                        className={styles.specialtyInput}
+                                    />
+                                </label>
+                            </div>
+                        )}
                         {invite.status === "PENDING" && (
                             <div className={styles.actions}>
                                 <button type="button" disabled={pending} className="devsphere-button devsphere-button-primary"

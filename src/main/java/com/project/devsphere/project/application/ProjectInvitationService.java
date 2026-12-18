@@ -20,6 +20,7 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 @Service
@@ -146,6 +147,10 @@ public class ProjectInvitationService {
     }
 
     public Invitation respond(Principal principal, UUID id, boolean accept) {
+        return respond(principal, id, accept, null);
+    }
+
+    public Invitation respond(Principal principal, UUID id, boolean accept, String chosenPosition) {
         if (accept) {
             if (principal != null && "ADMIN".equalsIgnoreCase(principal.systemRole())) {
                 throw new AccessDeniedException("Access denied");
@@ -154,19 +159,33 @@ public class ProjectInvitationService {
         } else {
             access.requireAuthenticatedUser(principal);
         }
+        String customPosition = chosenPosition == null ? null : chosenPosition.strip();
+        if (customPosition != null && !customPosition.isEmpty()) {
+            if (customPosition.length() > 80 || customPosition.codePoints().anyMatch(Character::isISOControl)) {
+                throw WorkspaceProjectException.validationFailed("Enter a position name of 1 to 80 characters.");
+            }
+        } else {
+            customPosition = null;
+        }
         Invitation authorized = recipient(principal, id, false).invitation();
         lockProject(authorized.workspaceId(), authorized.projectId(), accept);
         Row row = recipient(principal, id, true);
         Invitation invite = row.invitation();
         requirePending(invite);
         if (accept) {
+            String effectivePosition = (invite.role() != ProjectRole.PM && invite.role() != ProjectRole.CLIENT && customPosition != null)
+                    ? customPosition
+                    : invite.position();
             jdbc.queryForObject("select set_config('devsphere.actor_id', ?, true)", String.class, principal.userId().toString());
             jdbc.update("""
-                    insert into workspace_members(workspace_id,user_id,role,status) values (?,?,'MEMBER','ACTIVE')
-                    on conflict (workspace_id,user_id) do update set status='ACTIVE',updated_at=clock_timestamp()
+                    insert into workspace_members(workspace_id,user_id,role,status,project_only) values (?,?,'MEMBER','ACTIVE',true)
+                    on conflict (workspace_id,user_id) do update set status='ACTIVE',project_only=true,joined_at=now(),updated_at=clock_timestamp()
                     where workspace_members.status<>'ACTIVE'
                     """, invite.workspaceId(), principal.userId());
-            roles.applyNonPmRole(invite.workspaceId(), invite.projectId(), principal.userId(), invite.role(), row.invitedBy(), invite.position());
+            if (effectivePosition != null && !Objects.equals(effectivePosition, invite.position())) {
+                jdbc.update("update project_invitations set position_name=? where id=?", effectivePosition, id);
+            }
+            roles.applyNonPmRole(invite.workspaceId(), invite.projectId(), principal.userId(), invite.role(), row.invitedBy(), effectivePosition);
         }
         transition(id, accept ? "ACCEPTED" : "DECLINED", accept ? principal.userId() : null);
         record(accept ? "PROJECT_INVITATION_ACCEPTED" : "PROJECT_INVITATION_DECLINED",

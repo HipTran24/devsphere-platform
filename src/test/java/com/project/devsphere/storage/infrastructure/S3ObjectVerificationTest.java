@@ -87,6 +87,13 @@ class S3ObjectVerificationTest {
                 exchange.close();
                 return;
             }
+            if ("GET".equalsIgnoreCase(method) && store.containsKey(path)) {
+                byte[] bytes = store.get(path);
+                exchange.sendResponseHeaders(200, bytes.length);
+                exchange.getResponseBody().write(bytes);
+                exchange.close();
+                return;
+            }
             exchange.sendResponseHeaders(405, -1);
             exchange.close();
         });
@@ -207,7 +214,7 @@ class S3ObjectVerificationTest {
 
         AttachmentService service = new AttachmentService(
                 attachmentRepository, accessPolicy, storageProvider, jdbcTemplate,
-                client, properties, txTemplate
+                client, properties, txTemplate, bytes -> true
         );
 
         UUID workspaceId = UUID.randomUUID();
@@ -226,6 +233,10 @@ class S3ObjectVerificationTest {
         attachment.setScanStatus(Attachment.ScanStatus.PENDING);
         attachment.setVisibility(Attachment.Visibility.INTERNAL);
 
+        attachment.setContentType("application/pdf");
+        attachment.setSha256("29d1283686193dc1461a7deac4f53d9bc5402a28b95d854f69e94986756fd0a9");
+        attachment.setFileSize(9L);
+        String originalKey = attachment.getStorageKey();
         when(storageProvider.mode()).thenReturn("aws");
         when(attachmentRepository.findByIdAndWorkspaceIdAndProjectId(attachmentId, workspaceId, projectId))
                 .thenReturn(Optional.of(attachment));
@@ -252,11 +263,17 @@ class S3ObjectVerificationTest {
         store.put("/devsphere-attachments/" + attachment.getStorageKey(), "pdf-bytes".getBytes(StandardCharsets.UTF_8));
         when(attachmentRepository.save(any(Attachment.class))).thenAnswer(i -> i.getArgument(0));
 
+        when(storageProvider.generatePresignedDownloadUrl(originalKey, 300L)).thenReturn(presignedHeadUrl);
+        when(storageProvider.generatePresignedUploadUrl(anyString(), eq("application/pdf"), eq(300L)))
+                .thenAnswer(i -> "http://127.0.0.1:" + port + "/devsphere-attachments/" + i.getArgument(0));
         Attachment confirmed = service.confirmUpload(principal, workspaceId, projectId, attachmentId, Attachment.Visibility.CLIENT_SHARED);
         assertThat(confirmed.getScanStatus()).isEqualTo(Attachment.ScanStatus.CLEAN);
         assertThat(confirmed.getVisibility()).isEqualTo(Attachment.Visibility.CLIENT_SHARED);
-        verify(storageProvider, times(2)).generatePresignedHeadUrl(attachment.getStorageKey(), 300L);
-        verify(storageProvider, never()).generatePresignedDownloadUrl(anyString(), anyLong());
+        verify(storageProvider, times(2)).generatePresignedHeadUrl(originalKey, 300L);
+        verify(storageProvider).generatePresignedDownloadUrl(originalKey, 300L);
+        assertThat(confirmed.getStorageKey()).isNotEqualTo(originalKey);
+        assertThat(store.get("/devsphere-attachments/" + confirmed.getStorageKey()))
+                .containsExactly("pdf-bytes".getBytes(StandardCharsets.UTF_8));
         verify(txManager, times(3)).getTransaction(any());
         verify(txManager, times(3)).commit(any());
     }

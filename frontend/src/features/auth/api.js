@@ -1,8 +1,11 @@
 import { readDemoValue, writeDemoValue } from './demo-store.js';
+import { rememberSignOut } from '../../lib/sign-out-marker.js';
 import { randomAvatarColor } from '../../lib/avatar.js';
 import {
   login as realLogin,
   fetchCurrentUser,
+  getAccessToken,
+  getTokenExpiresAt,
   logout as realLogout,
   postAnonymousAuth,
   isMockAuthEnabled,
@@ -100,7 +103,23 @@ export async function registerAccount({ displayName, email, password }) {
 
 function profileKey(email) { return `devsphere.demo.profile:${email.trim().toLowerCase()}`; }
 
-export async function loginAccount({ email, password }) {
+export async function loadConfirmedSession() {
+    const me = await fetchCurrentUser();
+    // A retry on /me can rotate the token. Keep only the one that confirmed this profile.
+    const accessToken = getAccessToken();
+    if (!accessToken || !me || typeof me.userId !== 'string' || !me.userId.trim() || !['ADMIN', 'USER'].includes(me.systemRole)) {
+        throw new AuthError('INVALID_PROFILE', 'Could not load your account. Please sign in again.');
+    }
+    return { accessToken, expiresAt: getTokenExpiresAt(), user: me };
+}
+
+export async function discardUnconfirmedSession() {
+    // Block automatic rehydration even if the server cannot confirm sign-out.
+    rememberSignOut();
+    await realLogout().catch(() => {});
+}
+
+export async function loginAccount({ email, password, rememberMe = false }) {
     if (isAuthMock) {
         const scenario = await simulate(email);
         if (scenario === 'invalid') throw new AuthError('AUTH_INVALID', 'Email or password is incorrect.');
@@ -112,22 +131,25 @@ export async function loginAccount({ email, password }) {
     }
 
     try {
-        const authData = await realLogin({ email, password });
-        let userPrincipal = null;
+        const authData = await realLogin({ email, password, rememberMe });
+        let confirmed;
         try {
-            userPrincipal = await fetchCurrentUser();
-        } catch {
-            userPrincipal = { userId: 'real-user', displayName: email.split('@')[0], systemRole: 'USER' };
+            if (!authData?.accessToken) throw new AuthError('INVALID_SESSION');
+            confirmed = await loadConfirmedSession();
+        } catch (error) {
+            if (error.code !== 'SESSION_CHANGED') await discardUnconfirmedSession();
+            throw new AuthError('PROFILE_UNAVAILABLE', 'Could not load your account. Please sign in again.');
         }
+        const userPrincipal = confirmed.user;
         return {
             mock: false,
-            accessToken: authData.accessToken,
-            expiresAt: authData.expiresAt,
+            accessToken: confirmed.accessToken,
+            expiresAt: confirmed.expiresAt,
             user: {
                 id: userPrincipal.userId,
                 displayName: userPrincipal.displayName || email.split('@')[0],
                 email: userPrincipal.email || email,
-                systemRole: userPrincipal.systemRole || 'USER',
+                systemRole: userPrincipal.systemRole,
                 provider: 'backend',
             },
         };

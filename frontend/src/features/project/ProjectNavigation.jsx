@@ -2,8 +2,8 @@
 
 import { useLocale } from "../appearance/LocaleProvider";
 import {
-    ArrowUpRight, Bell, BriefcaseBusiness, ChartNoAxesColumn, Check, ChevronDown, ChevronLeft,
-    ClipboardList, Flag, GitFork, House, LayoutDashboard, ListTodo, Menu, MessageSquare, RadioTower,
+    ArrowUpRight, Bell, Bot, BriefcaseBusiness, ChartNoAxesColumn, Check, ChevronDown, ChevronLeft,
+    CircuitBoard, ClipboardList, Flag, GitFork, House, LayoutDashboard, ListTodo, Menu, MessageSquare, RadioTower,
     Search, Settings, Sparkles, SquareKanban, UsersRound, X,
 } from "lucide-react";
 import Link from "next/link";
@@ -44,6 +44,8 @@ const navigationGroups = [
             ["AI Planning", Sparkles],
             ["Capacity", UsersRound],
             ["Workspace members", UsersRound],
+            ["AI settings", CircuitBoard],
+            ["AI Assistant", Bot],
             ["Chat", MessageSquare],
             ["Settings", Settings],
         ],
@@ -285,7 +287,7 @@ export default function ProjectNavigation({ workspace, project, workspaces, sect
                                 {items.filter(([name]) => {
                                     if (releasedLinks) return Boolean(sectionLinks[name]);
                                     return (name !== "Gantt" || canViewBoard)
-                                        && !["Sprints", "Capacity", "Client portal", "Workspace members"].includes(name);
+                                        && !["Sprints", "Capacity", "Client portal", "Workspace members", "AI settings"].includes(name);
                                 }).map(([name, Icon]) => (
                                     <li key={name} onPointerEnter={moveHover}>
                                         {sectionLinks[name] ? (

@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # Build, roll out, verify, and roll back the DevSphere production stack on the EC2 host.
 #
-#   infra/aws/deploy.sh [--pull] [--from-secrets-manager [id]] [--skip-build] [--skip-backup] [--rollback]
+#   infra/aws/deploy.sh [--pull] [--from-secrets-manager [id]] [--published | --skip-build] [--rollback]
 #
 #   --pull                        git pull --ff-only before building
 #   --from-secrets-manager [id]   render .env from AWS Secrets Manager (uses id or SECRETS_MANAGER_SECRET_ID;
 #                                 validates keys/values and writes atomically with mode 600)
-#   --skip-build                  reuse existing images
-#   --skip-backup                 skip pre-deploy backup hook
-#   --rollback                    restore previous IMAGE_TAG from .deploy-previous-state, restart
+#   --published                   pull GHCR images pinned by digest, never build on EC2
+#   --skip-build                  reuse the running release for a configuration change
+#   --skip-backup                 only for --skip-build with unchanged running images
+#   --rollback                    restore previous image IDs from .deploy-previous-state, restart
 #                                 backend, frontend, and nginx, and re-run health verification
 #
 # Secrets are never printed. Only variable NAMES are reported when validation fails.
@@ -24,6 +25,8 @@ SECRET_ID_ARG=""
 BUILD=1
 SKIP_BACKUP=0
 ROLLBACK=0
+PUBLISHED=0
+DEPLOY_RUN_ID="${DEPLOY_RUN_ID:-manual}"
 HEALTH_TIMEOUT_SECONDS="${HEALTH_TIMEOUT_SECONDS:-300}"
 
 while [[ $# -gt 0 ]]; do
@@ -44,6 +47,11 @@ while [[ $# -gt 0 ]]; do
     --from-secrets-manager=*)
       FROM_SM=1
       SECRET_ID_ARG="${1#*=}"
+      shift
+      ;;
+    --published)
+      PUBLISHED=1
+      BUILD=0
       shift
       ;;
     --skip-build)
@@ -110,7 +118,9 @@ snapshot_previous_state() {
   nginx_id="$(docker inspect --format '{{.Image}}' devsphere-nginx 2>/dev/null || true)"
 
   prev_tag=""
-  if [[ -n "${backend_img}" && "${backend_img}" == *:* ]]; then
+  if [[ "${backend_img}" == *@sha256:* ]]; then
+    prev_tag="${backend_img##*@sha256:}"
+  elif [[ -n "${backend_img}" && "${backend_img}" == *:* ]]; then
     prev_tag="${backend_img##*:}"
   elif [[ -n "${prev_env_tag}" ]]; then
     prev_tag="${prev_env_tag}"
@@ -119,7 +129,7 @@ snapshot_previous_state() {
   fi
 
   log "Snapshotting previous deployment state to ${STATE_FILE}"
-  python3 - "${STATE_FILE}" "${prev_tag}" "${backend_img}" "${backend_id}" "${frontend_img}" "${frontend_id}" "${nginx_img}" "${nginx_id}" <<'PY'
+  python3 - "${STATE_FILE}" "${prev_tag}" "${backend_img}" "${backend_id}" "${frontend_img}" "${frontend_id}" "${nginx_img}" "${nginx_id}" "${DEPLOY_RUN_ID}" <<'PY'
 import datetime
 import os
 import sys
@@ -134,9 +144,11 @@ import tempfile
     frontend_id,
     nginx_img,
     nginx_id,
-) = sys.argv[1:9]
+    run_id,
+) = sys.argv[1:10]
 
 lines = [
+    f"DEPLOY_RUN_ID={run_id}",
     f"IMAGE_TAG={image_tag}",
     f"BACKEND_IMAGE={backend_img}",
     f"BACKEND_IMAGE_ID={backend_id}",
@@ -167,7 +179,6 @@ verify_health() {
   local deadline=$((SECONDS + HEALTH_TIMEOUT_SECONDS))
   until [[ "$(docker inspect --format '{{.State.Health.Status}}' devsphere-backend 2>/dev/null || echo starting)" == "healthy" ]]; do
     if (( SECONDS >= deadline )); then
-      "${COMPOSE[@]}" logs --tail 80 backend >&2 || true
       die "backend did not become healthy in time"
     fi
     sleep 5
@@ -208,28 +219,123 @@ verify_health() {
   rm -f "${ws_headers}" "${ws_body}"
 }
 
+# Keep a local rollback tag for non-registry images. Never trust a mutable
+# previous tag to still point at the ID used by the old container.
+pin_local_image() {
+  local service="$1" id="$2" ref
+  [[ "$id" =~ ^sha256:[a-f0-9]{64}$ ]] || die "No valid previous image for $service"
+  ref="devsphere/$service:restore-${id#sha256:}"
+  docker image tag "$id" "$ref" || die "Cannot pin previous $service image"
+  printf '%s' "$ref"
+}
+
+verify_image() {
+  local service="$1" ref="$2" expected actual
+  expected="$(docker image inspect --format '{{.Id}}' "$ref")"
+  actual="$(docker inspect --format '{{.Image}}' "devsphere-$service")"
+  [[ "$expected" =~ ^sha256:[a-f0-9]{64}$ && "$expected" == "$actual" ]] ||
+    die "Running $service image differs from requested image"
+}
+
+check_compose_images() {
+  local images ref
+  images="$("${COMPOSE[@]}" config --images)"
+  for ref in "$@"; do
+    grep -Fxq -- "$ref" <<< "$images" || die "Compose did not select the requested release images"
+  done
+}
+
+save_release_images() {
+  local temp
+  temp="$(mktemp "${ROOT_DIR}/.deploy-images.XXXXXX")"
+  printf 'BACKEND_IMAGE=%s\nFRONTEND_IMAGE=%s\nNGINX_IMAGE=%s\n' \
+    "$BACKEND_IMAGE" "$FRONTEND_IMAGE" "${NGINX_IMAGE:-}" > "$temp"
+  mv -f "$temp" "${ROOT_DIR}/.deploy-images"
+}
+
+backup_before_migration() (
+  local directory started
+  directory="${BACKUP_HOST_DIR:-$(read_env_value "$ENV_FILE" BACKUP_HOST_DIR)}"
+  directory="${directory:-/var/backups/devsphere}"
+  [[ "$directory" == /* && "$directory" != / ]] || die "Invalid backup directory"
+  export PG_FORCE_DOCKER=1 PG_CONTAINER=devsphere-postgres
+  BACKUP_ENCRYPTION_KEY="$(read_env_value "$ENV_FILE" BACKUP_ENCRYPTION_KEY)"
+  BACKUP_READER_GID="${BACKUP_READER_GID:-$(read_env_value "$ENV_FILE" BACKUP_READER_GID)}"
+  export BACKUP_ENCRYPTION_KEY BACKUP_READER_GID="${BACKUP_READER_GID:-10001}"
+  started="$(python3 -c 'import time; print(time.time_ns())')"
+  log "Backing up PostgreSQL before database setup and application migrations"
+  "${ROOT_DIR}/infra/backup/backup-postgres.sh" --dir "$directory" >/dev/null
+  python3 - "$directory" "$started" <<'VERIFY'
+import hashlib
+import pathlib
+import sys
+
+directory, started = pathlib.Path(sys.argv[1]), int(sys.argv[2])
+files = [p for p in directory.glob("devsphere_backup_*.dump.enc")
+         if p.is_file() and not p.is_symlink() and p.stat().st_mtime_ns >= started]
+if len(files) != 1 or files[0].stat().st_size <= 1024:
+    raise SystemExit("Expected one fresh encrypted backup")
+dump = files[0]
+digest = hashlib.sha256()
+with dump.open("rb") as fh:
+    for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+        digest.update(chunk)
+sidecar = dump.with_suffix(".enc.sha256")
+if not sidecar.is_file() or sidecar.read_text().split() != [digest.hexdigest(), dump.name]:
+    raise SystemExit("Backup integrity check failed")
+VERIFY
+)
+
 cd "${ROOT_DIR}"
 command -v python3 >/dev/null || die "python3 not installed"
+[[ "$DEPLOY_RUN_ID" =~ ^[a-zA-Z0-9_.-]+$ ]] || die "Invalid deployment ID"
+exec 9<"${ROOT_DIR}/infra/aws/deploy.sh"
+flock -n 9 || die "Another deployment is in progress"
 
 if [[ "${ROLLBACK}" -eq 1 ]]; then
   [[ -f "${STATE_FILE}" ]] || die "Cannot rollback: ${STATE_FILE} not found"
   [[ -f "${ENV_FILE}" ]] || die ".env not found at ${ENV_FILE}"
 
-  PREV_IMAGE_TAG="$(read_env_value "${STATE_FILE}" "IMAGE_TAG")"
-  if [[ -z "${PREV_IMAGE_TAG}" || ! "${PREV_IMAGE_TAG}" =~ ^[A-Za-z0-9._-]+$ ]]; then
-    die "Invalid or missing IMAGE_TAG in ${STATE_FILE}"
+  if [[ "$DEPLOY_RUN_ID" != manual && "$(read_env_value "$STATE_FILE" DEPLOY_RUN_ID)" != "$DEPLOY_RUN_ID" ]]; then
+    die "Refusing rollback without a snapshot for this deployment"
   fi
-
-  export IMAGE_TAG="${PREV_IMAGE_TAG}"
-  export DEVSPHERE_VERSION="${PREV_IMAGE_TAG}"
-  log "Rolling back backend, frontend, and nginx to IMAGE_TAG=${IMAGE_TAG}"
-
-  "${COMPOSE[@]}" config --quiet
-  "${COMPOSE[@]}" up -d --no-build --force-recreate backend frontend nginx
+  BACKEND_IMAGE="$(pin_local_image backend "$(read_env_value "$STATE_FILE" BACKEND_IMAGE_ID)")"
+  FRONTEND_IMAGE="$(pin_local_image frontend "$(read_env_value "$STATE_FILE" FRONTEND_IMAGE_ID)")"
+  NGINX_IMAGE="$(pin_local_image nginx "$(read_env_value "$STATE_FILE" NGINX_IMAGE_ID)")"
+  export BACKEND_IMAGE FRONTEND_IMAGE NGINX_IMAGE
+  check_compose_images "$BACKEND_IMAGE" "$FRONTEND_IMAGE" "$NGINX_IMAGE"
+  log "Restoring prior application and edge image IDs"
+  "${COMPOSE[@]}" up -d --no-deps --no-build --pull never --force-recreate backend frontend nginx
+  verify_image backend "$BACKEND_IMAGE"
+  verify_image frontend "$FRONTEND_IMAGE"
+  verify_image nginx "$NGINX_IMAGE"
   verify_health
+  save_release_images
   log "Rollback finished"
   "${COMPOSE[@]}" ps
   exit 0
+fi
+
+if (( PUBLISHED )); then
+  (( ! PULL && ! SKIP_BACKUP )) || die "Published releases require backup and disallow checkout updates"
+  [[ "${BACKEND_IMAGE:-}" =~ ^ghcr\.io/[a-z0-9_-]+/devsphere-backend@sha256:[a-f0-9]{64}$ ]] || die "Missing or invalid backend digest"
+  [[ "${FRONTEND_IMAGE:-}" =~ ^ghcr\.io/[a-z0-9_-]+/devsphere-frontend@sha256:[a-f0-9]{64}$ ]] || die "Missing or invalid frontend digest"
+  [[ "${BACKEND_IMAGE%/*}" == "${FRONTEND_IMAGE%/*}" ]] || die "Image owners differ"
+  export BACKEND_IMAGE FRONTEND_IMAGE
+  if [[ -n "${GHCR_USER:-}" ]]; then
+    DOCKER_CONFIG="$(mktemp -d)"
+    export DOCKER_CONFIG
+    trap 'rm -rf -- "$DOCKER_CONFIG"' EXIT
+    docker login ghcr.io --username "$GHCR_USER" --password-stdin >/dev/null
+  fi
+  docker pull "$BACKEND_IMAGE"
+  docker pull "$FRONTEND_IMAGE"
+elif (( ! BUILD )); then
+  BACKEND_IMAGE="$(pin_local_image backend "$(docker inspect --format '{{.Image}}' devsphere-backend)")"
+  FRONTEND_IMAGE="$(pin_local_image frontend "$(docker inspect --format '{{.Image}}' devsphere-frontend)")"
+  export BACKEND_IMAGE FRONTEND_IMAGE
+elif (( SKIP_BACKUP )); then
+  die "Cannot skip backup when building a release"
 fi
 
 PREV_ENV_IMAGE_TAG=""
@@ -250,7 +356,7 @@ if [[ "${FROM_SM}" -eq 1 ]]; then
   [[ -n "${SECRET_ID}" ]] || die "Secret ID must be passed via --from-secrets-manager <id> or SECRETS_MANAGER_SECRET_ID"
   [[ "${SECRET_ID}" =~ ^[A-Za-z0-9/_+=.@:-]{1,512}$ ]] || die "Invalid Secrets Manager secret ID format"
   command -v aws >/dev/null || die "aws CLI not installed"
-  log "Rendering .env from AWS Secrets Manager (${SECRET_ID})"
+  log "Rendering .env from AWS Secrets Manager"
   umask 077
   aws secretsmanager get-secret-value --secret-id "${SECRET_ID}" --query SecretString --output text \
     | python3 -c '
@@ -341,27 +447,38 @@ fi
 log "Validating compose file"
 "${COMPOSE[@]}" config --quiet
 
-snapshot_previous_state "${PREV_ENV_IMAGE_TAG}"
-
-if [[ "${SKIP_BACKUP}" -eq 1 ]]; then
-  log "Skipping pre-deploy backup (--skip-backup)"
-fi
-
-if [[ "${BUILD}" -eq 1 ]]; then
+if (( BUILD )); then
   log "Building images"
   "${COMPOSE[@]}" build --pull
+else
+  check_compose_images "$BACKEND_IMAGE" "$FRONTEND_IMAGE"
 fi
 
 log "Starting data stores"
-"${COMPOSE[@]}" up -d postgres redis
+"${COMPOSE[@]}" up -d --wait postgres redis clamav
 
-log "Re-applying least-privilege runtime role"
-"${COMPOSE[@]}" --profile tools run --rm database-setup
+if (( ! SKIP_BACKUP )); then
+  backup_before_migration
+  log "Re-applying least-privilege runtime role"
+  "${COMPOSE[@]}" --profile tools run --rm database-setup
+else
+  log "Reusing unchanged images without running database setup"
+fi
 
+snapshot_previous_state "${PREV_ENV_IMAGE_TAG}"
 log "Rolling out application and edge services"
-"${COMPOSE[@]}" up -d --remove-orphans
+"${COMPOSE[@]}" up -d --no-build --remove-orphans
 
+if (( ! BUILD )); then
+  verify_image backend "$BACKEND_IMAGE"
+  verify_image frontend "$FRONTEND_IMAGE"
+fi
 verify_health
+if (( ! BUILD )); then
+  save_release_images
+else
+  rm -f "${ROOT_DIR}/.deploy-images"
+fi
 
 log "Deployment finished"
 "${COMPOSE[@]}" ps

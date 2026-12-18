@@ -102,7 +102,7 @@ public class OperationsMetrics {
         Gauge.builder(JOBS_EXPIRED_LEASES, this, metrics -> metrics.currentQueue().expiredLeases())
                 .description("Running background jobs whose worker lease has expired").register(registry);
         Gauge.builder(BACKUP_LAST_SUCCESS, backupLastSuccessEpochSeconds, AtomicLong::doubleValue)
-                .description("Unix time of the last successful backup check")
+                .description("Unix time of the latest verified backup file")
                 .baseUnit("seconds")
                 .register(registry);
         Gauge.builder(SOLVER_ACTIVE_RUNS, activeSolverRuns, AtomicInteger::doubleValue)
@@ -203,8 +203,8 @@ public class OperationsMetrics {
         return "unknown";
     }
 
-    public void recordBackupSuccess(Instant checkedAt) {
-        backupLastSuccessEpochSeconds.set((checkedAt == null ? clock.instant() : checkedAt).getEpochSecond());
+    public void recordBackupSuccess(Instant backupAt) {
+        backupLastSuccessEpochSeconds.set(backupAt.getEpochSecond());
     }
 
     /** Records a cache lookup outcome using strictly bounded tag values. */

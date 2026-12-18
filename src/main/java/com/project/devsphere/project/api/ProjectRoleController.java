@@ -29,12 +29,14 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import jakarta.validation.constraints.Size;
 
 import java.util.List;
 import java.util.Map;
@@ -109,7 +111,7 @@ public class ProjectRoleController {
                 principal,
                 workspaceId,
                 projectId,
-                new GrantRoleCommand(request.userId(), role)
+                new GrantRoleCommand(request.userId(), role, request.position())
         );
 
         return ResponseEntity.status(HttpStatus.CREATED)
@@ -119,6 +121,41 @@ public class ProjectRoleController {
                         "userId", request.userId(),
                         "role", role.name()
                 ));
+    }
+
+    public record UpdatePositionRequest(@Size(max = 80) String position) {}
+
+    @PatchMapping("/members/me/position")
+    public ResponseEntity<Map<String, Object>> updateMyPosition(
+            @AuthenticationPrincipal SessionService.Principal principal,
+            @PathVariable UUID workspaceId,
+            @PathVariable UUID projectId,
+            @Valid @RequestBody UpdatePositionRequest request) {
+        if (principal == null) {
+            throw WorkspaceProjectException.accessDenied("Authentication required");
+        }
+        String saved = projectRoleService.updateMemberPosition(
+                principal, workspaceId, projectId, principal.userId(), request == null ? null : request.position());
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(Map.of("userId", principal.userId(), "position", saved == null ? "" : saved));
+    }
+
+    @PatchMapping("/members/{userId}/position")
+    public ResponseEntity<Map<String, Object>> updateMemberPosition(
+            @AuthenticationPrincipal SessionService.Principal principal,
+            @PathVariable UUID workspaceId,
+            @PathVariable UUID projectId,
+            @PathVariable UUID userId,
+            @Valid @RequestBody UpdatePositionRequest request) {
+        if (principal == null) {
+            throw WorkspaceProjectException.accessDenied("Authentication required");
+        }
+        String saved = projectRoleService.updateMemberPosition(
+                principal, workspaceId, projectId, userId, request == null ? null : request.position());
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(Map.of("userId", userId, "position", saved == null ? "" : saved));
     }
 
     @DeleteMapping("/members/{userId}/roles/{role}")

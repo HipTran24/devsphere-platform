@@ -31,7 +31,7 @@ function fixtureApi(role) {
     return new Map([
         ["/api/v1/auth/csrf", { token: "fixture-csrf", headerName: "X-CSRF-TOKEN" }],
         ["/api/v1/auth/refresh", { accessToken: "fixture", expiresAt: new Date(Date.now() + 3600000).toISOString() }],
-        ["/api/v1/auth/me", { userId, email: "navigation@example.test", displayName: "Navigation Tester" }],
+        ["/api/v1/auth/me", { userId, systemRole: "USER", email: "navigation@example.test", displayName: "Navigation Tester" }],
         ["/api/v1/notifications", notices],
         ["/api/v1/workspaces", { items: [workspace], totalPages: 1 }],
         [ws + "/projects", [project]],
@@ -142,6 +142,164 @@ try {
     await expect(desktopClient.getByRole("complementary", { name: "Client portal sidebar" })).toBeVisible();
     await expect(desktopClient.getByRole("heading", { name: "Deliverable execution progress" })).toBeVisible();
     await expect(desktopClient.getByRole("heading", { name: "Contract milestone gates" })).toBeVisible();
+
+    const owner = await browser.newPage({ viewport: { width: 1420, height: 900 } });
+    const ownerApi = fixtureApi("VIEWER");
+    ownerApi.set(ws, workspace);
+    await configure(owner, ownerApi);
+    await owner.goto(base + current);
+    await expect(owner.getByText("Access restricted").first()).toBeVisible();
+    await expect(owner.getByText("No milestones created yet.")).toHaveCount(0);
+    await owner.getByRole("link", { name: "Workspace members", exact: true }).click();
+    await expect(owner.getByRole("button", { name: "Invitations", exact: true })).toBeVisible();
+    const configPath = ws + "/ai/config";
+    ownerApi.set(configPath, { connections: [], routes: {}, privacyPolicy: "CLOUD_ALLOWED" });
+    await owner.getByRole("link", { name: "AI settings", exact: true }).click();
+    const keyField = owner.getByLabel("DeepSeek API key");
+    await expect(keyField).toHaveAttribute("type", "password");
+    await owner.route("**/ai/config/deepseek", route => route.fulfill({ status: 400, json: {} }));
+    await keyField.fill("invalid");
+    await owner.getByRole("button", { name: "Verify and save" }).click();
+    await expect(owner.getByText("Enter a valid DeepSeek API key.")).toBeVisible();
+    await expect(keyField).toHaveValue("");
+    ownerApi.set(configPath, { connections: [], routes: {}, privacyPolicy: "SELF_HOST_ONLY" });
+    await owner.reload();
+    await expect(owner.getByText("Cloud AI is disabled for this workspace.")).toBeVisible();
+    await expect(keyField).toHaveCount(0);
+    ownerApi.set(scope + "/members", []);
+    await owner.goto(base + current);
+    await owner.getByRole("link", { name: "Workspace members", exact: true }).click();
+    await expect(owner.getByRole("button", { name: "Invitations", exact: true })).toBeVisible();
+    await owner.close();
+
+    const editor = await browser.newPage({ viewport: { width: 1420, height: 900 } });
+    const editorApi = fixtureApi("PM");
+    const activeSprintId = "88888888-8888-8888-8888-888888888888";
+    editorApi.set(scope, { ...project, status: "PLANNING", plannedStart: "2026-12-01", sprintLengthDays: 14 });
+    editorApi.set(scope + "/sprints", [{ id: activeSprintId, name: "Sprint 8", status: "ACTIVE", version: 0 }]);
+    editorApi.set(scope + "/work-items", [{ ...task, sprintId: activeSprintId, assigneeId: userId, estimateMinutes: 40 }]);
+    editorApi.get(scope + "/schedule").entries[0].finishAt = new Date(Date.now() + 60000).toISOString();
+    editorApi.get(scope + "/schedule").entries[0].startAt = new Date(Date.now() - 60000).toISOString();
+    await editor.clock.install();
+    await configure(editor, editorApi);
+    const patches = [];
+    let accepts = 0;
+    let boardVersion = 0;
+    await editor.route("**/api/v1/workspaces/**", (route) => {
+        if (route.request().method() === "POST" && route.request().url().endsWith("/accept")) {
+            accepts++;
+            boardVersion++;
+            const accepted = { ...task, sprintId: activeSprintId, assigneeId: userId, status: "DONE", version: boardVersion };
+            editorApi.set(scope + "/work-items", [accepted]);
+            return route.fulfill({ json: accepted });
+        }
+        if (route.request().method() !== "PATCH") return route.fallback();
+        const payload = route.request().postDataJSON();
+        patches.push(payload);
+        if (route.request().url().endsWith("/status")) {
+            boardVersion++;
+            const moved = { ...task, sprintId: activeSprintId, assigneeId: userId, status: payload.status, version: boardVersion };
+            editorApi.set(scope + "/work-items", [moved]);
+            return route.fulfill({ json: moved });
+        }
+        return route.fulfill({ json: task });
+    });
+    await editor.goto(base + current + "?section=gantt");
+    const overdue = editor.getByRole("article").filter({ hasText: "Overdue" }).locator("strong");
+    await expect(overdue).toHaveText("0");
+    await editor.clock.setFixedTime(new Date(Date.now() + 120000));
+    await editor.getByRole("button", { name: "Refresh", exact: true }).click();
+    await expect(overdue).toHaveText("1");
+    await editor.goto(base + current + "?section=backlog&task=" + taskId);
+    const detail = editor.getByRole("region", { name: "Work item details", exact: true });
+    await expect(detail.getByText("Assigned to Navigation Tester")).toBeVisible();
+    await detail.getByRole("button", { name: "Edit work item" }).click();
+    await editor.getByLabel("Estimate in minutes").clear();
+    await editor.getByRole("button", { name: "Save work item" }).click();
+    await expect.poll(() => patches.length).toBe(1);
+    assert.equal(patches[0].clearEstimateMinutes, true);
+    assert.equal(Object.hasOwn(patches[0], "estimateMinutes"), false);
+    await editor.goto(base + current + "?section=settings");
+    await editor.getByLabel("Planned start").clear();
+    await editor.getByRole("button", { name: "Save changes" }).click();
+    await expect.poll(() => patches.length).toBe(2);
+    assert.equal(patches[1].clearPlannedStart, true);
+    assert.equal(Object.hasOwn(patches[1], "plannedStart"), false);
+    await editor.goto(base + current + "?section=board");
+    const cardIn = (laneId) => editor.locator(laneId).getByRole("button", { name: /Validate production release/ });
+    const boardCardButton = cardIn("#board-TO_DO");
+    await expect(boardCardButton).toHaveAttribute("draggable", "true");
+    assert.equal(await boardCardButton.evaluate((node) => getComputedStyle(node).cursor), "grab");
+    await boardCardButton.click();
+    const drawerAside = editor.getByRole("complementary", { name: "Work item details panel" });
+    await expect(drawerAside).toBeVisible();
+    // The drawer is visible while its opening transform is still in progress.
+    await expect.poll(() => drawerAside.evaluate((node) =>
+        Math.abs(node.getBoundingClientRect().right - innerWidth))).toBeLessThanOrEqual(2);
+    await drawerAside.getByRole("button", { name: "Close details" }).click();
+    // TO_DO -> IN_PROGRESS -> TO_DO -> IN_PROGRESS -> IN_REVIEW -> IN_PROGRESS -> IN_REVIEW -> DONE
+    await cardIn("#board-TO_DO").dragTo(editor.locator("#board-IN_PROGRESS"));
+    await expect(cardIn("#board-IN_PROGRESS")).toBeVisible();
+    await cardIn("#board-IN_PROGRESS").dragTo(editor.locator("#board-TO_DO"));
+    await expect(cardIn("#board-TO_DO")).toBeVisible();
+    await cardIn("#board-TO_DO").dragTo(editor.locator("#board-IN_PROGRESS"));
+    await expect(cardIn("#board-IN_PROGRESS")).toBeVisible();
+    await cardIn("#board-IN_PROGRESS").dragTo(editor.locator("#board-IN_REVIEW"));
+    await expect(cardIn("#board-IN_REVIEW")).toBeVisible();
+    await cardIn("#board-IN_REVIEW").dragTo(editor.locator("#board-IN_PROGRESS"));
+    await expect(cardIn("#board-IN_PROGRESS")).toBeVisible();
+    await cardIn("#board-IN_PROGRESS").dragTo(editor.locator("#board-IN_REVIEW"));
+    await expect(cardIn("#board-IN_REVIEW")).toBeVisible();
+    await cardIn("#board-IN_REVIEW").dragTo(editor.locator("#board-DONE"));
+    await expect(cardIn("#board-DONE")).toBeVisible();
+    assert.equal(accepts, 1);
+    assert.deepEqual(patches.slice(2).map((entry) => entry.status), [
+        "IN_PROGRESS", "TO_DO", "IN_PROGRESS", "IN_REVIEW", "IN_PROGRESS", "IN_REVIEW",
+    ]);
+    editorApi.set(scope + "/chat/channels/" + channelId + "/messages", [
+        {
+            id: "a1111111-1111-4111-8111-111111111111",
+            channelId,
+            senderId: userId,
+            senderKind: "USER",
+            senderDisplayName: "Navigation Tester",
+            senderRole: "PM",
+            body: "Triển khai sprint mới",
+            sentAt: "2026-12-18T02:00:00Z",
+        },
+        {
+            id: "a2222222-2222-4222-8222-222222222222",
+            channelId,
+            senderId: "99999999-9999-4999-8999-999999999999",
+            senderKind: "USER",
+            senderDisplayName: "Hiep Tran",
+            senderRole: "DEVELOPER",
+            senderPosition: "AI Engineer",
+            body: "Đã sẵn sàng kiểm thử",
+            sentAt: "2026-12-18T02:01:00Z",
+        },
+    ]);
+    await editor.goto(base + "/account/language");
+    await editor.getByLabel("Display language").selectOption("vi");
+    await editor.goto(base + current + "?section=chat&channel=" + channelId);
+    await expect(editor.getByRole("heading", { name: "Các kênh" })).toBeVisible();
+    await expect(editor.getByRole("heading", { name: "Release channel" })).toBeVisible();
+    const ownMsg = editor.getByRole("region", { name: "Tin nhắn trong kênh" }).locator('li[data-mine="true"]');
+    const peerMsg = editor.getByRole("region", { name: "Tin nhắn trong kênh" }).locator('li[data-mine="false"]');
+    await expect(ownMsg).toContainText("Navigation Tester");
+    await expect(ownMsg).toContainText("Quản lý dự án");
+    await expect(peerMsg).toContainText("Hiep Tran");
+    await expect(peerMsg).toContainText("Kỹ sư AI (AI Engineer)");
+    const [ownRect, peerRect] = await Promise.all([
+        ownMsg.evaluate((node) => node.getBoundingClientRect().toJSON()),
+        peerMsg.evaluate((node) => node.getBoundingClientRect().toJSON()),
+    ]);
+    assert.equal(ownRect.left > peerRect.left && ownRect.right > peerRect.right, true);
+    await editor.goto(base + "/notifications");
+    await expect(editor.getByRole("button", { name: "Tất cả thông báo" })).toBeVisible();
+    await expect(editor.getByRole("heading", { name: "Work item overdue" })).toBeVisible();
+    await editor.close();
+    console.log("PASS owner navigation, restricted milestones, schedule refresh, assignee, clearing values and Vietnamese chat and inbox.");
 
     const candidatePage = await browser.newPage({ viewport: { width: 1420, height: 900 } });
     const candidate = fixtureApi("PM");

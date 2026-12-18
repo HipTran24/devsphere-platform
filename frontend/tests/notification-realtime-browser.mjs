@@ -17,7 +17,7 @@ await page.route('**/api/v1/**', route => {
     const json = data => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(data) });
     if (path.endsWith('/auth/csrf')) return json({ token: 'fixture-csrf', headerName: 'X-CSRF-TOKEN' });
     if (path.endsWith('/auth/refresh')) return json({ accessToken: `fixture-token-${actor}`, expiresAt: new Date(Date.now() + 3600000).toISOString() });
-    if (path.endsWith('/auth/me')) return json({ userId: actor, email: 'fixture@example.test', displayName: 'Fixture account' });
+    if (path.endsWith('/auth/me')) return json({ userId: actor, systemRole: 'USER', email: 'fixture@example.test', displayName: 'Fixture account' });
     if (path === '/api/v1/notifications') {
         notificationGets += 1;
         const pageNumber = Number(url.searchParams.get('page') || 0), size = Number(url.searchParams.get('size') || 30);
