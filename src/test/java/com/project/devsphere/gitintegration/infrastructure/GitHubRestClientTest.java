@@ -191,8 +191,10 @@ class GitHubRestClientTest {
 
     @Test
     @DisplayName("SSRF validation blocks metadata, link-local, multicast, unspecified, private, userinfo/query/fragment, and non-HTTPS")
-    void validateApiBaseUrl_enforcesSsrfGuards() {
-        URI github = GitHubRestClient.validateApiBaseUrl("https://api.github.com/", false);
+    void validateApiBaseUrl_enforcesSsrfGuards() throws Exception {
+        InetAddress publicGithubIp = InetAddress.getByName("140.82.114.6");
+        GitHubRestClient.DnsResolver publicDns = host -> new InetAddress[]{publicGithubIp};
+        URI github = GitHubRestClient.validateApiBaseUrl("https://api.github.com/", false, publicDns);
         assertThat(github.toString()).isEqualTo("https://api.github.com");
 
         List<String> forbiddenAlways = List.of(
@@ -219,10 +221,10 @@ class GitHubRestClientTest {
         );
 
         for (String url : forbiddenAlways) {
-            assertThatThrownBy(() -> GitHubRestClient.validateApiBaseUrl(url, false))
+            assertThatThrownBy(() -> GitHubRestClient.validateApiBaseUrl(url, false, publicDns))
                     .as("Expected SSRF rejection for %s (allowLoopback=false)", url)
                     .isInstanceOf(GitHubApiUnavailableException.class);
-            assertThatThrownBy(() -> GitHubRestClient.validateApiBaseUrl(url, true))
+            assertThatThrownBy(() -> GitHubRestClient.validateApiBaseUrl(url, true, publicDns))
                     .as("Expected SSRF rejection for %s (allowLoopback=true)", url)
                     .isInstanceOf(GitHubApiUnavailableException.class);
         }
