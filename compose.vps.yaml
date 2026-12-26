@@ -58,7 +58,7 @@ services:
     deploy:
       resources:
         limits:
-          cpus: "2.5"
+          cpus: "${BACKEND_CPU_LIMIT:-1.75}"
           memory: 2g
 
   frontend:
