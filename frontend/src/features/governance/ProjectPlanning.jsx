@@ -11,6 +11,7 @@ import { deadlineReviewHref, manualProposalPayload } from "./deadline-review-api
 import { ActionResult, displayDate, displayStatus, projectPath, ResourceState } from "./WorkflowState";
 import ProjectAIAction from "../project/ai/ProjectAIAction";
 import ProjectAiAccess, { RequestAiPermission } from "../project/ai/ProjectAiAccess";
+import ProjectPlanImport from "./ProjectPlanImport";
 import ProjectRoadmap from "../project/ai/ProjectRoadmap";
 import styles from "./Governance.module.css";
 
@@ -52,6 +53,22 @@ function PlanDetail({ proposal, project, path, scope, roles, refresh, slug, memb
     const versions = { expectedProposalVersion: proposal.version, expectedProjectVersion: project.version };
     const roadmap = Number.isInteger(proposal.proposalPayload?.roadmapPhase);
     const recommendations = new Map((proposal.proposalPayload?.items ?? []).map((item) => [item.tempKey, item]));
+    const imported = proposal.proposalPayload?.importedPlan === true;
+    const scheduleJob = useResource(imported && isPm && proposal.status === "DRAFT"
+        ? scope + "/ai/roadmaps/import/" + proposal.id + "/schedule" : null,
+    { interval: 2500, staleTime: 2000 });
+    const jobStatus = scheduleJob.data?.status;
+    const scheduling = imported && proposal.status === "DRAFT"
+        && (scheduleJob.pending || ["QUEUED", "RUNNING", "RETRYING"].includes(jobStatus));
+    const conflicts = proposal.proposalPayload?.planConflicts ?? [];
+    const predecessors = new Map();
+    if (imported) {
+        for (const edge of proposal.proposalPayload?.dependencies ?? []) {
+            const previous = predecessors.get(edge.successorKey) ?? [];
+            const title = recommendations.get(edge.predecessorKey)?.title;
+            if (title) predecessors.set(edge.successorKey, [...previous, title]);
+        }
+    }
     const names = new Map(members.map((member) => [member.userId ?? member.id, member.displayName]));
 
     async function change(operation) {
@@ -88,6 +105,19 @@ function PlanDetail({ proposal, project, path, scope, roles, refresh, slug, memb
         {isPm && <ProjectAIAction scope={scope} type="AI_CRITIQUE" targetId={proposal.id} />}
         {fullAccessNeeded && <RequestAiPermission scope={scope} capability="FULL_ACCESS" />}
 
+        {imported && <div className={styles.detailBlock}>
+            <h3>{t("Imported project plan")}</h3>
+            <p>{proposal.proposalPayload.planSummary}</p>
+            {conflicts.length > 0 && <>
+                <strong>{t("Differences from the approved plan")}</strong>
+                <ul>{conflicts.map((item, i) => <li key={i}>{item}</li>)}</ul>
+            </>}
+            {proposal.assumptions?.length > 0 && <>
+                <strong>{t("Estimates and assumptions to review")}</strong>
+                <ul>{proposal.assumptions.map((item, i) => <li key={i}>{item}</li>)}</ul>
+            </>}
+        </div>}
+
         <dl className={styles.metricTiles}>
             <div className={styles.metricTile}>
                 <dt>{t("Source revision")}</dt>
@@ -108,6 +138,10 @@ function PlanDetail({ proposal, project, path, scope, roles, refresh, slug, memb
         </dl>
 
         {!current && proposal.status !== "APPLIED" && <p className={styles.error}>{t("Project data changed. Create a new proposal to use the current revision.")}</p>}
+        {scheduling && <p role="status">{t("Scheduling work and choosing assignees…")}</p>}
+        {imported && jobStatus === "FAILED" && <p role="alert" className={styles.error}>
+            {t("The proposal is saved. Check project dates and capacity, then retry scheduling.")}
+        </p>}
         {["INFEASIBLE", "UNKNOWN", "ERROR"].includes(proposal.solverStatus) && <p role="status">{t("No ready schedule. Check dependencies, capacity and dates before solving again.")}</p>}
 
         {(solved || proposal.status === "APPLIED") && <ResourceState resource={preview}>
@@ -127,7 +161,15 @@ function PlanDetail({ proposal, project, path, scope, roles, refresh, slug, memb
                     <tbody>{preview.data.tasks.map((task) => {
                         const item = recommendations.get(task.tempKey);
                         return <tr key={task.tempKey || task.workItemId}>
-                        <td>{task.title}</td>
+                        <td>
+                            {task.title}
+                            {imported && item && <div>
+                                <small>{t("{minutes} min", { minutes: formatNumber(item.estimateMinutes) })}</small>
+                                {predecessors.has(task.tempKey) && <div><small>{t("After {tasks}", {
+                                    tasks: predecessors.get(task.tempKey).join(", "),
+                                })}</small></div>}
+                            </div>}
+                        </td>
                         {roadmap && <><td>{item?.sprintName || "—"}</td><td>
                             <strong>{names.get(item?.developerId) || t("Unassigned")}</strong>
                             {item?.recommendation && <small>{t("Level {level} · {count} accepted tasks", {
@@ -150,7 +192,7 @@ function PlanDetail({ proposal, project, path, scope, roles, refresh, slug, memb
 
         {isPm && current && <div className={styles.row}>
             {proposal.status === "DRAFT" && <button type="button" className={styles.govBtnPrimary}
-                disabled={action.pending} onClick={() => change("solve")}>{t(action.pending ? "Solving…" : "Solve schedule")}</button>}
+                disabled={action.pending || scheduling} onClick={() => change("solve")}>{t(action.pending ? "Solving…" : "Solve schedule")}</button>}
             {proposal.status === "PENDING_APPROVAL" && solved && preview.data && <button type="button" className={styles.govBtnPrimary}
                 disabled={action.pending} onClick={() => change("approve")}>{t(roadmap ? "Approve and apply schedule" : "Approve proposal")}</button>}
             {proposal.status === "APPROVED" && solved && preview.data && (!proposal.changesCommittedDeadline || consent.data?.confirmed) && <button type="button" className={styles.govBtnPrimary}
@@ -200,11 +242,17 @@ export default function ProjectPlanning({ workspaceId, projectId, workspace, rol
     const project = useResource(access ? path : null);
     const action = useAction();
     const [selected, setSelected] = useState(requestedProposal ?? null);
-    const proposal = selected ? plans.data?.find((row) => row.id === selected) : null;
+    const fromHistory = selected ? plans.data?.find((row) => row.id === selected) : null;
+    const trackingImport = fromHistory?.status === "DRAFT" && fromHistory.proposalPayload?.importedPlan === true;
+    const liveProposal = useResource(trackingImport ? path + "/plan-proposals/" + selected : null, {
+        interval: 2500, staleTime: 2000,
+    });
+    const proposal = liveProposal.data ?? fromHistory;
 
     function refresh() {
         plans.reload();
         project.reload();
+        liveProposal.reload();
     }
 
     function create(event) {
@@ -242,6 +290,7 @@ export default function ProjectPlanning({ workspaceId, projectId, workspace, rol
 
             {!access ? <p>{t("Planning access is restricted.")}</p> : (
                 <div className={styles.stack}>
+                    <ProjectPlanImport scope={path} onPrepared={(id) => { setSelected(id); refresh(); }} />
                     <ProjectRoadmap scope={path} canGenerate={access} onPrepared={(id) => { setSelected(id); refresh(); }} />
                     <ProjectAiAccess scope={path} />
                     {roles.includes("PM") && (

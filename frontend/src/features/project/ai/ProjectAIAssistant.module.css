@@ -625,3 +625,41 @@
         width: 100%;
     }
 }
+
+.indexPanel { min-width: 0; overflow-wrap: anywhere; font-size: 13px; }
+.indexPanel .railHead button { margin-inline-start: auto; }
+.indexPanel p, .indexPanel dl, .indexPanel dd { margin: 0; }
+.indexPanel p, .indexPanel time, .indexPanel dt { color: var(--muted); line-height: 1.55; }
+.indexPanel strong { color: var(--ink); }
+.indexPanel time { display: block; font-size: 12px; }
+.indexPanel progress { width: 100%; accent-color: var(--ai-strong); }
+.indexPanel :is(select, input[type="search"]) {
+    display: block;
+    padding: 8px;
+    width: 100%;
+    min-width: 0;
+    background: var(--tile);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    color: var(--ink);
+    font: inherit;
+}
+.indexPanel select { margin-top: 6px; }
+.indexPanel :focus-visible { outline: 2px solid var(--ai-ink); outline-offset: 2px; }
+.indexPanel dl { display: grid; gap: 6px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.indexPanel dl div { padding: 9px 11px; background: var(--tile); border-radius: 9px; }
+.indexPanel dl div:last-child { grid-column: 1 / -1; }
+.indexPanel dd { font-size: 17px; font-weight: 680; }
+.relations { display: grid; gap: 8px; min-width: 0; }
+.relations form { display: flex; gap: 6px; }
+.relations form button { flex: none; white-space: nowrap; }
+.relations ul { margin: 0; padding: 0; list-style: none; max-height: 220px; overflow: auto; }
+.relations li { padding-block: 8px; border-top: 1px solid var(--line); font-size: 12px; }
+
+.evidence { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.evidence summary { cursor: pointer; color: var(--ai-ink); }
+.evidence ul { padding-inline-start: 18px; line-height: 1.6; }
+.branchName { overflow-wrap: anywhere; font-weight: 650; }
+.indexPanel button { overflow-wrap: normal; }
+.indexPanel button:disabled { opacity: .6; cursor: default; }
+.indexPanel label { min-width: 0; }

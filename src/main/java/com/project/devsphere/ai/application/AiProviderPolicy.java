@@ -25,7 +25,7 @@ public class AiProviderPolicy {
     private static final List<String> PROVIDERS = List.of(
             "DEEPSEEK", "CODEX", "GEMINI", "CLAUDE", "CUSTOM", "VLLM_SELF_HOST");
     private static final Set<String> OPTIONS = Set.copyOf(PROVIDERS);
-    private static final int MAX_MODELS_PER_PROVIDER = 30;
+    private static final int MAX_MODELS_PER_PROVIDER = 100;
     private static final int MAX_MODEL_LENGTH = 140;
 
     public static final Map<String, List<String>> DEFAULT_MODELS = defaultModels();
@@ -52,12 +52,87 @@ public class AiProviderPolicy {
 
     private static Map<String, List<String>> defaultModels() {
         var map = new LinkedHashMap<String, List<String>>();
-        map.put("DEEPSEEK", List.of("deepseek-chat", "deepseek-reasoner"));
-        map.put("CODEX", List.of("gpt-4.1", "gpt-4o", "o4-mini", "gpt-5.3-codex"));
-        map.put("GEMINI", List.of("gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"));
-        map.put("CLAUDE", List.of("claude-sonnet-4-20250514", "claude-3-7-sonnet-latest", "claude-3-5-haiku-latest"));
+        map.put("DEEPSEEK", List.of(
+                "deepseek-coder",
+                "deepseek-v2.5",
+                "deepseek-flash",
+                "deepseek-v3",
+                "deepseek-r1",
+                "deepseek-chat",
+                "deepseek-reasoner"
+        ));
+        map.put("CODEX", List.of(
+                "gpt-3.5-turbo",
+                "gpt-4",
+                "gpt-4-turbo",
+                "gpt-4o-mini",
+                "gpt-4o",
+                "o1-mini",
+                "o1",
+                "o3-mini",
+                "gpt-4.1-nano",
+                "gpt-4.1-mini",
+                "gpt-4.1",
+                "o3",
+                "o3-pro",
+                "o4-mini",
+                "codex-mini-latest",
+                "gpt-5-nano",
+                "gpt-5-mini",
+                "gpt-5",
+                "gpt-5.1",
+                "gpt-5.1-codex-mini",
+                "gpt-5.1-codex",
+                "gpt-5.2",
+                "gpt-5.2-codex",
+                "gpt-5.3-codex"
+        ));
+        map.put("GEMINI", List.of(
+                "gemini-1.5-flash-8b",
+                "gemini-1.5-flash",
+                "gemini-1.5-pro",
+                "gemini-2.0-flash-lite",
+                "gemini-2.0-flash",
+                "gemini-2.5-flash-lite",
+                "gemini-2.5-flash",
+                "gemini-2.5-pro",
+                "gemini-3-flash-preview",
+                "gemini-3-pro-preview",
+                "gemini-3.1-pro-preview"
+        ));
+        map.put("CLAUDE", List.of(
+                "claude-3-haiku-20240307",
+                "claude-3-sonnet-20240229",
+                "claude-3-opus-20240229",
+                "claude-3-5-haiku-20241022",
+                "claude-3-5-haiku-latest",
+                "claude-3-5-sonnet-20241022",
+                "claude-3-5-sonnet-latest",
+                "claude-3-7-sonnet-20250219",
+                "claude-3-7-sonnet-latest",
+                "claude-sonnet-4-20250514",
+                "claude-opus-4-20250514",
+                "claude-opus-4-1-20250805",
+                "claude-haiku-4-5-20251001",
+                "claude-sonnet-4-5-20250929",
+                "claude-opus-4-5-20251101",
+                "claude-sonnet-4-6",
+                "claude-opus-4-6"
+        ));
         map.put("CUSTOM", List.of());
-        map.put("VLLM_SELF_HOST", List.of());
+        map.put("VLLM_SELF_HOST", List.of(
+                "mistralai/Mistral-7B-Instruct-v0.3",
+                "meta-llama/Llama-3.1-8B-Instruct",
+                "meta-llama/Llama-3.1-70B-Instruct",
+                "Qwen/Qwen2.5-Coder-7B-Instruct",
+                "Qwen/Qwen2.5-Coder-32B-Instruct",
+                "meta-llama/Llama-3.3-70B-Instruct",
+                "deepseek-ai/DeepSeek-R1-Distill-Qwen-32B",
+                "mistralai/Mistral-Small-24B-Instruct-2501",
+                "google/gemma-3-27b-it",
+                "Qwen/Qwen3-32B",
+                "Qwen/Qwen3-Coder-30B-A3B-Instruct"
+        ));
         return Collections.unmodifiableMap(map);
     }
 

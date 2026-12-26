@@ -8,6 +8,7 @@ import com.project.devsphere.operations.infrastructure.quartz.NightlyBackupCheck
 import com.project.devsphere.operations.infrastructure.quartz.OutboxAndEmailDispatchJob;
 import com.project.devsphere.operations.infrastructure.quartz.OverdueWorkItemScanJob;
 import com.project.devsphere.operations.infrastructure.quartz.ProjectInvitationMailDispatchJob;
+import com.project.devsphere.operations.infrastructure.quartz.ScheduleSolveDispatchJob;
 import com.project.devsphere.operations.infrastructure.quartz.QuartzJobManagementService;
 import com.project.devsphere.operations.infrastructure.quartz.QuartzSchedulerConfig;
 import com.project.devsphere.operations.infrastructure.quartz.WebhookRetryJob;
@@ -84,13 +85,13 @@ class QuartzSchedulerIntegrationTest {
     }
 
     @Test
-    void schedulerStartsWithSixCronJobsAndSeparateInvitationDispatch() throws Exception {
+    void schedulerStartsWithCronJobsAndSeparateQueueDispatchers() throws Exception {
         assertThat(scheduler.isStarted()).isTrue();
         assertThat(scheduler.isInStandbyMode()).isFalse();
-        assertThat(management.status().jobCount()).isEqualTo(7);
+        assertThat(management.status().jobCount()).isEqualTo(8);
         assertThat(QuartzSchedulerConfig.JOB_NAMES).containsExactlyInAnyOrder(
                 OverdueWorkItemScanJob.NAME, WebhookRetryJob.NAME, OutboxAndEmailDispatchJob.NAME,
-                ProjectInvitationMailDispatchJob.NAME, GitHubBackfillSyncJob.NAME,
+                ProjectInvitationMailDispatchJob.NAME, ScheduleSolveDispatchJob.NAME, GitHubBackfillSyncJob.NAME,
                 DailyReportScheduleJob.NAME, NightlyBackupCheckJob.NAME);
 
         for (String jobName : QuartzSchedulerConfig.JOB_NAMES) {
@@ -99,7 +100,7 @@ class QuartzSchedulerIntegrationTest {
             assertThat(detail.isDurable()).isTrue();
             assertThat(detail.isConcurrentExecutionDisallowed()).as("%s disallows concurrency", jobName).isTrue();
             List<? extends Trigger> triggers = scheduler.getTriggersOfJob(detail.getKey());
-            if (ProjectInvitationMailDispatchJob.NAME.equals(jobName)) {
+            if (ProjectInvitationMailDispatchJob.NAME.equals(jobName) || ScheduleSolveDispatchJob.NAME.equals(jobName)) {
                 assertThat(triggers).singleElement().isInstanceOf(SimpleTrigger.class);
                 SimpleTrigger interval = (SimpleTrigger) triggers.getFirst();
                 assertThat(interval.getRepeatInterval()).isEqualTo(Duration.ofSeconds(5).toMillis());

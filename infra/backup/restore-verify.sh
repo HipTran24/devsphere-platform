@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Production PostgreSQL automated restore and integrity verification script.
 # Decrypts an AES-256 encrypted dump, verifies SHA-256 integrity, creates an isolated
-# temporary database, performs full restore, and verifies the V010 through V021 schema,
+# temporary database, performs full restore, and verifies the V010 through V022 schema,
 # measures Recovery Time Objective (RTO), and cleans up all temporary resources.
 #
 # Usage:
@@ -136,13 +136,13 @@ fi
 # Integrity Checks
 log "Running schema and data integrity checks on ${VERIFY_DB}..."
 
-SCHEMA_QUERY="SELECT count(*) || ':' || count(*) FILTER (WHERE table_name = 'project_invitations') || ':' || count(*) FILTER (WHERE table_name IN ('project_ai_access', 'project_ai_roadmaps', 'project_ai_roadmap_proposals')) || ':' || count(*) FILTER (WHERE table_name IN ('ai_provider_policy','user_ai_connections','project_ai_preferences')) FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name <> 'flyway_schema_history';"
+SCHEMA_QUERY="SELECT count(*) || ':' || count(*) FILTER (WHERE table_name = 'project_invitations') || ':' || count(*) FILTER (WHERE table_name IN ('project_ai_access', 'project_ai_roadmaps', 'project_ai_roadmap_proposals')) || ':' || count(*) FILTER (WHERE table_name IN ('ai_provider_policy','user_ai_connections','project_ai_preferences')) || ':' || count(*) FILTER (WHERE table_name IN ('ai_source_scans','ai_source_heads','ai_source_graphs')) FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name <> 'flyway_schema_history';"
 if [[ "${PG_MODE}" == "local" ]]; then
   SCHEMA_STATUS="$(PGPASSWORD="${PGPASSWORD}" psql -h "${PGHOST}" -p "${PGPORT}" -U "${DB_USER}" -d "${VERIFY_DB}" -t -A -c "${SCHEMA_QUERY}")"
 else
   SCHEMA_STATUS="$(docker exec -i -e PGPASSWORD "${PG_CONTAINER}" psql -U "${DB_USER}" -d "${VERIFY_DB}" -t -A -c "${SCHEMA_QUERY}")"
 fi
-IFS=':' read -r TABLE_COUNT INVITATION_TABLE_COUNT AI_TABLE_COUNT PROVIDER_TABLE_COUNT <<< "${SCHEMA_STATUS}"
+IFS=':' read -r TABLE_COUNT INVITATION_TABLE_COUNT AI_TABLE_COUNT PROVIDER_TABLE_COUNT INDEX_TABLE_COUNT <<< "${SCHEMA_STATUS}"
 log "Restored base tables in public schema (excluding Flyway history): ${TABLE_COUNT}"
 
 FLYWAY_QUERY="SELECT version || ':' || success FROM flyway_schema_history ORDER BY installed_rank DESC LIMIT 1;"
@@ -181,12 +181,17 @@ case "${FLYWAY_STATUS}" in
     log "Verified public.project_invitations and all three project AI tables"
     ;;
   020:t|020:true|20:t|20:true|021:t|021:true|21:t|21:true)
-    [[ "${TABLE_COUNT}" == "43" && "${PROVIDER_TABLE_COUNT}" == "3" ]] || die "Restore verification FAILED: V020+ requires 43 tables including AI provider controls"
+    [[ "${TABLE_COUNT}" == "43" && "${PROVIDER_TABLE_COUNT}" == "3" ]] || die "Restore verification FAILED: V020 and V021 require 43 tables including AI provider controls"
     [[ "${INVITATION_TABLE_COUNT}" == "1" && "${AI_TABLE_COUNT}" == "3" ]] || die "Restore verification FAILED: missing project invitations or AI tables"
     log "Verified public.project_invitations and all three project AI tables plus AI provider controls"
     ;;
+  022:t|022:true|22:t|22:true)
+    [[ "${TABLE_COUNT}" == "46" && "${INDEX_TABLE_COUNT}" == "3" ]] || die "Restore verification FAILED: V022 requires 46 tables including all three repository index tables"
+    [[ "${INVITATION_TABLE_COUNT}" == "1" && "${AI_TABLE_COUNT}" == "3" && "${PROVIDER_TABLE_COUNT}" == "3" ]] || die "Restore verification FAILED: missing project invitations or AI tables"
+    log "Verified public.project_invitations and all three project AI tables plus AI provider controls and all three repository index tables"
+    ;;
   *)
-    die "Restore verification FAILED: Expected successful Flyway V010 through V021 (found ${FLYWAY_STATUS})"
+    die "Restore verification FAILED: Expected successful Flyway V010 through V022 (found ${FLYWAY_STATUS})"
     ;;
 esac
 

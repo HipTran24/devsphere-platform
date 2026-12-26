@@ -172,8 +172,8 @@ class PlanProposalServiceTest {
         assertThat(res).isNotNull();
         // Verify Phase 1 update: update payload, solver_details, assumptions
         verify(jdbcTemplate).update(contains("SET proposal_payload = ?::jsonb"), anyString(), anyString(), anyString(), eq(proposalId), eq(projectId));
-        // Verify Phase 2 update: update solver_status = OPTIMAL
-        verify(jdbcTemplate).update(contains("SET solver_status = ?"), eq("OPTIMAL"), eq(proposalId), eq(projectId));
+        // Verify Phase 2 update: update solver_status = OPTIMAL (not an imported roadmap plan, so readyForReview=false)
+        verify(jdbcTemplate).update(contains("SET solver_status = ?"), eq("OPTIMAL"), eq(false), eq(proposalId), eq(projectId));
         // Verify entityManager.clear() was invoked
         verify(entityManager).clear();
     }

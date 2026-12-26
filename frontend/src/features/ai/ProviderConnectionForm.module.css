@@ -19,35 +19,51 @@
 }
 .check { position: absolute; top: 7px; right: 7px; color: var(--action-accent); pointer-events: none; }
 .inputs { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 14px; }
-.inputs label { display: grid; grid-template-columns: minmax(0,1fr); min-width: 0; gap: 6px; font-weight: 600; }
-.inputs label:last-child, .inputs label:first-child:nth-last-child(4) { grid-column: 1 / -1; }
+.inputs label, .field { display: grid; grid-template-columns: minmax(0,1fr); min-width: 0; gap: 6px; font-weight: 600; }
+.inputs > :last-child, .inputs > :first-child:nth-last-child(4) { grid-column: 1 / -1; }
 .inputs input {
     padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line-control, var(--line-subtle));
     background: var(--surface-inset); color: var(--text-main); font: inherit; font-weight: 400;
     min-height: 44px; min-width: 0; width: 100%;
 }
 .inputs input[readonly] { color: var(--text-muted); background: var(--surface-raised); }
+.combobox { position: relative; display: flex; align-items: center; min-width: 0; }
+.combobox[data-has-toggle="true"] input { padding-inline-end: 38px; }
+.comboboxToggle {
+    appearance: none; position: absolute; inset-inline-end: 5px;
+    display: inline-grid; place-items: center;
+    width: 32px; height: 32px; min-height: 32px; padding: 0;
+    border: 0; border-radius: 6px; background: transparent;
+    color: var(--text-muted); cursor: pointer;
+}
+.comboboxToggle:hover { background: var(--surface-hover); color: var(--text-main); }
+.comboboxToggle[data-open="true"] svg { transform: rotate(180deg); color: var(--action-accent); }
+.comboboxMenu {
+    position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 40;
+    margin: 0; padding: 5px; list-style: none;
+    max-height: 248px; overflow-y: auto; overscroll-behavior: contain;
+    border-radius: 10px; border: 1px solid var(--line-control, var(--line-subtle));
+    background: var(--surface-panel, #171716); color: var(--text-main);
+    box-shadow: 0 14px 32px rgb(0 0 0 / 28%);
+    display: grid; gap: 2px; font-weight: 500;
+}
+.comboboxOption {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    min-height: 34px; padding: 7px 10px; border-radius: 7px;
+    font-size: 13px; cursor: pointer; user-select: none; overflow-wrap: anywhere;
+}
+.comboboxOption:hover, .comboboxOption[data-highlighted="true"] {
+    background: var(--surface-hover);
+}
+.comboboxOption[aria-selected="true"] {
+    background: color-mix(in srgb, var(--action-accent) 12%, var(--surface-panel));
+    color: var(--action-accent); font-weight: 650;
+}
+.comboboxCheck { flex: none; color: var(--action-accent); }
 .fields :is(input, button):focus-visible, .option:has(:focus-visible) {
     outline: 2px solid var(--focus-ring-color, var(--action-accent)); outline-offset: 3px;
 }
 .fields .hint { margin: -5px 0 0; font-size: 13px; line-height: 1.5; color: var(--text-muted); }
-.modelPresets {
-    display: grid; gap: 7px; padding: 10px 12px; border-radius: 10px;
-    border: 1px solid var(--line-subtle); background: var(--surface-inset);
-}
-.modelPresetsLabel { font-size: 12px; font-weight: 650; color: var(--text-muted); }
-.modelChips { display: flex; flex-wrap: wrap; gap: 6px; }
-.modelChip {
-    appearance: none; display: inline-flex; align-items: center; padding: 5px 10px; min-height: 30px;
-    border-radius: 999px; border: 1px solid var(--line-control, var(--line-subtle));
-    background: var(--surface-panel); color: var(--text-main);
-    font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
-}
-.modelChip:hover { border-color: var(--action-accent); }
-.modelChip[aria-pressed="true"] {
-    background: color-mix(in srgb, var(--action-accent) 14%, var(--surface-panel));
-    border-color: var(--action-accent); color: var(--action-accent);
-}
 .actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .actions button {
     display: inline-flex; align-items: center; justify-content: center; gap: 7px;
@@ -66,6 +82,7 @@
 }
 @media (prefers-reduced-motion: no-preference) {
     .option { transition: border-color .14s, background-color .14s; }
+    .comboboxToggle svg { transition: transform .15s ease; }
 }
 .providerSummary { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 10px; }
 .providerSummary h2 { font-weight: 600; font-size: 15px; margin: 0; }

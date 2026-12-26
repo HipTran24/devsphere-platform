@@ -1,0 +1,166 @@
+# DevSphere 6 GB RAM / 4 vCPU VPS override (layered on top of compose.prod.yaml).
+#
+#   docker compose -f compose.prod.yaml -f compose.vps.yaml --env-file .env up -d
+#   ./infra/aws/deploy.sh --vps
+#
+# Right-sizes memory limits for a 6 GB RAM VPS (~3.2-4.2 GB active footprint)
+# and moves optional observability services (prometheus, loki, alloy, grafana)
+# behind the `monitoring` profile so they can be enabled on demand:
+#   docker compose -f compose.prod.yaml -f compose.vps.yaml --env-file .env --profile monitoring up -d
+
+services:
+  postgres:
+    command:
+      - postgres
+      - -c
+      - shared_buffers=256MB
+      - -c
+      - effective_cache_size=512MB
+      - -c
+      - work_mem=4MB
+      - -c
+      - maintenance_work_mem=64MB
+      - -c
+      - max_connections=80
+    deploy:
+      resources:
+        limits:
+          cpus: "1.5"
+          memory: 1g
+
+  redis:
+    command:
+      - sh
+      - -c
+      - exec redis-server --requirepass "$$REDIS_PASSWORD" --appendonly yes --maxmemory 128mb --maxmemory-policy allkeys-lru
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256m
+
+  clamav:
+    environment:
+      # Disable concurrent DB reload so clamd does not temporarily double RAM (~2.6 GB) on a 6 GB VPS.
+      CLAMD_CONF_ConcurrentDatabaseReload: "no"
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1600m
+
+  backend:
+    environment:
+      - JAVA_OPTS=${JAVA_OPTS:--Xms384m -Xmx1400m -XX:+UseG1GC -XX:+ExitOnOutOfMemoryError -Dmanagement.metrics.distribution.percentiles-histogram.http.server.requests=true}
+      - DATABASE_POOL_SIZE=${DATABASE_POOL_SIZE:-15}
+      - SOLVER_MAX_CONCURRENT_GLOBAL=${SOLVER_MAX_CONCURRENT_GLOBAL:-2}
+      - SOLVER_MAX_CONCURRENT_PER_PROJECT=${SOLVER_MAX_CONCURRENT_PER_PROJECT:-1}
+    deploy:
+      resources:
+        limits:
+          cpus: "2.5"
+          memory: 2g
+
+  frontend:
+    environment:
+      NODE_OPTIONS: "--max-old-space-size=384"
+    deploy:
+      resources:
+        limits:
+          cpus: "0.75"
+          memory: 512m
+
+  nginx:
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 128m
+
+  prometheus:
+    profiles: ["monitoring"]
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 512m
+
+  loki:
+    profiles: ["monitoring"]
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 512m
+
+  alloy:
+    profiles: ["monitoring"]
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 256m
+
+  grafana:
+    profiles: ["monitoring"]
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 384m
+
+  # Optional self-hosted S3-compatible object storage (enable with COMPOSE_PROFILES=minio or --profile minio).
+  # Stays private on internal_net; Nginx proxies signed /devsphere-attachments/ requests over HTTPS.
+  minio:
+    image: minio/minio:RELEASE.2025-04-22T22-12-26Z
+    container_name: devsphere-minio
+    profiles: ["minio"]
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    command: ["server", "/data", "--address", ":9000"]
+    environment:
+      MINIO_ROOT_USER: ${AWS_ACCESS_KEY_ID:-}
+      MINIO_ROOT_PASSWORD: ${AWS_SECRET_ACCESS_KEY:-}
+      MINIO_REGION_NAME: ${AWS_REGION:-us-east-1}
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9000/minio/health/live || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256m
+    networks:
+      - internal_net
+
+  minio-init:
+    image: minio/mc:RELEASE.2025-04-16T18-13-26Z
+    container_name: devsphere-minio-init
+    profiles: ["minio"]
+    restart: "no"
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      S3_BUCKET: ${S3_BUCKET:-devsphere-attachments}
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        mc alias set local http://minio:9000 "$$AWS_ACCESS_KEY_ID" "$$AWS_SECRET_ACCESS_KEY" &&
+        mc mb --ignore-existing "local/$$S3_BUCKET"
+    networks:
+      - internal_net
+
+volumes:
+  minio-data:

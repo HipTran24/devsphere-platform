@@ -1,6 +1,8 @@
 package com.project.devsphere.identity.infrastructure.mail;
 
 import com.project.devsphere.identity.domain.VerificationCodeCrypto;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -17,6 +19,8 @@ import java.util.UUID;
 @Component
 @EnableScheduling
 public class VerificationMailWorker {
+
+    private static final Logger log = LoggerFactory.getLogger(VerificationMailWorker.class);
 
     private static final String CLEANUP_SQL = """
         UPDATE background_jobs
@@ -183,6 +187,7 @@ public class VerificationMailWorker {
                   AND locked_by = ? AND locked_until > clock_timestamp()
                 """, job.id(), owner);
         } catch (MailException ex) {
+            logMailFailure(job, ex);
             if (job.attempts() < 5) {
                 int retryDelaySec = Math.min(60, job.attempts() * 10);
                 jdbcTemplate.update("""
@@ -260,6 +265,7 @@ public class VerificationMailWorker {
                   AND locked_by = ? AND locked_until > clock_timestamp()
                 """, job.id(), owner);
         } catch (MailException ex) {
+            logMailFailure(job, ex);
             if (job.attempts() < 5) {
                 int retryDelaySec = Math.min(60, job.attempts() * 10);
                 jdbcTemplate.update("""
@@ -290,6 +296,21 @@ public class VerificationMailWorker {
             WHERE id = ? AND status = 'RUNNING' AND job_kind = ?
               AND locked_by = ? AND locked_until > clock_timestamp()
             """, errorCode, jobId, jobKind, owner);
+    }
+
+    private static void logMailFailure(ClaimedJob job, MailException ex) {
+        Throwable root = ex;
+        while (root.getCause() != null && root.getCause() != root) {
+            root = root.getCause();
+        }
+        String rawMessage = root.getMessage();
+        String sanitized = rawMessage == null ? "" : rawMessage.replaceAll("[\\r\\n\\t]+", " ").strip();
+        if (sanitized.length() > 160) {
+            sanitized = sanitized.substring(0, 160);
+        }
+        log.warn("OTP mail delivery failed (jobId={}, kind={}, attempt={}/5, errorType={}, rootCause={}, detail={})",
+                job.id(), job.jobKind(), job.attempts(), ex.getClass().getSimpleName(),
+                root.getClass().getSimpleName(), sanitized);
     }
 
     private static UUID parseCanonicalUuid(String s) {

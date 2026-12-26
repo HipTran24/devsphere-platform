@@ -26,6 +26,7 @@ import { useLocale } from "../../appearance/LocaleProvider";
 import { avatarInitials } from "../../../lib/avatar";
 import { policyErrors, RequestAiPermission } from "./ProjectAiAccess";
 import { displayDate, projectToolsPath } from "../tools/tools-api";
+import RepositoryIndexPanel, { sourceErrors } from "./RepositoryIndexPanel";
 import styles from "./ProjectAIAssistant.module.css";
 
 const STARTER_PROMPTS = [
@@ -56,15 +57,6 @@ const ERROR_MESSAGES = {
     503: "ProjectAI is unavailable. Check the AI connection selected for this project.",
 };
 
-const SOURCE_ERRORS = {
-    SOURCE_TOO_LARGE: "This repository is too large to analyze in source mode.",
-    SOURCE_EMPTY: "The connected repository has no readable source files.",
-    SOURCE_UNAVAILABLE: "Could not read source from the connected GitHub repository.",
-    SOURCE_UNVERIFIED: "Verify the GitHub App connection before reading private source.",
-    SOURCE_BUSY: "Other repositories are being indexed. Try again shortly.",
-    SOURCE_CONNECTION_CHANGED: "The repository connection changed. Try again.",
-};
-
 export default function ProjectAIAssistant({ workspaceId, projectId, project, currentUserName, sectionLinks = {} }) {
     const { locale, t } = useLocale();
     const endpoint = `${projectToolsPath(workspaceId, projectId)}/ai/chat/messages`;
@@ -72,6 +64,8 @@ export default function ProjectAIAssistant({ workspaceId, projectId, project, cu
     const [loading, setLoading] = useState(true);
     const [loadError, setLoadError] = useState("");
     const [draft, setDraft] = useState("");
+    const [compareBranches, setCompareBranches] = useState(false);
+    const [branch, setBranch] = useState("");
     const [useRepositorySource, setUseRepositorySource] = useState(false);
     const [pendingQuestion, setPendingQuestion] = useState("");
     const [sendError, setSendError] = useState("");
@@ -135,7 +129,9 @@ export default function ProjectAIAssistant({ workspaceId, projectId, project, cu
         try {
             const turn = await apiFetch(endpoint, {
                 method: "POST",
-                body: { body: question, locale, ...(useRepositorySource && { useRepositorySource: true }) },
+                body: { body: question, locale, ...(useRepositorySource && {
+                    useRepositorySource: true, ...(branch && { branch }), ...(compareBranches && { compareBranches }),
+                }) },
                 signal: controller.signal,
                 cache: "no-store",
                 redirect: "error",
@@ -150,7 +146,7 @@ export default function ProjectAIAssistant({ workspaceId, projectId, project, cu
         } catch (error) {
             if (!controller.signal.aborted) {
                 setSendError((error?.code === "AI_ACCESS_REQUIRED" && "Repository access is required for a full scan.")
-                    || policyErrors[error?.code] || SOURCE_ERRORS[error?.code]
+                    || policyErrors[error?.code] || sourceErrors[error?.code]
                     || (useRepositorySource && error?.status === 404 && "Connect a GitHub repository in this project first.")
                     || ERROR_MESSAGES[error?.status] || "Analysis failed. Please try again.");
                 setNeedsSourceAccess(error?.code === "AI_ACCESS_REQUIRED");
@@ -323,6 +319,13 @@ export default function ProjectAIAssistant({ workspaceId, projectId, project, cu
                                                             omitted: message.repositorySource.omittedFiles },
                                                     )}</p>
                                                 )}
+                                                {message.repositorySource?.evidence?.length > 0 && (
+                                                    <details className={styles.evidence}>
+                                                        <summary>{t("Source ranges provided to AI")}</summary>
+                                                        <ul>{message.repositorySource.evidence.map(({ path, startLine, endLine }) =>
+                                                            <li key={path}>{path}:{startLine}–{endLine}</li>)}</ul>
+                                                    </details>
+                                                )}
                                                 {isAi && <CopyAnswer text={message.body} />}
                                             </div>
                                             {!isAi && (
@@ -415,8 +418,8 @@ export default function ProjectAIAssistant({ workspaceId, projectId, project, cu
                             </div>
                             <label className={styles.sourceToggle}>
                                 <input type="checkbox" checked={useRepositorySource} disabled={Boolean(pendingQuestion)}
-                                    onChange={(event) => setUseRepositorySource(event.target.checked)} />
-                                {t("Search the connected repository")}
+                                    onChange={(event) => { setUseRepositorySource(event.target.checked); setBranch(""); setCompareBranches(false); }} />
+                                {t("Search the connected repository")}{branch && <span className={styles.branchName}>{branch}</span>}
                             </label>
                             <p className={styles.composerHint}>{t(useRepositorySource
                                 ? "Relevant source excerpts go to the selected AI provider. Source answers stay in this view."
@@ -426,6 +429,13 @@ export default function ProjectAIAssistant({ workspaceId, projectId, project, cu
                 </section>
 
                 <aside className={styles.rail} aria-label={t("AI capabilities")}>
+                    {useRepositorySource && <RepositoryIndexPanel key={endpoint} scope={projectToolsPath(workspaceId, projectId)}
+                        compare={compareBranches} onCompare={setCompareBranches}
+                        branch={branch} onBranch={setBranch} disabled={Boolean(pendingQuestion)}
+                        onReview={(question) => {
+                            setDraft((current) => [current, question].filter(Boolean).join("\n"));
+                            composerRef.current?.focus();
+                        }} />}
                     <section className={styles.railCard}>
                         <div className={styles.railHead}>
                             <Layers size={16} aria-hidden="true" />

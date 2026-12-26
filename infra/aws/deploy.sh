@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Build, roll out, verify, and roll back the DevSphere production stack on the EC2 host.
+# Build, roll out, verify, and roll back the DevSphere production stack on EC2 or a Linux VPS.
 #
-#   infra/aws/deploy.sh [--pull] [--from-secrets-manager [id]] [--published | --skip-build] [--rollback]
+#   infra/aws/deploy.sh [--vps] [--pull] [--from-secrets-manager [id]] [--published | --skip-build] [--rollback]
 #
+#   --vps                         layer compose.vps.yaml (6 GB RAM / 4 vCPU tuning; optional monitoring profile)
 #   --pull                        git pull --ff-only before building
 #   --from-secrets-manager [id]   render .env from AWS Secrets Manager (uses id or SECRETS_MANAGER_SECRET_ID;
 #                                 validates keys/values and writes atomically with mode 600)
@@ -31,6 +32,10 @@ HEALTH_TIMEOUT_SECONDS="${HEALTH_TIMEOUT_SECONDS:-300}"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --vps)
+      COMPOSE=(docker compose -f "${ROOT_DIR}/compose.prod.yaml" -f "${ROOT_DIR}/compose.vps.yaml" --env-file "${ENV_FILE}")
+      shift
+      ;;
     --pull)
       PULL=1
       shift
@@ -427,7 +432,8 @@ fi
 
 log "Checking required variables"
 REQUIRED=(MIGRATION_PASSWORD DATABASE_PASSWORD REDIS_PASSWORD AUTH_SESSION_SIGNING_KEY
-          AI_SECRET_ENCRYPTION_KEY AWS_REGION S3_BUCKET NGINX_SERVER_NAME GRAFANA_ADMIN_PASSWORD BACKUP_ENCRYPTION_KEY)
+          AI_SECRET_ENCRYPTION_KEY AWS_REGION S3_BUCKET NGINX_SERVER_NAME GRAFANA_ADMIN_PASSWORD
+          BACKUP_ENCRYPTION_KEY)
 MISSING=()
 for key in "${REQUIRED[@]}"; do
   value="$(read_env_value "${ENV_FILE}" "${key}")"

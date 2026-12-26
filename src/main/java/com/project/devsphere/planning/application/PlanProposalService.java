@@ -369,11 +369,21 @@ public class PlanProposalService {
             }
 
             var roadmap = roadmapSchedule == null ? null : roadmapSchedule.link(projectId, proposalId);
+            Map<String, Object> originalPayload = proposal.getProposalPayload() != null
+                    ? new LinkedHashMap<>(proposal.getProposalPayload())
+                    : new LinkedHashMap<>();
+            boolean imported = roadmap != null && Boolean.TRUE.equals(originalPayload.get("importedPlan"));
             String timezoneStr = getProjectTimezone(projectId);
             ZoneId zone = ZoneId.of(timezoneStr);
             LocalDate horizonStart = request.horizonStart() != null ? request.horizonStart() : LocalDate.now(zone);
             if (roadmap != null) horizonStart = roadmapSchedule.earliestPhaseStart(roadmap, horizonStart, zone);
-            LocalDate horizonEnd = request.horizonEnd() != null ? request.horizonEnd() : horizonStart.plusDays(90);
+            if (imported) {
+                LocalDate plannedStart = jdbcTemplate.queryForObject(
+                        "SELECT planned_start FROM projects WHERE id = ?", LocalDate.class, projectId);
+                if (plannedStart != null && plannedStart.isAfter(horizonStart)) horizonStart = plannedStart;
+            }
+            LocalDate horizonEnd = request.horizonEnd() != null ? request.horizonEnd()
+                    : horizonStart.plusDays(imported ? 365 : 90);
             if (roadmap != null) {
                 LocalDate approvedDeadline = jdbcTemplate.queryForObject(
                         "SELECT committed_deadline FROM projects WHERE id = ?", LocalDate.class, projectId);
@@ -391,10 +401,10 @@ public class PlanProposalService {
                     : 30;
 
             ResourceCapacitySnapshot capacitySnapshot = capacitySnapshotReader.read(projectId, horizonStart, horizonEnd);
-            Map<String, Object> originalPayload = proposal.getProposalPayload() != null
-                    ? new LinkedHashMap<>(proposal.getProposalPayload())
-                    : new LinkedHashMap<>();
-            if (roadmap != null) roadmapSchedule.recommend(projectId, originalPayload, capacitySnapshot, horizonStart, horizonEnd);
+            // The whole-plan solve chooses among eligible people using the actual calendars and dependencies.
+            if (roadmap != null && !imported) {
+                roadmapSchedule.recommend(projectId, originalPayload, capacitySnapshot, horizonStart, horizonEnd);
+            }
             List<Object> assumptions = proposal.getAssumptions() != null
                     ? new ArrayList<>(proposal.getAssumptions())
                     : List.of();
@@ -444,11 +454,11 @@ public class PlanProposalService {
         solverDetails.put("details", solverResult.diagnostics().details());
 
         PlanProposal.SolverStatus targetSolverStatus = PlanProposal.SolverStatus.valueOf(solverResult.status().name());
-        if (roadmapSchedule != null && (targetSolverStatus == PlanProposal.SolverStatus.FEASIBLE
-                || targetSolverStatus == PlanProposal.SolverStatus.OPTIMAL)
-                && roadmapSchedule.link(projectId, proposalId) != null) {
-            roadmapSchedule.previewSprints(projectId, updatedPayload);
-        }
+        boolean feasible = targetSolverStatus == PlanProposal.SolverStatus.FEASIBLE
+                || targetSolverStatus == PlanProposal.SolverStatus.OPTIMAL;
+        boolean reviewRoadmap = feasible && roadmapSchedule != null && roadmapSchedule.link(projectId, proposalId) != null;
+        if (reviewRoadmap) roadmapSchedule.previewSprints(projectId, updatedPayload);
+        boolean readyForReview = reviewRoadmap && Boolean.TRUE.equals(updatedPayload.get("importedPlan"));
 
         String payloadJson;
         String detailsJson;
@@ -496,14 +506,17 @@ public class PlanProposalService {
                     projectId
             );
 
-            // Phase 2: Update solver_status = targetSolverStatus (trigger does NOT reset on solver_status alone)
+            // The payload trigger resets the proposal to DRAFT. Publish a complete imported
+            // schedule for PM approval in the same transaction as the solver status.
             jdbcTemplate.update("""
                     UPDATE plan_proposals
                     SET solver_status = ?,
+                        status = CASE WHEN ? THEN 'PENDING_APPROVAL' ELSE status END,
                         updated_at = clock_timestamp()
                     WHERE id = ? AND project_id = ?
                     """,
                     targetSolverStatus.name(),
+                    readyForReview,
                     proposalId,
                     projectId
             );

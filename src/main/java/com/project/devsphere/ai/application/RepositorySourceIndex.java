@@ -10,6 +10,9 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.Map;
+import java.util.LinkedHashMap;
+import java.util.HashSet;
 import java.util.regex.Pattern;
 import java.util.zip.ZipInputStream;
 
@@ -19,7 +22,7 @@ final class RepositorySourceIndex {
     private static final int MAX_EXPANDED_BYTES = 48 * 1024 * 1024;
     private static final int MAX_INDEX_CHARS = 12 * 1024 * 1024;
     private static final int MAX_ENTRIES = 12_000;
-    private static final int MAX_EXCERPTS = 8;
+    private static final int MAX_EXCERPTS = 14;
     private static final int MAX_EXCERPT_CHARS = 2_000;
     private static final Set<String> GENERATED = Set.of("node_modules", ".git", ".next", "target", "dist", "vendor",
             "coverage", ".venv", "__pycache__", ".gradle", "bower_components", ".cache");
@@ -34,15 +37,15 @@ final class RepositorySourceIndex {
             "(?i)-----BEGIN .*PRIVATE KEY|(?:xox[baprs]-|AIza|rk_live_|sk_live_)[\\w-]{10,}");
 
     record Excerpt(String path, int startLine, int endLine, String text) {}
-    private record SourceFile(String path, String text, String lowerPath, String lowerText) {}
+    record SourceFile(String path, String text, String lowerPath, String lowerText) {}
     private record Match(SourceFile file, int score, int anchor) {}
 
     private final List<SourceFile> files;
-    private final int omittedFiles;
+    private final RepositoryGraph graph;
 
-    private RepositorySourceIndex(List<SourceFile> files, int omittedFiles) {
+    private RepositorySourceIndex(List<SourceFile> files, Map<String, Integer> exclusions) {
         this.files = List.copyOf(files);
-        this.omittedFiles = omittedFiles;
+        this.graph = RepositoryGraph.build(files, Map.copyOf(exclusions));
     }
 
     static RepositorySourceIndex read(byte[] archive) {
@@ -50,7 +53,7 @@ final class RepositorySourceIndex {
         int expanded = 0;
         int chars = 0;
         int entries = 0;
-        int omitted = 0;
+        var exclusions = new LinkedHashMap<String, Integer>();
         byte[] buffer = new byte[8192];
         try (var zip = new ZipInputStream(new ByteArrayInputStream(archive))) {
             for (var entry = zip.getNextEntry(); entry != null; entry = zip.getNextEntry()) {
@@ -67,12 +70,12 @@ final class RepositorySourceIndex {
                     if (file != null && fileSize <= MAX_FILE_BYTES) file.write(buffer, 0, read);
                 }
                 if (file == null || fileSize > MAX_FILE_BYTES) {
-                    omitted++;
+                    exclusions.merge(file == null ? "excludedPath" : "oversized", 1, Integer::sum);
                     continue;
                 }
                 String text = decode(file.toByteArray());
                 if (text == null || text.isBlank()) {
-                    omitted++;
+                    exclusions.merge(text == null ? "binaryOrSensitive" : "empty", 1, Integer::sum);
                     continue;
                 }
                 chars += text.length();
@@ -83,7 +86,7 @@ final class RepositorySourceIndex {
             throw AiException.unprocessable("SOURCE_ARCHIVE_INVALID", "Could not read the repository archive.");
         }
         if (files.isEmpty()) throw AiException.unprocessable("SOURCE_EMPTY", "The repository contains no readable source.");
-        return new RepositorySourceIndex(files, omitted);
+        return new RepositorySourceIndex(files, exclusions);
     }
 
     private static AiException tooLarge() {
@@ -95,6 +98,7 @@ final class RepositorySourceIndex {
         if (root < 0 || root == archivePath.length() - 1 || archivePath.length() > 500
                 || archivePath.indexOf('\\') >= 0 || archivePath.codePoints().anyMatch(Character::isISOControl)) return null;
         String path = archivePath.substring(root + 1);
+        if (!path.equals(ProjectAiContext.redactSensitive(path))) return null;
         String[] parts = path.toLowerCase(Locale.ROOT).split("/", -1);
         for (String part : parts) {
             if (part.isBlank() || part.equals("..") || part.equals(".") || GENERATED.contains(part) || PRIVATE.contains(part)) {
@@ -111,7 +115,7 @@ final class RepositorySourceIndex {
         for (byte value : bytes) if (value == 0) return null;
         try {
             String text = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString();
-            if (CREDENTIAL.matcher(text).find()) return null;
+            if (CREDENTIAL.matcher(text).find() || text.startsWith("version https://git-lfs.github.com/spec/v1")) return null;
             var safe = new StringBuilder(text.length());
             text.lines().forEach(line -> safe.append(ProjectAiContext.redactSensitive(line)).append('\n'));
             return safe.toString();
@@ -120,8 +124,9 @@ final class RepositorySourceIndex {
         }
     }
 
+    RepositoryGraph graph() { return graph; }
     int indexedFiles() { return files.size(); }
-    int omittedFiles() { return omittedFiles; }
+    int omittedFiles() { return graph.excluded(); }
 
     List<Excerpt> find(String question) {
         String query = question.toLowerCase(Locale.ROOT);
@@ -147,9 +152,42 @@ final class RepositorySourceIndex {
             if (score == 0 && (name.equals("readme.md") || name.equals("package.json") || name.equals("pom.xml"))) score = 1;
             if (score > 0) matches.add(new Match(file, score, anchor));
         }
-        return matches.stream().sorted(Comparator.comparingInt(Match::score).reversed()
-                        .thenComparing(match -> match.file().path()))
-                .limit(MAX_EXCERPTS).map(RepositorySourceIndex::excerpt).toList();
+        matches.sort(Comparator.comparingInt(Match::score).reversed()
+                .thenComparing(match -> match.file().path()));
+        // Reserve room for related declarations, callers and representative files in broad reviews.
+        var chosen = new LinkedHashMap<String, Match>();
+        boolean review = query.matches("(?s).*(overview|architecture|whole repo|entire|review|tổng thể|toàn bộ|kiến trúc|đánh giá).*");
+        matches.stream().limit(review ? 4 : 8).forEach(m -> chosen.put(m.file().path(), m));
+        var seeds = new HashSet<>(chosen.keySet());
+        var byPath = new LinkedHashMap<String, SourceFile>();
+        for (SourceFile f : files) byPath.put(f.path(), f);
+        if (matches.isEmpty() || review) {
+            // A broad question must not spend the entire prompt budget on repeated generic terms.
+            var directories = new HashSet<String>();
+            for (var focus : graph.keyFiles()) {
+                int slash = focus.path().lastIndexOf('/');
+                String directory = slash < 0 ? "." : focus.path().substring(0, slash);
+                if (directories.add(directory)) addRelated(chosen, byPath.get(focus.path()), "");
+                if (chosen.size() >= 9) break;
+            }
+        }
+        for (var node : graph.files()) {
+            if (chosen.size() >= MAX_EXCERPTS) break;
+            for (var ref : node.references()) {
+                if (chosen.size() >= MAX_EXCERPTS) break;
+                if (seeds.contains(node.path())) {
+                    addRelated(chosen, byPath.get(ref.target()), ref.symbol());
+                } else if (seeds.contains(ref.target())) {
+                    addRelated(chosen, byPath.get(node.path()), ref.symbol());
+                }
+            }
+        }
+        matches.stream().limit(MAX_EXCERPTS).forEach(m -> chosen.putIfAbsent(m.file().path(), m));
+        return chosen.values().stream().limit(MAX_EXCERPTS).map(RepositorySourceIndex::excerpt).toList();
+    }
+
+    private static void addRelated(Map<String, Match> chosen, SourceFile file, String symbol) {
+        chosen.putIfAbsent(file.path(), new Match(file, 0, file.text().indexOf(symbol)));
     }
 
     private static Excerpt excerpt(Match match) {

@@ -3,7 +3,7 @@
 ## Kết nối cho tài khoản và không gian làm việc
 
 1. Mở **Cài đặt AI → Kết nối & định tuyến** trong dự án (hoặc **Cài đặt tài khoản → Nhà cung cấp AI**). Nếu bạn là chủ không gian làm việc, chuyển giữa **Không gian làm việc** và **Cá nhân**. Kết nối cá nhân dùng chung cho các dự án đặt ở chế độ **Tự động**.
-2. Chọn DeepSeek, Codex (OpenAI), Google Gemini, Claude, nhà cung cấp tùy chỉnh hoặc máy chủ tự quản lý. Bốn lựa chọn chính thức có địa chỉ cố định. Bạn có thể bấm chọn nhanh từ danh sách **Mô hình gợi ý** do Quản trị viên cấu hình hoặc tự nhập thủ công bất kỳ mã mô hình (`Model ID`) nào mà khóa API hỗ trợ.
+2. Chọn DeepSeek, Codex (OpenAI), Google Gemini, Claude, nhà cung cấp tùy chỉnh hoặc máy chủ tự quản lý. Bốn lựa chọn chính thức có địa chỉ cố định. Bấm trực tiếp vào ô **Mã mô hình** để mở danh sách các mô hình từ thế hệ cũ tới mới nhất của hãng hoặc tự nhập thủ công bất kỳ mã mô hình (`Model ID`) nào mà khóa API hỗ trợ.
 3. Với nhà cung cấp tùy chỉnh, nhập tên, địa chỉ HTTPS tương thích OpenAI, mã mô hình và khóa. Với máy chủ tự quản lý, có thể bỏ trống khóa nếu máy chủ không yêu cầu xác thực.
 4. Chọn **Kiểm tra kết nối** để gửi yêu cầu mẫu. DevSphere chỉ chấp nhận phản hồi JSON xác nhận sẵn sàng. Mẫu không chứa dữ liệu dự án. Nhà cung cấp có thể tính phí.
 5. Chọn **Xác minh và lưu** để xác minh lại và lưu kết nối. Nếu kiểm tra thất bại, cấu hình đang lưu vẫn còn nguyên. Mỗi tài khoản giữ một kết nối cá nhân. Dùng nút quay về mặc định của không gian làm việc để xóa kết nối cá nhân.

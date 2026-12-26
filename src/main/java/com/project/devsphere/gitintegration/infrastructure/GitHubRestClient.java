@@ -236,6 +236,33 @@ public class GitHubRestClient {
         }
     }
 
+    /** Resolve names to immutable commits using the verified connection, never a caller-supplied URL. */
+    public List<SourceRevision> sourceBranches(long installationId, SourceRevision current, boolean verified) {
+        String path = sourceRepositoryPath(current.fullName()) + "/branches?per_page=100&page=";
+        var heads = new java.util.LinkedHashMap<String, SourceRevision>();
+        heads.put(current.branch(), current);
+        for (int page = 1; page <= 100; page++) {
+            List<Map<String, Object>> rows;
+            try {
+                rows = objectMapper.readValue(sourceJson(installationId, path + page, verified), new TypeReference<>() {});
+            } catch (IOException ex) {
+                throw new GitHubApiUnavailableException("Cannot read repository branches.");
+            }
+            if (rows == null) throw new GitHubApiUnavailableException("No branch data.");
+            for (var row : rows) {
+                if (row == null || !(row.get("name") instanceof String name) || name.isBlank() || name.length() > 500
+                        || name.codePoints().anyMatch(Character::isISOControl)
+                        || !(row.get("commit") instanceof Map<?, ?> commit)
+                        || !(commit.get("sha") instanceof String sha) || !sha.matches("[0-9a-f]{40}")) {
+                    throw new GitHubApiUnavailableException("Invalid repository branch.");
+                }
+                heads.put(name, new SourceRevision(current.fullName(), name, sha));
+            }
+            if (rows.size() < 100) return List.copyOf(heads.values());
+        }
+        throw new GitHubApiUnavailableException("Too many branches to enumerate safely.");
+    }
+
     public byte[] sourceArchive(long installationId, SourceRevision revision, boolean verifiedInstallation) {
         if (!revision.sha().matches("[a-f0-9]{40}")) {
             throw new GitHubApiUnavailableException("Invalid source revision.");

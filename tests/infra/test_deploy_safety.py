@@ -166,3 +166,12 @@ case "$*" in *actuator*) echo 404 ;; */ws*) echo 401 ;; esac
         self.assertNotIn("database-setup", calls)
         self.assertNotIn("up -d", calls)
         self.assertFalse((self.root / "rolled").exists())
+
+    def test_vps_mode_layers_vps_compose_file(self):
+        shutil.copy2(ROOT / "compose.vps.yaml", self.root / "compose.vps.yaml")
+        proc = self.run_script("--vps")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        calls = (self.root / "calls").read_text()
+        self.assertIn("compose.vps.yaml", calls)
+        self.assertIn("backup\n", calls)
+        self.assertIn("database-setup", calls)

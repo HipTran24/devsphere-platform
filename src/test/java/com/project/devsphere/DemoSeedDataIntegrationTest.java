@@ -277,7 +277,8 @@ class DemoSeedDataIntegrationTest {
         assertThat(jdbc.queryForList("""
                 SELECT table_name FROM information_schema.tables
                 WHERE table_schema='public' AND table_type='BASE TABLE' AND table_name<>'flyway_schema_history'
-                """, String.class)).hasSize(43).contains("project_invitations", "ai_provider_policy", "user_ai_connections", "project_ai_preferences",
+                """, String.class)).hasSize(46).contains("ai_source_scans", "ai_source_heads", "ai_source_graphs",
+                "project_invitations", "ai_provider_policy", "user_ai_connections", "project_ai_preferences",
                 "project_ai_access", "project_ai_roadmaps", "project_ai_roadmap_proposals");
         assertThat(entityManager.getMetamodel().getEntities()).hasSize(36);
 

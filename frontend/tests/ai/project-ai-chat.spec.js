@@ -156,7 +156,8 @@ test("Repository source mode is explicit and shows the indexed revision", async 
         return {
             userMessage: { id: "source:user", senderKind: "USER", body: body.body },
             assistantMessage: { id: "source:ai", senderKind: "AI", body: "See src/Router.java:12-20." },
-            repositorySource: { branch: "main", commit: "a".repeat(40), indexedFiles: 87, excerptCount: 4, omittedFiles: 2 },
+            repositorySource: { branch: "main", commit: "a".repeat(40), indexedFiles: 87, excerptCount: 4, omittedFiles: 2,
+                evidence: [{ path: "src/Router.java", startLine: 10, endLine: 21 }] },
         };
     });
     await page.goto(`${current}?section=ai-assistant`);
@@ -168,5 +169,49 @@ test("Repository source mode is explicit and shows the indexed revision", async 
     await page.getByRole("button", { name: "Send", exact: true }).click();
     await expect(page.getByText("See src/Router.java:12-20.")).toBeVisible();
     await expect(page.getByText("main · aaaaaaa · 87 indexed files · 4 excerpts · 2 excluded")).toBeVisible();
+    await page.getByText("Source ranges provided to AI").click();
+    await expect(page.getByText("src/Router.java:10–21")).toBeVisible();
     expect(requests).toEqual([{ body: "Where does Router resolve the project role?", locale: "en", useRepositorySource: true }]);
+});
+
+test("Repository scan shows coverage and links, and sends only an explicitly selected branch", async ({ page }) => {
+    const api = await projectFixture(page, "PM");
+    api.set(scope, { id: projectId, workspaceId, projectKey: "AI", name: "Atlas", status: "ACTIVE", createdBy: userId });
+    const path = scope + "/ai/repository-index";
+    const branch = "feature/checkout";
+    const commit = "b".repeat(40);
+    const stats = { indexedFiles: 87, omittedFiles: 3, lines: 1234, symbols: 67, links: 22 };
+    const branches = [{ ...stats, branch: "main", primary: true, commit: "a".repeat(40) }, { ...stats, branch, commit }];
+    let active = false;
+    const calls = [];
+    api.set(path, (request) => {
+        if (request.method() === "POST") active = request.postDataJSON().automatic;
+        if (request.method() === "DELETE") active = false;
+        return active ? { state: "READY", branches, automatic: true } : { state: "IDLE", branches: [] };
+    });
+    api.set(path + "/" + commit, { references: [
+        { file: "Order.java", line: 5, target: "Billing.java", declaration: 1, symbol: "calculateTotal" },
+    ] });
+    api.set(privateAiPath, (request) => {
+        if (request.method() === "GET") return [];
+        calls.push(request.postDataJSON());
+        return { assistantMessage: { id: "reply", senderKind: "AI", body: "See Billing.java:1." } };
+    });
+    await page.goto(current + "?section=ai-assistant");
+    await page.getByLabel("Search the connected repository").check();
+    await page.getByLabel(/Refresh after pushes/).check();
+    await page.getByRole("button", { name: "Scan all branches" }).click();
+    await expect(page.getByText(/2\/2 branches processed/)).toBeVisible();
+    await page.getByLabel("Branch for AI questions").selectOption(branch);
+    await page.getByRole("button", { name: "Explore references" }).click();
+    await expect(page.getByText("Order.java:5 → Billing.java:1")).toBeVisible();
+    await page.getByLabel(/Include current branch statistics/).check();
+    await page.getByRole("button", { name: "Prepare project review" }).click();
+    expect(calls).toHaveLength(0);
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(page.getByText("See Billing.java:1.")).toBeVisible();
+    expect(calls[0]).toMatchObject({ branch, compareBranches: true, useRepositorySource: true });
+    await page.getByRole("button", { name: "Remove index" }).click();
+    await page.getByRole("button", { name: "Stop and delete index" }).click();
+    await expect(page.getByText("Not indexed yet")).toBeVisible();
 });

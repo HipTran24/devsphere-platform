@@ -44,6 +44,45 @@ class RepositorySourceIndexTest {
         assertThat(entry.endLine()).isEqualTo(4);
     }
 
+    @Test
+    void relatesUniqueDefinitionsAcrossFilesAndExplainsExclusions() throws Exception {
+        var index = RepositorySourceIndex.read(zip(Map.of(
+                "src/Runner.ts", "export const dispatch = () => issueInvoice();",
+                "src/Billing.ts", "export function issueInvoice() { return 5; }",
+                "src/Runner.test.ts", "dispatch(); // issueInvoice()",
+                "src/large.ts", "A".repeat(512 * 1024 + 1),
+                "src/pointer.txt", "version https://git-lfs.github.com/spec/v1\noid sha256:abc",
+                ".env.local", "PRIVATE=true")));
+        assertThat(index.indexedFiles()).isEqualTo(3);
+        assertThat(index.graph().testFiles()).isEqualTo(1);
+        assertThat(index.graph().links()).isEqualTo(2);
+        assertThat(index.graph().exclusions()).containsEntry("oversized",1).containsEntry("excludedPath",1);
+        assertThat(index.find("src/Runner.ts")).extracting(RepositorySourceIndex.Excerpt::path)
+                .contains("src/Billing.ts", "src/Runner.test.ts");
+    }
+
+    @Test
+    void ambiguousAndQuotedReferencesAreNotReportedAsKnownEdges() throws Exception {
+        var index = RepositorySourceIndex.read(zip(Map.of(
+                "shared/a.py", "def handle(): pass",
+                "shared/b.py", "def handle(): pass",
+                "shared/c.py", "def uniqueCall(): pass",
+                "main.py", "handle()\nprint('uniqueCall')\n# uniqueCall()")));
+        assertThat(index.graph().symbols()).isEqualTo(3);
+        assertThat(index.graph().links()).isZero();
+    }
+
+    @Test
+    void projectReviewReportsReciprocalReferencesAndSamplesMultipleFolders() throws Exception {
+        var index = RepositorySourceIndex.read(zip(Map.of(
+                "server/Order.java", "class Order { Billing delegate; }",
+                "client/Billing.java", "class Billing { Order order; }",
+                "README.md", "Project review")));
+        assertThat(index.graph().overview().get("structure").toString()).contains("possibleReciprocalPairs=1");
+        assertThat(index.find("architecture review")).extracting(RepositorySourceIndex.Excerpt::path)
+                .contains("server/Order.java", "client/Billing.java");
+    }
+
     static byte[] zip(Map<String, String> files) throws IOException {
         var bytes = new ByteArrayOutputStream();
         try (var zip = new ZipOutputStream(bytes)) {

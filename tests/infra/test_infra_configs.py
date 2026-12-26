@@ -92,6 +92,14 @@ class InfraConfigTests(unittest.TestCase):
         self.assertIn("REDIS_HOST=${REDIS_HOST:-redis}", backend)
         self.assertIn("REDIS_PASSWORD=${REDIS_PASSWORD:", backend)
         self.assertIn("AI_SECRET_ENCRYPTION_KEY=${AI_SECRET_ENCRYPTION_KEY:", backend)
+        self.assertIn("- AWS_ACCESS_KEY_ID", backend)
+        self.assertIn("- AWS_SECRET_ACCESS_KEY", backend)
+        self.assertIn("- BOOTSTRAP_ADMIN_EMAIL", backend)
+        self.assertIn("- BOOTSTRAP_ADMIN_PASSWORD", backend)
+        self.assertIn("- BOOTSTRAP_ADMIN_DISPLAY_NAME", backend)
+        self.assertIn("- SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_REQUIRED", backend)
+        self.assertIn("- SPRING_MAIL_PROPERTIES_MAIL_SMTP_SSL_CHECKSERVERIDENTITY", backend)
+        self.assertIn("DEVSPHERE_PROJECT_INVITATION_FRONTEND_URL=", backend)
         self.assertIn("DEVSPHERE_STORAGE_CLAMAV_HOST=clamav", backend)
         self.assertNotIn("ports:", content.split("\n  clamav:\n", 1)[1].split("\n  backend:\n", 1)[0])
         self.assertIn("${BACKUP_HOST_DIR:-/var/backups/devsphere}:/backups:ro", backend)
@@ -630,6 +638,44 @@ class InfraConfigTests(unittest.TestCase):
 
         cd_content = (REPO_ROOT / ".github" / "workflows" / "cd-aws-deploy.yml").read_text(encoding="utf-8")
         self.assertIn(expected_cmd, cd_content)
+
+    def test_vps_6gb_override_bootstrap_and_guide(self):
+        """6 GB VPS compose override and bootstrap script must stay tuned, safe, and secret-free."""
+        vps_compose = REPO_ROOT / "compose.vps.yaml"
+        self.assertTrue(vps_compose.exists(), "compose.vps.yaml not found")
+        vps_content = vps_compose.read_text(encoding="utf-8")
+        for expected in (
+            'CLAMD_CONF_ConcurrentDatabaseReload: "no"',
+            "memory: 1600m",
+            "memory: 2g",
+            "memory: 1g",
+            "memory: 512m",
+            "-Xmx1400m",
+            'profiles: ["monitoring"]',
+        ):
+            with self.subTest(expected=expected):
+                self.assertIn(expected, vps_content)
+
+        bootstrap = REPO_ROOT / "infra" / "vps" / "vps-bootstrap.sh"
+        self.assertTrue(bootstrap.exists(), "infra/vps/vps-bootstrap.sh not found")
+        self.assertTrue(os.access(bootstrap, os.X_OK), "vps-bootstrap.sh must be executable")
+        res = subprocess.run(["bash", "-n", str(bootstrap)], capture_output=True, text=True)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        bootstrap_text = bootstrap.read_text(encoding="utf-8")
+        self.assertIn("SWAP_SIZE_GB:-4", bootstrap_text)
+        self.assertIn("devsphere-vps.service", bootstrap_text)
+
+        service = REPO_ROOT / "infra" / "vps" / "devsphere-vps.service"
+        self.assertTrue(service.exists(), "infra/vps/devsphere-vps.service not found")
+        self.assertIn("-f compose.prod.yaml -f compose.vps.yaml", service.read_text(encoding="utf-8"))
+
+        guide = REPO_ROOT / "docs" / "vps-deploy.vi.md"
+        self.assertTrue(guide.exists(), "docs/vps-deploy.vi.md not found")
+        guide_text = guide.read_text(encoding="utf-8")
+        self.assertIn("deploy.sh --vps", guide_text)
+        self.assertIn("BOOTSTRAP_ADMIN_EMAIL", guide_text)
+        self.assertIn("OAUTH_GOOGLE_REDIRECT_URI", guide_text)
+        self.assertIn("SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE=true", guide_text)
 
 
 if __name__ == "__main__":

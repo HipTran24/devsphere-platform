@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { loopbackRedirectOrigin, matchCallback, validateProviderStart } from "../src/features/auth/provider-oauth.js";
+import { callbackErrorMessage, loopbackRedirectOrigin, matchCallback, validateProviderStart } from "../src/features/auth/provider-oauth.js";
 import { safeSignInDestination } from "../src/features/auth/sign-in-destination.js";
 
 const origin = "https://devsphere.example.test";
@@ -62,4 +62,14 @@ test("sign-in only restores allowlisted invitation and deadline review routes", 
         review + "\n", review + "?next=//example.test", `/w/../deadline-review/${id}`,
         `/w/%2f%2fexample.test/deadline-review/${id}`,
     ]) assert.equal(safeSignInDestination(unsafe), undefined);
+});
+
+test("callbackErrorMessage maps backend OAuth error codes to actionable messages", () => {
+    assert.equal(callbackErrorMessage({ code: "OAUTH_STATE_INVALID" }), "This sign-in request expired or was not started in this browser tab.");
+    assert.equal(callbackErrorMessage({ code: "OAUTH_ACCOUNT_CONFLICT" }), "This external account is already linked to another DevSphere account.");
+    assert.equal(callbackErrorMessage({ code: "ACCOUNT_LOCKED" }), "Account locked. Contact your administrator.");
+    assert.equal(callbackErrorMessage({ code: "EMAIL_UNVERIFIED" }), "Your Google email address must be verified before signing in.");
+    assert.equal(callbackErrorMessage({ code: "OAUTH_NOT_CONFIGURED" }), "This sign-in provider is not configured on the server.");
+    assert.equal(callbackErrorMessage({ code: "OAUTH_PROVIDER_ERROR" }), "The identity provider rejected the sign-in handshake. Check the server OAuth configuration and try again.");
+    assert.equal(callbackErrorMessage(null), "The provider could not finish this request. Start again from DevSphere.");
 });

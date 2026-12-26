@@ -36,7 +36,13 @@ test("member tests, saves and removes a personal provider with suggested or manu
     await expect(page.getByLabel("API endpoint")).toHaveValue("https://api.openai.com/v1");
     await expect(page.getByLabel("API endpoint")).not.toBeEditable();
     await expect(page.getByLabel("Model ID")).toHaveValue("gpt-4.1");
-    await page.getByRole("group", { name: "Suggested models" }).getByRole("button", { name: "gpt-4o", exact: true }).click();
+    await expect(page.getByText("Suggested models")).toHaveCount(0);
+    await page.getByRole("button", { name: "Toggle model list" }).click();
+    const listbox = page.getByRole("listbox", { name: "Model list" });
+    await expect(listbox.getByRole("option", { name: "gpt-3.5-turbo", exact: true })).toBeVisible();
+    await expect(listbox.getByRole("option", { name: "gpt-5.3-codex", exact: true })).toBeVisible();
+    await listbox.getByRole("option", { name: "gpt-4o", exact: true }).click();
+    await expect(listbox).toHaveCount(0);
     await expect(page.getByLabel("Model ID")).toHaveValue("gpt-4o");
     await page.getByLabel("Model ID").fill("gpt-manual-custom-preview");
     await expect(page.getByLabel("Model ID")).toHaveValue("gpt-manual-custom-preview");
@@ -105,8 +111,9 @@ test("admin restricts providers, adds new models to catalog, and sees saved chan
     await expect(select.getByRole("radio")).toHaveCount(3);
     expect(await select.locator("label").allTextContents()).toEqual(["DeepSeek", "Codex (OpenAI)", "Claude"]);
     await select.getByRole("radio", { name: "Codex (OpenAI)" }).check();
-    const suggested = page.getByRole("group", { name: "Suggested models" });
-    await suggested.getByRole("button", { name: "gpt-5.4-pro", exact: true }).click();
+    await page.getByLabel("Model ID").click();
+    const listbox = page.getByRole("listbox", { name: "Model list" });
+    await listbox.getByRole("option", { name: "gpt-5.4-pro", exact: true }).click();
     await expect(page.getByLabel("Model ID")).toHaveValue("gpt-5.4-pro");
 });
 

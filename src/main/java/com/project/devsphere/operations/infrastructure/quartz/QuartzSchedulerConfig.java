@@ -33,6 +33,7 @@ public class QuartzSchedulerConfig {
             WebhookRetryJob.NAME,
             OutboxAndEmailDispatchJob.NAME,
             ProjectInvitationMailDispatchJob.NAME,
+            ScheduleSolveDispatchJob.NAME,
             GitHubBackfillSyncJob.NAME,
             DailyReportScheduleJob.NAME,
             NightlyBackupCheckJob.NAME);
@@ -90,6 +91,23 @@ public class QuartzSchedulerConfig {
     public Trigger projectInvitationMailDispatchTrigger(
             @Qualifier("projectInvitationMailDispatchJobDetail") JobDetail jobDetail,
             @Value("${devsphere.project.invitation.poll-interval-seconds:5}") int intervalSeconds) {
+        return repeatingTrigger(jobDetail, intervalSeconds);
+    }
+
+    @Bean
+    public JobDetail scheduleSolveDispatchJobDetail() {
+        return durableJob(ScheduleSolveDispatchJob.class, ScheduleSolveDispatchJob.NAME,
+                "Prepare queued project schedules");
+    }
+
+    @Bean
+    public Trigger scheduleSolveDispatchTrigger(
+            @Qualifier("scheduleSolveDispatchJobDetail") JobDetail jobDetail,
+            @Value("${devsphere.planning.solve.poll-interval-seconds:5}") int intervalSeconds) {
+        return repeatingTrigger(jobDetail, intervalSeconds);
+    }
+
+    private static Trigger repeatingTrigger(JobDetail jobDetail, int intervalSeconds) {
         return TriggerBuilder.newTrigger()
                 .forJob(jobDetail)
                 .withIdentity(jobDetail.getKey().getName() + TRIGGER_SUFFIX, GROUP)

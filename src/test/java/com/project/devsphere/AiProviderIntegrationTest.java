@@ -76,6 +76,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
                 "spring.mail.host=localhost",
                 "spring.mail.port=2525",
                 "devsphere.auth.mail.initial-delay-ms=600000",
+                "devsphere.ai.scan-delay-ms=600000",
                 "devsphere.ai.allow-loopback-self-host=true"
         }
 )
@@ -97,6 +98,8 @@ class AiProviderIntegrationTest {
     private int port;
 
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private com.project.devsphere.operations.application.OutboxDispatcherService dispatcher;
+    @Autowired private com.project.devsphere.ai.application.RepositoryScanWorker scanWorker;
     @Autowired private TransactionTemplate tx;
     @Autowired private SessionService sessionService;
     @Autowired private AiSecretCipher secretCipher;
@@ -1033,6 +1036,80 @@ class AiProviderIntegrationTest {
     }
 
     @Test
+    void importsWholeProjectPlanAndAppliesOnlyAfterPmApproval() throws Exception {
+        Fixture f = createFixture();
+        configureDualConnectionsAndRoutes(f, Map.of("REQUIREMENT_PLAN", "vllm-local"));
+        jdbc.update("""
+                INSERT INTO developer_capacity(project_id,user_id,skills,weekly_slots,minutes_per_workday,effective_from)
+                VALUES (?,?,'[{"skill":"java","level":4}]',
+                '[{"dayOfWeek":1,"startMinute":540,"endMinute":1020},{"dayOfWeek":2,"startMinute":540,"endMinute":1020},
+                  {"dayOfWeek":3,"startMinute":540,"endMinute":1020},{"dayOfWeek":4,"startMinute":540,"endMinute":1020},
+                  {"dayOfWeek":5,"startMinute":540,"endMinute":1020}]',480,current_date)
+                """, f.projectId(), f.memberId());
+        var sent = new AtomicReference<String>();
+        mockResponder.set(body -> {
+            sent.set(body);
+            return new MockReply(200, wrapChatCompletion("""
+                    {"schemaVersion":1,"summary":"Deliver billing and exports.",
+                    "assumptions":["The export will contain approved invoices."],
+                    "conflicts":["Confirm the export review date."],
+                    "phases":[
+                    {"title":"Billing","epics":[{"key":"E1","title":"Invoice workflow","tasks":[
+                    {"key":"T1","title":"Calculate invoice","description":"Implement invoice calculations.",
+                    "estimateMinutes":60,"skill":"java","skillLevel":2,"dependsOn":[]}]}]},
+                    {"title":"Exports","epics":[{"key":"E2","title":"Invoice reporting","tasks":[
+                    {"key":"T2","title":"Export CSV","description":"Export approved invoices.",
+                    "estimateMinutes":90,"skill":"java","skillLevel":2,"dependsOn":["T1"]}]}]}]}
+                    """, 250, 130));
+        });
+        String scope = "/api/v1/workspaces/" + f.workspaceId() + "/projects/" + f.projectId();
+        String endpoint = scope + "/ai/roadmaps/import";
+        var input = Map.of("locale","vi",
+                "plan","Deliver billing and an export.\nExport after billing.\npassword=should-be-removed");
+        assertThat(sendJson("POST", endpoint, f.memberToken(), input).statusCode()).isEqualTo(403);
+        assertThat(sendJson("POST", endpoint, f.ownerToken(), input).statusCode()).isEqualTo(403);
+        assertThat(sent.get()).isNull();
+        approveOneAiRun(f, "FULL_ACCESS");
+        var imported = sendJson("POST", endpoint, f.ownerToken(), input);
+        assertThat(imported.statusCode()).as(imported.body()).isEqualTo(201);
+        assertThat(sent.get()).contains("importedProjectPlan", "Export after billing", "[redacted]")
+                .doesNotContain("should-be-removed");
+        var draft = jsonMapper.readTree(imported.body());
+        assertThat(draft.path("status").asText()).isEqualTo("DRAFT");
+        assertThat(draft.at("/proposalPayload/importedPlan").asBoolean()).isTrue();
+        assertThat(draft.at("/proposalPayload/items")).hasSize(2);
+        assertThat(draft.at("/proposalPayload/dependencies/0/predecessorKey").asText()).isEqualTo("T1");
+        assertThat(draft.at("/proposalPayload/planConflicts")).hasSize(1);
+        assertThat(draft.path("assumptions")).hasSize(1);
+        String proposal = scope + "/plan-proposals/" + draft.path("id").asText();
+        String statusPath = endpoint + "/" + draft.path("id").asText() + "/schedule";
+        assertThat(sendJson("GET", statusPath, f.ownerToken(), null).body()).contains("QUEUED");
+        assertThat(sendJson("GET", statusPath, f.memberToken(), null).statusCode()).isEqualTo(403);
+        dispatcher.dispatchKind(com.project.devsphere.operations.domain.BackgroundJob.JobKind.SCHEDULE_SOLVE, 1);
+        assertThat(sendJson("GET", statusPath, f.ownerToken(), null).body()).contains("SUCCESS");
+        var solved = sendJson("GET", proposal, f.ownerToken(), null);
+        assertThat(solved.statusCode()).as(solved.body()).isEqualTo(200);
+        var schedule = jsonMapper.readTree(solved.body());
+        assertThat(schedule.path("solverStatus").asText()).isIn("OPTIMAL","FEASIBLE");
+        assertThat(schedule.path("status").asText()).isEqualTo("PENDING_APPROVAL");
+        assertThat(schedule.at("/proposalPayload/items/1/developerId").asText()).isEqualTo(f.memberId().toString());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM work_items WHERE project_id=?", Long.class, f.projectId())).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM sprints WHERE project_id=?", Long.class, f.projectId())).isZero();
+        var versions = Map.of("expectedProjectVersion", schedule.path("baseProjectVersion").asLong(),
+                "expectedProposalVersion", schedule.path("version").asLong());
+        assertThat(sendJson("POST", proposal + "/approve", f.memberToken(), versions).statusCode()).isEqualTo(403);
+        var applied = sendJson("POST", proposal + "/approve", f.ownerToken(), versions);
+        assertThat(applied.statusCode()).as(applied.body()).isEqualTo(200);
+        assertThat(jsonMapper.readTree(applied.body()).path("status").asText()).isEqualTo("APPLIED");
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM work_items WHERE project_id=? AND type='TASK' AND assignee_id=?
+                  AND sprint_id IS NOT NULL AND parent_id IS NOT NULL
+                """, Long.class, f.projectId(), f.memberId())).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM work_item_dependencies WHERE project_id=?",
+                Long.class, f.projectId())).isEqualTo(1);
+    }
+
+    @Test
     void buildsRoadmapAndOnlyCreatesWorkAfterPmApproves() throws Exception {
         Fixture f = createFixture();
         configureDualConnectionsAndRoutes(f, Map.of("REQUIREMENT_PLAN", "vllm-local"));
@@ -1111,6 +1188,80 @@ class AiProviderIntegrationTest {
     }
 
     @Test
+    void repositoryInventoryRequiresApprovalDeduplicatesBranchesAndFollowsPush() throws Exception {
+        var f = createFixture();
+        configureDualConnectionsAndRoutes(f, Map.of("CHAT_ANSWER","vllm-local"));
+        String path = "/api/v1/workspaces/" + f.workspaceId() + "/projects/" + f.projectId() + "/ai/repository-index";
+        var request = Map.of("automatic",true);
+        var main = new com.project.devsphere.gitintegration.infrastructure.GitHubRestClient.SourceRevision(
+                "fixture/graph", "main", "a".repeat(40));
+        var feature = new com.project.devsphere.gitintegration.infrastructure.GitHubRestClient.SourceRevision(
+                main.fullName(), "feature/one", main.sha());
+        var pushed = new com.project.devsphere.gitintegration.infrastructure.GitHubRestClient.SourceRevision(
+                main.fullName(), feature.branch(), "b".repeat(40));
+        var repo = jdbc.queryForObject("""
+                INSERT INTO github_repositories(workspace_id,project_id,github_installation_id,github_repo_id,full_name,default_branch,private)
+                VALUES (?,?,21,42,'fixture/graph','main',true) RETURNING id
+                """, UUID.class, f.workspaceId(),f.projectId());
+        assertThat(sendJson("GET",path,f.memberToken(),null).statusCode()).isEqualTo(403);
+        assertThat(sendJson("POST",path,f.ownerToken(),request).statusCode()).isEqualTo(403);
+        approveOneAiRun(f,"REPOSITORY_CONTEXT");
+        assertThat(sendJson("POST",path,f.ownerToken(),request).body()).contains("SOURCE_UNVERIFIED");
+        jdbc.update("UPDATE github_repositories SET private=false WHERE id=?",repo);
+        assertThat(sendJson("POST",path,f.ownerToken(),request).body()).contains("SOURCE_TIMED_ACCESS");
+        org.mockito.Mockito.verifyNoInteractions(githubSource);
+        jdbc.update("UPDATE project_ai_access SET one_run=false WHERE project_id=?",f.projectId());
+        var bytes = new java.io.ByteArrayOutputStream();
+        try (var zip = new java.util.zip.ZipOutputStream(bytes)) {
+            zip.putNextEntry(new java.util.zip.ZipEntry("root/Service.py"));
+            zip.write("def calculateOrder(): return 123456".getBytes(StandardCharsets.UTF_8));
+            zip.closeEntry();
+            zip.putNextEntry(new java.util.zip.ZipEntry("root/Runner.py"));
+            zip.write("calculateOrder()".getBytes(StandardCharsets.UTF_8));
+            zip.closeEntry();
+        }
+        org.mockito.Mockito.when(githubSource.sourceRevision(21,42,main.fullName(),false)).thenReturn(main);
+        org.mockito.Mockito.when(githubSource.sourceBranches(21,main,false)).thenReturn(List.of(main,feature)).thenReturn(List.of(main,pushed));
+        org.mockito.Mockito.when(githubSource.sourceArchive(21,main,false)).thenReturn(bytes.toByteArray());
+        org.mockito.Mockito.when(githubSource.sourceArchive(21,pushed,false)).thenReturn(bytes.toByteArray());
+        var response = sendJson("POST",path,f.ownerToken(),request);
+        assertThat(response.statusCode()).as(response.body()).isEqualTo(202);
+        scanWorker.runNext();
+        var status = sendJson("GET",path,f.ownerToken(),null);
+        assertThat(status.body()).contains("READY",feature.branch());
+        assertThat(jdbc.queryForObject("SELECT encrypted_graph FROM ai_source_graphs", String.class))
+                .doesNotContain("calculateOrder","Service.py","123456");
+        assertThat(sendJson("GET",path+"/"+main.sha(),f.ownerToken(),null).body())
+                .contains("calculateOrder","Service.py","Runner.py").doesNotContain("123456");
+        jdbc.update("""
+                INSERT INTO github_events(project_id,repository_id,delivery_id,event_type,payload,process_status)
+                VALUES (?,?,'test-push','push','{}','DONE')
+                """,f.projectId(),repo);
+        scanWorker.runNext();
+        assertThat(sendJson("GET",path,f.ownerToken(),null).body()).contains(pushed.sha());
+        org.mockito.Mockito.verify(githubSource).sourceArchive(21,main,false);
+        org.mockito.Mockito.verify(githubSource).sourceArchive(21,pushed,false);
+        var providerPrompt = new AtomicReference<String>();
+        mockResponder.set(body -> {
+            providerPrompt.set(body);
+            return new MockReply(200, wrapChatCompletion(
+                    "{\"schemaVersion\":1,\"answer\":\"See Service.py:1.\"}", 42, 20));
+        });
+        String chat = path.replace("repository-index","chat/messages");
+        var question = sendJson("POST",chat,f.ownerToken(),Map.of("body","Review calculateOrder",
+                "useRepositorySource",true,"branch",feature.branch(),"compareBranches",true));
+        assertThat(question.statusCode()).as(question.body()).isEqualTo(201);
+        assertThat(jsonMapper.readTree(question.body()).at("/repositorySource/commit").asText()).isEqualTo(pushed.sha());
+        assertThat(providerPrompt.get()).contains("branchComparison","currentIndexedBranches","inventory","possibleLinks");
+        assertThat(sendJson("POST",chat,f.ownerToken(),Map.of("body","Review",
+                "useRepositorySource",true,"branch","gone")).body()).contains("SOURCE_BRANCH_MISSING");
+        jdbc.update("UPDATE project_ai_access SET status='REVOKED' WHERE project_id=?",f.projectId());
+        assertThat(sendJson("GET",path+"/"+main.sha(),f.ownerToken(),null).statusCode()).isEqualTo(403);
+        jdbc.update("UPDATE github_repositories SET active=false WHERE id=?",repo);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM ai_source_graphs", Integer.class)).isZero();
+    }
+
+    @Test
     void sourceModeIndexesTheConnectedRepositoryOnlyWhenRequested() throws Exception {
         Fixture f = createFixture();
         configureDualConnectionsAndRoutes(f, Map.of("CHAT_ANSWER", "vllm-local"));
@@ -1152,6 +1303,8 @@ class AiProviderIntegrationTest {
         var result = jsonMapper.readTree(response.body());
         assertThat(result.at("/repositorySource/indexedFiles").asInt()).isEqualTo(1);
         assertThat(result.at("/repositorySource/excerptCount").asInt()).isEqualTo(1);
+        assertThat(result.at("/repositorySource/evidence/0/path").asText()).isEqualTo("internal/InvoiceRouter.java");
+        assertThat(result.at("/repositorySource/evidence/0/text").isMissingNode()).isTrue();
         assertThat(result.at("/assistantMessage/body").asText()).contains("InvoiceRouter.java:1");
         UUID jobId = UUID.fromString(result.get("jobId").asText());
         assertThat(jdbc.queryForObject("SELECT (input_refs || output_json)::text FROM ai_jobs WHERE id = ?", String.class, jobId))

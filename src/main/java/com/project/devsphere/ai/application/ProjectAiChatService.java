@@ -64,12 +64,15 @@ public class ProjectAiChatService {
             SourceSummary repositorySource
     ) {}
 
-    public record SourceSummary(String branch, String commit, int indexedFiles, int omittedFiles, int excerptCount) {}
+    public record SourceLocation(String path, int startLine, int endLine) {}
+    public record SourceSummary(String branch, String commit, int indexedFiles, int omittedFiles, int excerptCount,
+                                List<SourceLocation> evidence) {}
 
     private record RunningKey(UUID userId, UUID projectId) {}
 
     private final ProjectAiContext projectContext;
     private final RepositoryAiSource repositorySource;
+    private final RepositoryScanService scans;
     private final ProjectAiAccess aiAccess;
     private final AiTaskRouter aiTaskRouter;
     private final OpenAiCompatibleClient openAiClient;
@@ -84,6 +87,7 @@ public class ProjectAiChatService {
     public ProjectAiChatService(
             ProjectAiContext projectContext,
             RepositoryAiSource repositorySource,
+            RepositoryScanService scans,
             ProjectAiAccess aiAccess,
             AiTaskRouter aiTaskRouter,
             OpenAiCompatibleClient openAiClient,
@@ -94,6 +98,7 @@ public class ProjectAiChatService {
             @Autowired(required = false) ObjectMapper objectMapper) {
         this.projectContext = Objects.requireNonNull(projectContext);
         this.repositorySource = Objects.requireNonNull(repositorySource);
+        this.scans = scans;
         this.aiAccess = Objects.requireNonNull(aiAccess);
         this.aiTaskRouter = Objects.requireNonNull(aiTaskRouter);
         this.openAiClient = Objects.requireNonNull(openAiClient);
@@ -138,7 +143,7 @@ public class ProjectAiChatService {
     }
 
     public AiChatTurnResponse ask(SessionService.Principal principal, UUID workspaceId, UUID projectId,
-                                  String rawBody, String locale, boolean useRepositorySource) {
+                                  String rawBody, String locale, boolean useRepositorySource, String branch, boolean compareBranches) {
         projectContext.requireProjectCreator(principal, workspaceId, projectId);
         String cleaned = rawBody == null ? "" : LEADING_MENTION.matcher(rawBody).replaceFirst("").trim();
         if (cleaned.isEmpty()) {
@@ -159,8 +164,12 @@ public class ProjectAiChatService {
             if (useRepositorySource) {
                 aiAccess.check(principal, workspaceId, projectId, ProjectAiAccess.Capability.REPOSITORY_CONTEXT);
             }
-            var source = useRepositorySource ? repositorySource.load(principal, workspaceId, projectId, storedPrompt) : null;
-            if (source != null) snapshot.put("repositorySource", source.promptData());
+            var source = useRepositorySource ? repositorySource.load(principal, workspaceId, projectId, storedPrompt, null, null, branch) : null;
+            if (source != null) {
+                snapshot.put("repositorySource", source.promptData());
+                if (compareBranches) snapshot.put("branchComparison",
+                        scans.comparison(principal, workspaceId, projectId, source.connectionId()));
+            }
             List<Map<String, String>> recentTurns = source == null
                     ? loadRecentTurns(workspaceId, projectId, principal.userId()) : List.of();
             if (!recentTurns.isEmpty()) {
@@ -200,7 +209,12 @@ public class ProjectAiChatService {
                 refs.put("schemaVersion", 1);
                 refs.put("source", SOURCE);
                 if (source == null) refs.put("prompt", storedPrompt);
-                else refs.put("repositoryCommit", source.revision().sha());
+                else {
+                    refs.put("repositoryCommit", source.revision().sha());
+                    refs.put("indexedFiles", source.indexedFiles());
+                    refs.put("omittedFiles", source.omittedFiles());
+                    refs.put("excerptCount", source.excerpts().size());
+                }
                 job.setInputRefs(refs);
                 job.setStartedAt(askedAt);
                 return new StartedTurn(aiJobRepository.save(job).getId(), grantId);
@@ -254,7 +268,8 @@ public class ProjectAiChatService {
             }
             String answer = extractReplyText(completion.outputJson());
             SourceSummary sourceSummary = source == null ? null : new SourceSummary(source.revision().branch(),
-                    source.revision().sha(), source.indexedFiles(), source.omittedFiles(), source.excerpts().size());
+                    source.revision().sha(), source.indexedFiles(), source.omittedFiles(), source.excerpts().size(),
+                    source.excerpts().stream().map(item -> new SourceLocation(item.path(),item.startLine(),item.endLine())).toList());
             return new AiChatTurnResponse(
                     completed.getId(),
                     new AiChatMessageDto(completed.getId() + ":user", completed.getId(), "USER", storedPrompt, null, completed.getStartedAt()),
@@ -320,6 +335,11 @@ public class ProjectAiChatService {
                 + " Use numbered lines for multiple results. Keep headings and paragraphs focused on the question."
                 + " When repositorySource is present, explain code using its excerpts and cite path:startLine-endLine."
                 + " The index covers eligible files on the stated commit. Excerpts are search results, not an exhaustive inspection."
+                + " For repository reviews state the branch, commit and coverage limits. Inventory covers the whole eligible"
+                + " snapshot. Symbols and links are heuristic estimates. Test filenames do not prove test coverage."
+                + " If branchComparison is supplied, state the count of indexed and stale branches; compare only current"
+                + " samples, never add duplicate files across branches. Excerpts belong only to the selected revision."
+                + " Separate observed facts from hypotheses, prioritize impact and suggest verification for each finding."
                 + " Discern missing evidence and never imply that a file outside the excerpts was inspected."
                 + " Do not reproduce large blocks of source. Never repeat credential material."
                 + langHint;

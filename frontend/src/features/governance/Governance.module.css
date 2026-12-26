@@ -897,3 +897,24 @@
         width: 100%;
     }
 }
+
+.planImport {
+    display: grid;
+    gap: 16px;
+    padding: clamp(16px, 2.5vw, 24px);
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    min-width: 0;
+}
+.planImport textarea { min-height: 128px; resize: vertical; }
+.planImport .planFile { width: fit-content; max-width: 100%; overflow-wrap: anywhere; }
+.planFile input::file-selector-button {
+    margin-inline-end: 10px;
+    padding: 5px 8px;
+    color: var(--ink);
+    background: var(--raised);
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    cursor: pointer;
+}

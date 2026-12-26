@@ -23,10 +23,10 @@ public class RepositoryAiSource {
 
     record Selection(UUID id, long installationId, long repositoryId, String fullName, boolean verified) {}
     record SourceContext(UUID connectionId, SourceRevision revision, int indexedFiles, int omittedFiles,
-                         List<RepositorySourceIndex.Excerpt> excerpts) {
+                         List<RepositorySourceIndex.Excerpt> excerpts, RepositoryGraph graph) {
         Map<String, Object> promptData() {
             return Map.of("repository", revision.fullName(), "branch", revision.branch(), "commit", revision.sha(),
-                    "indexedFiles", indexedFiles, "omittedFiles", omittedFiles, "excerpts", excerpts);
+                    "indexedFiles", indexedFiles, "omittedFiles", omittedFiles, "excerpts", excerpts, "inventory", graph.overview());
         }
     }
 
@@ -45,11 +45,16 @@ public class RepositoryAiSource {
     }
 
     SourceContext load(SessionService.Principal principal, UUID workspaceId, UUID projectId, String question) {
-        return load(principal, workspaceId, projectId, question, null, null);
+        return load(principal, workspaceId, projectId, question, null, null, null);
     }
 
     SourceContext load(SessionService.Principal principal, UUID workspaceId, UUID projectId, String question,
                        UUID connectionId, String commit) {
+        return load(principal, workspaceId, projectId, question, connectionId, commit, null);
+    }
+
+    SourceContext load(SessionService.Principal principal, UUID workspaceId, UUID projectId, String question,
+                       UUID connectionId, String commit, String branch) {
         access.requireAnyProjectRole(principal, workspaceId, projectId, SOURCE_ROLES);
         Selection repo = select(workspaceId, projectId);
         if (connectionId != null && !connectionId.equals(repo.id())) {
@@ -59,12 +64,17 @@ public class RepositoryAiSource {
             SourceRevision current = github.sourceRevision(repo.installationId(), repo.repositoryId(), repo.fullName(), repo.verified());
             SourceRevision revision = commit == null || commit.equals(current.sha()) ? current
                     : new SourceRevision(current.fullName(), "pinned commit", commit);
+            if (branch != null && !branch.equals(current.branch())) {
+                revision = github.sourceBranches(repo.installationId(), current, repo.verified()).stream()
+                        .filter(head -> head.branch().equals(branch)).findFirst()
+                        .orElseThrow(() -> AiException.conflict("SOURCE_BRANCH_MISSING", "Branch no longer exists."));
+            }
             RepositorySourceIndex source = index(projectId, repo, revision);
             access.requireAnyProjectRole(principal, workspaceId, projectId, SOURCE_ROLES);
             if (!repo.equals(select(workspaceId, projectId))) {
                 throw AiException.conflict("SOURCE_CONNECTION_CHANGED", "The repository connection changed. Try again.");
             }
-            return new SourceContext(repo.id(), revision, source.indexedFiles(), source.omittedFiles(), source.find(question));
+            return new SourceContext(repo.id(), revision, source.indexedFiles(), source.omittedFiles(), source.find(question), source.graph());
         } catch (GitHubApiUnavailableException ex) {
             throw AiException.unprocessable("SOURCE_UNAVAILABLE", "Could not read the connected GitHub repository.");
         }
@@ -77,7 +87,12 @@ public class RepositoryAiSource {
         }
     }
 
-    private Selection select(UUID workspaceId, UUID projectId) {
+    List<SourceRevision> branches(Selection repo) {
+        var current = github.sourceRevision(repo.installationId(), repo.repositoryId(), repo.fullName(), repo.verified());
+        return github.sourceBranches(repo.installationId(), current, repo.verified());
+    }
+
+    Selection select(UUID workspaceId, UUID projectId) {
         return jdbc.query("""
                 SELECT r.id, r.github_installation_id, r.github_repo_id, r.full_name, r.private,
                        EXISTS (
@@ -97,7 +112,13 @@ public class RepositoryAiSource {
                 .orElseThrow(() -> AiException.notFound("Connect a GitHub repository in this project first."));
     }
 
-    private RepositorySourceIndex index(UUID projectId, Selection repo, SourceRevision revision) {
+    void evict(UUID project) {
+        synchronized (cache) {
+            cache.keySet().removeIf(key -> key.projectId().equals(project));
+        }
+    }
+
+    RepositorySourceIndex index(UUID projectId, Selection repo, SourceRevision revision) {
         CacheKey key = new CacheKey(projectId, repo, revision.sha());
         synchronized (cache) {
             RepositorySourceIndex hit = cache.get(key);

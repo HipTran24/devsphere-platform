@@ -265,7 +265,7 @@ class OperationsAdminIntegrationTest {
                     .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
                     .andExpect(header().exists("X-Trace-Id"))
                     .andExpect(jsonPath("$.databaseUp").value(true))
-                    .andExpect(jsonPath("$.scheduledJobs").value(7))
+                    .andExpect(jsonPath("$.scheduledJobs").value(8))
                     .andExpect(jsonPath("$.schedulerStarted").value(false))
                     .andExpect(jsonPath("$.deadLetteredJobs").value(1))
                     .andExpect(jsonPath("$.status").value("DEGRADED"));
@@ -672,11 +672,11 @@ class OperationsAdminIntegrationTest {
             for (JsonNode trigger : body(result)) {
                 if (!trigger.path("cronExpression").isNull() && !trigger.path("cronExpression").isMissingNode()) {
                     cron.put(trigger.get("jobName").asText(), trigger);
-                } else {
+                } else if ("devsphere-operations".equals(trigger.path("group").asText())) {
                     intervalJobs.add(trigger.get("jobName").asText());
                 }
             }
-            assertThat(intervalJobs).contains("projectInvitationMailDispatch");
+            assertThat(intervalJobs).containsExactlyInAnyOrder("projectInvitationMailDispatch", "scheduleSolveDispatch");
             assertThat(cron.keySet()).containsExactlyInAnyOrder(
                     "overdueWorkItemScan", "webhookRetry", "outboxDispatch", "githubBackfillSync", "dailyReportSchedule", "nightlyBackupCheck");
             assertThat(cron.get("nightlyBackupCheck").get("cronExpression").asText()).isEqualTo("0 0 2 * * ?");

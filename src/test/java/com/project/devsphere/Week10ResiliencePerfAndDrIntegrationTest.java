@@ -629,7 +629,8 @@ class Week10ResiliencePerfAndDrIntegrationTest {
                 .as("restore-verify.sh output:\n%s", restoreOut.output())
                 .isZero();
         assertThat(restoreOut.output()).contains("RESTORE VERIFICATION DRILL: PASS");
-        assertThat(restoreOut.output()).contains("Base tables verified: 43", "Verified public.project_invitations and all three project AI tables");
+        assertThat(restoreOut.output()).contains("Base tables verified: 46", "Verified public.project_invitations and all three project AI tables",
+                "all three repository index tables");
         String sourceSchemaVersion = jdbc.queryForObject("""
                 SELECT version FROM flyway_schema_history WHERE success AND version IS NOT NULL
                 ORDER BY installed_rank DESC LIMIT 1

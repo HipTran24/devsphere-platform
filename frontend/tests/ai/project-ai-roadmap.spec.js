@@ -68,3 +68,63 @@ test("PM can approve a pending repository grant for one run", async ({ page }) =
     await expect(page.getByText("AI access decision saved.")).toBeVisible();
     await expect(page.getByRole("button", { name: "Revoke AI access" })).toBeVisible();
 });
+
+test("PM imports a plan file, reviews assignments and applies with one approval", async ({ page }) => {
+    const api = await projectFixture(page, "PM");
+    const plan = "# Billing\nDeliver invoices and CSV exports.";
+    const draft = {
+        id: proposal, kind: "AI_REQUIREMENT", status: "DRAFT", solverStatus: "NOT_RUN",
+        version: 1, baseProjectVersion: 0, createdAt: "2026-12-20T09:00:00Z",
+        assumptions: ["Confirm export estimate."],
+        proposalPayload: {
+            importedPlan: true, roadmapPhase: 0, planSummary: "Deliver invoices and exports.",
+            items: [{ tempKey: "T1", title: "Calculate total", estimateMinutes: 60,
+                developerId: "33333333-3333-4333-8333-333333333333", sprintName: "Delivery 1" }],
+        },
+    };
+    let stored = [];
+    const operations = [];
+    api.set(scope + "/ai/roadmaps/import", (request) => {
+        expect(request.postDataJSON()).toEqual({ locale: "en", plan });
+        operations.push("import");
+        stored = [draft];
+        return draft;
+    });
+    const path = scope + "/plan-proposals/" + proposal;
+    let reads = 0;
+    api.set(scope + "/ai/roadmaps/import/" + proposal + "/schedule", () => ({
+        status: stored[0]?.status === "DRAFT" ? "QUEUED" : "SUCCESS",
+    }));
+    api.set(path, () => {
+        if (++reads === 2 && stored[0]?.status === "DRAFT") {
+            operations.push("solve");
+            stored = [{ ...draft, status: "PENDING_APPROVAL", solverStatus: "FEASIBLE", version: 2 }];
+        }
+        return stored[0];
+    });
+    api.set(scope + "/plan-proposals", () => stored);
+    api.set(path + "/preview", {
+        proposedTaskCount: 1,
+        tasks: [{ tempKey: "T1", title: "Calculate total", startAt: "2026-12-21T09:00:00Z", finishAt: "2026-12-21T10:00:00Z" }],
+    });
+    api.set(path + "/approve", (request) => {
+        expect(request.postDataJSON()).toEqual({ expectedProjectVersion: 0, expectedProposalVersion: 2 });
+        operations.push("approve");
+        stored = [{ ...stored[0], status: "APPLIED", version: 3 }];
+        return stored[0];
+    });
+    await page.goto(current + "?section=planning");
+    const panel = page.getByRole("region", { name: "Import a project plan" });
+    await panel.getByLabel("Choose a text or Markdown file").setInputFiles({
+        name: "billing.md", mimeType: "text/markdown", buffer: Buffer.from(plan),
+    });
+    await expect(panel.getByRole("textbox", { name: "Project plan" })).toHaveValue(plan);
+    await panel.getByRole("button", { name: "Create schedule for approval" }).click();
+    await expect(page.getByRole("table", { name: "Proposed dates" })).toContainText("Calculate total");
+    await expect(page.getByRole("table", { name: "Proposed dates" })).toContainText("Delivery 1");
+    await expect(page.getByText("Confirm export estimate.")).toBeVisible();
+    expect(operations).toEqual(["import", "solve"]);
+    await page.getByRole("button", { name: "Approve and apply schedule" }).click();
+    await expect(page.getByRole("region", { name: "Selected proposal" }).getByText("Applied", { exact: true })).toBeVisible();
+    expect(operations).toEqual(["import", "solve", "approve"]);
+});

@@ -106,6 +106,26 @@ function readSavedRequest(raw) {
     }
 }
 
+export function callbackErrorMessage(problem) {
+    const code = typeof problem?.code === "string" ? problem.code : "";
+    switch (code) {
+        case "OAUTH_STATE_INVALID":
+            return "This sign-in request expired or was not started in this browser tab.";
+        case "OAUTH_ACCOUNT_CONFLICT":
+            return "This external account is already linked to another DevSphere account.";
+        case "ACCOUNT_LOCKED":
+            return "Account locked. Contact your administrator.";
+        case "EMAIL_UNVERIFIED":
+            return "Your Google email address must be verified before signing in.";
+        case "OAUTH_NOT_CONFIGURED":
+            return "This sign-in provider is not configured on the server.";
+        case "OAUTH_PROVIDER_ERROR":
+            return "The identity provider rejected the sign-in handshake. Check the server OAuth configuration and try again.";
+        default:
+            return "The provider could not finish this request. Start again from DevSphere.";
+    }
+}
+
 export async function finishProviderCallback(provider) {
     const config = providerConfig(provider);
     if (!config) throw new Error("Unsupported sign-in provider.");
@@ -121,7 +141,10 @@ export async function finishProviderCallback(provider) {
             ...(provider === "google" && { ...tabHeaders(), "X-DevSphere-Remember": String(saved.rememberMe === true) }),
         },
     });
-    if (!response.ok) throw new Error("The provider could not finish this request. Start again from DevSphere.");
+    if (!response.ok) {
+        const problem = await response.json().catch(() => null);
+        throw new Error(callbackErrorMessage(problem));
+    }
     if (provider === "google") forgetSignOut();
     return (provider === "google" && safeSignInDestination(saved?.returnTo)) || config.next;
 }

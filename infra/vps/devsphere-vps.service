@@ -1,0 +1,25 @@
+[Unit]
+Description=DevSphere production stack for 6 GB VPS (Docker Compose)
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+User=devsphere
+Group=devsphere
+WorkingDirectory=/opt/devsphere
+EnvironmentFile=-/opt/devsphere/.deploy-images
+ExecStart=/usr/bin/docker compose -f compose.prod.yaml -f compose.vps.yaml --env-file .env up -d --no-build --remove-orphans
+ExecStop=/usr/bin/docker compose -f compose.prod.yaml -f compose.vps.yaml --env-file .env down
+ExecReload=/usr/bin/docker compose -f compose.prod.yaml -f compose.vps.yaml --env-file .env up -d --no-build --remove-orphans
+TimeoutStartSec=600
+TimeoutStopSec=120
+
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target
