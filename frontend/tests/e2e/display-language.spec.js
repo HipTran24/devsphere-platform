@@ -65,3 +65,18 @@ test("applies the account display language across navigation, workspace home, pr
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
         page.viewportSize().width);
 });
+
+test.describe("legacy browser timezone normalization", () => {
+    test.use({ timezoneId: "Asia/Saigon" });
+
+    test("project setup normalizes legacy Asia/Saigon browser timezone to canonical Asia/Ho_Chi_Minh select option", async ({ page }) => {
+        await page.goto("/login");
+        await page.getByRole("button", { name: "Continue with Google" }).click();
+        await expect(page).toHaveURL(/\/workspace-home$/);
+
+        await page.goto("/w/engineering-tools/setup");
+        const tzSelect = page.locator('select[name="timezone"]');
+        await expect(tzSelect).toBeVisible();
+        await expect(tzSelect).toHaveValue("Asia/Ho_Chi_Minh");
+    });
+});

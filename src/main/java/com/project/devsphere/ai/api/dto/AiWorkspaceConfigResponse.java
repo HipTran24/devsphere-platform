@@ -8,6 +8,7 @@ public record AiWorkspaceConfigResponse(
         UUID workspaceId,
         String privacyPolicy,
         List<AiConnectionSummaryResponse> connections,
-        Map<String, String> routes
+        Map<String, String> routes,
+        com.project.devsphere.ai.application.AiProviderPolicy.Policy policy
 ) {
 }

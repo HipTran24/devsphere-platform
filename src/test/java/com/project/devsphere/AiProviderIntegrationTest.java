@@ -1,5 +1,6 @@
 package com.project.devsphere;
 
+import com.project.devsphere.ai.application.AiException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -102,6 +103,7 @@ class AiProviderIntegrationTest {
     @Autowired private AiTaskRouter aiTaskRouter;
     @Autowired private ChatService chatService;
     @MockitoBean private JavaMailSender mailSender;
+    @MockitoBean private com.project.devsphere.gitintegration.infrastructure.GitHubRestClient githubSource;
 
     private final ObjectMapper jsonMapper = new ObjectMapper().findAndRegisterModules();
     private final HttpClient httpClient = HttpClient.newHttpClient();
@@ -189,7 +191,10 @@ class AiProviderIntegrationTest {
     private static String wrapChatCompletion(String contentJson, int promptTokens, int completionTokens) {
         String escapedContent = contentJson
                 .replace("\\", "\\\\")
-                .replace("\"", "\\\"");
+                .replace("\"", "\\\"")
+                .replace("\n", "\\n")
+                .replace("\r", "\\r")
+                .replace("\t", "\\t");
         return "{"
                 + "\"id\":\"chatcmpl-test\","
                 + "\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"" + escapedContent + "\"}}],"
@@ -340,6 +345,234 @@ class AiProviderIntegrationTest {
     @Autowired private AccessPolicy access;
     @Autowired private AiConnectionConfigService configService;
 
+    private static final String PERSONAL = "/api/v1/users/me/ai/provider";
+    private static final String PROVIDERS = "/api/v1/admin/ai/providers";
+
+    private String adminToken() {
+        String email = "admin-" + UUID.randomUUID() + "@example.test";
+        UUID user = createUser(email, "Provider Admin");
+        jdbc.update("UPDATE users SET system_role='ADMIN' WHERE id=?", user);
+        return sessionService.login(email, TEST_PASSWORD).access().value();
+    }
+
+    private Map<String, String> localConnection(String key) {
+        return Map.of("id", "My inference server", "provider", "VLLM_SELF_HOST", "baseUrl", vllmBaseUrl(),
+                "model", "local-model", "apiKey", key);
+    }
+
+    @Test
+    void personalConnectionIsVerifiedPrivateAndRoutedOnlyForItsOwner() throws Exception {
+        Fixture f = createFixture();
+        String token = f.memberToken();
+        String path = "/api/v1/workspaces/" + f.workspaceId() + "/projects/" + f.projectId() + "/ai";
+        String key = UUID.randomUUID().toString();
+        var payload = localConnection(key);
+        var probe = new AtomicReference<String>();
+        mockResponder.set(body -> {
+            probe.set(body);
+            return new MockReply(200, wrapChatCompletion("{\"ready\":true}", 2, 2));
+        });
+        assertThat(sendJson("POST", PERSONAL + "/test", token, payload).statusCode()).isEqualTo(204);
+        assertThat(probe.get()).contains("ready").doesNotContain("AI Project", key, f.workspaceId().toString());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM user_ai_connections", Integer.class)).isZero();
+        var saved = sendJson("PUT", PERSONAL, token, payload);
+        assertThat(saved.statusCode()).isEqualTo(200);
+        assertThat(saved.body()).contains("local-model", "apiKeyConfigured").doesNotContain(key, "encryptedCredential");
+        assertThat(jdbc.queryForObject("SELECT encrypted_credential FROM user_ai_connections", String.class))
+                .startsWith("v1:").doesNotContain(key);
+        assertThat(sendJson("GET", PERSONAL, f.ownerToken(), null).body()).doesNotContain("local-model");
+        assertThat(sendJson("POST", PERSONAL + "/test", token, localConnection("")).statusCode()).isEqualTo(204);
+        assertThat(capturedAuthHeaders.getLast()).isEqualTo("Bearer " + key);
+        mockResponder.set(body -> new MockReply(200, wrapChatCompletion("{\"summary\":\"Personal result\"}", 2, 2)));
+        assertThat(sendJson("PUT", PERSONAL, token, localConnection("changed")).statusCode()).isEqualTo(503);
+        for (var job : AiJob.JobType.values()) {
+            var route = aiTaskRouter.resolveFor(f.memberId(), f.workspaceId(), f.projectId(), job, null);
+            assertThat(route.personal()).isTrue();
+            assertThat(route.model()).isEqualTo("local-model");
+        }
+        var run = sendJson("POST", path + "/jobs/run", token, Map.of("jobType", "PROGRESS_EXPLAIN"));
+        assertThat(run.statusCode()).isEqualTo(200);
+        assertThat(run.body()).contains("Personal result").doesNotContain(key, vllmBaseUrl());
+        assertThat(capturedAuthHeaders.getLast()).isEqualTo("Bearer " + key);
+        int hits = aiMockHits.get();
+        assertThat(sendJson("PUT", path + "/access/policy", token, Map.of("mode", "OFF")).statusCode()).isEqualTo(204);
+        assertThat(sendJson("POST", path + "/jobs/run", token, Map.of("jobType", "PROGRESS_EXPLAIN")).statusCode()).isEqualTo(403);
+        assertThat(sendJson("GET", path + "/access", f.ownerToken(), null).body()).contains("AUTO");
+        assertThat(aiMockHits.get()).isEqualTo(hits);
+        configureDualConnectionsAndRoutes(f, Map.of("CHAT_ANSWER", "vllm-local"));
+        assertThat(sendJson("PUT", path + "/access/policy", token, Map.of("mode", "WORKSPACE")).statusCode()).isEqualTo(204);
+        assertThat(aiTaskRouter.resolveFor(f.memberId(), f.workspaceId(), f.projectId(), AiJob.JobType.CHAT_ANSWER, null).personal()).isFalse();
+        assertThat(sendJson("DELETE", PERSONAL, token, null).statusCode()).isEqualTo(204);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM user_ai_connections", Integer.class)).isZero();
+    }
+
+    @Test
+    void officialOnlyAndProviderSwitchesBlockSavedPersonalWorkspaceAndLegacyPathsBeforeIo() throws Exception {
+        var f = createFixture();
+        String admin = adminToken();
+        String workspace = "/api/v1/workspaces/" + f.workspaceId() + "/ai/config";
+        var payload = localConnection("");
+        mockResponder.set(body -> new MockReply(200, wrapChatCompletion("{\"ready\":true}", 2, 1)));
+        assertThat(sendJson("PUT", workspace + "/provider", f.memberToken(), payload).statusCode()).isEqualTo(403);
+        assertThat(sendJson("POST", workspace + "/provider/test", f.ownerToken(), payload).statusCode()).isEqualTo(204);
+        var shared = sendJson("PUT", workspace + "/provider", f.ownerToken(), payload);
+        assertThat(shared.statusCode()).isEqualTo(200);
+        assertThat(jsonMapper.readTree(shared.body()).path("routes").size()).isEqualTo(AiJob.JobType.values().length);
+        assertThat(sendJson("PUT", PERSONAL, f.memberToken(), payload).statusCode()).isEqualTo(200);
+        int hits = aiMockHits.get();
+        var enabled = Map.of("DEEPSEEK", false, "CODEX", true, "CLAUDE", true, "GEMINI", true,
+                "CUSTOM", true, "VLLM_SELF_HOST", true);
+        var changes = Map.of("officialOnly", true, "enabled", enabled);
+        assertThat(sendJson("GET", PROVIDERS, f.ownerToken(), null).statusCode()).isEqualTo(403);
+        assertThat(sendJson("PUT", PROVIDERS, f.memberToken(), changes).statusCode()).isEqualTo(403);
+        assertThat(sendJson("PUT", PROVIDERS, admin, Map.of("officialOnly", true)).statusCode()).isEqualTo(400);
+        assertThat(sendJson("PUT", PROVIDERS, admin, changes).statusCode()).isEqualTo(200);
+        assertThat(jsonMapper.readTree(sendJson("GET", PROVIDERS, admin, null).body()).path("officialOnly").asBoolean()).isTrue();
+        assertThat(sendJson("POST", PERSONAL + "/test", f.memberToken(), payload).statusCode()).isEqualTo(403);
+        assertThat(sendJson("PUT", workspace + "/provider", f.ownerToken(), payload).statusCode()).isEqualTo(403);
+        assertThat(sendJson("PUT", workspace + "/deepseek", f.ownerToken(), Map.of("apiKey", "invalid")).statusCode()).isEqualTo(403);
+        assertThat(sendJson("PUT", workspace + "/connections", f.ownerToken(), Map.of("connections", List.of(
+                Map.of("id", "official", "provider", "OPENAI", "baseUrl", "https://example.org", "model", "demo")))).statusCode()).isEqualTo(403);
+        assertThat(sendJson("POST", PERSONAL + "/test", f.memberToken(), Map.of("id", "spoof", "provider", "CODEX",
+                "baseUrl", "https://example.org", "model", "demo", "apiKey", "test")).statusCode()).isEqualTo(400);
+        assertThatThrownBy(() -> aiTaskRouter.resolveFor(f.memberId(), f.workspaceId(), f.projectId(), AiJob.JobType.PR_REVIEW, null))
+                .isInstanceOf(AiException.class);
+        assertThatThrownBy(() -> aiTaskRouter.resolve(f.workspaceId(), AiJob.JobType.CHAT_ANSWER)).isInstanceOf(AiException.class);
+        assertThat(aiMockHits.get()).isEqualTo(hits);
+        assertThat(sendJson("PUT", PROVIDERS, admin, Map.of("officialOnly", false, "enabled", enabled)).statusCode()).isEqualTo(200);
+        assertThat(sendJson("POST", PERSONAL + "/test", f.memberToken(), payload).statusCode()).isEqualTo(204);
+        assertThat(sendJson("POST", PERSONAL + "/test", f.memberToken(), Map.of("id", "fake", "provider", "CUSTOM",
+                "baseUrl", "https://api.deepseek.com/v1", "model", "demo", "apiKey", "test")).statusCode()).isEqualTo(403);
+    }
+
+    @Test
+    void adminModelCatalogPersistsValidatesAndExposesSuggestedModelsWhileAllowingManualModelEntry() throws Exception {
+        var f = createFixture();
+        String admin = adminToken();
+        String workspace = "/api/v1/workspaces/" + f.workspaceId() + "/ai/config";
+
+        var initialRes = sendJson("GET", PROVIDERS, admin, null);
+        assertThat(initialRes.statusCode()).isEqualTo(200);
+        var initialJson = jsonMapper.readTree(initialRes.body());
+        assertThat(initialJson.at("/models/DEEPSEEK")).extracting(JsonNode::asText)
+                .contains("deepseek-chat", "deepseek-reasoner");
+        assertThat(initialJson.at("/models/CODEX")).extracting(JsonNode::asText)
+                .contains("gpt-4.1", "gpt-4o");
+
+        var allEnabled = Map.of("DEEPSEEK", true, "CODEX", true, "CLAUDE", true, "GEMINI", true,
+                "CUSTOM", true, "VLLM_SELF_HOST", true);
+
+        // Reject invalid provider key or malformed Gemini model ID
+        assertThat(sendJson("PUT", PROVIDERS, admin, Map.of(
+                "officialOnly", false,
+                "enabled", allEnabled,
+                "models", Map.of("UNKNOWN_VENDOR", List.of("x"))
+        )).statusCode()).isEqualTo(400);
+        assertThat(sendJson("PUT", PROVIDERS, admin, Map.of(
+                "officialOnly", false,
+                "enabled", allEnabled,
+                "models", Map.of("GEMINI", List.of("gemini-bad?key=leak"))
+        )).statusCode()).isEqualTo(400);
+
+        // Admin adds newly released models; duplicates and surrounding spaces are normalized
+        var updatedCatalog = sendJson("PUT", PROVIDERS, admin, Map.of(
+                "officialOnly", false,
+                "enabled", allEnabled,
+                "models", Map.of(
+                        "DEEPSEEK", List.of("deepseek-v4", " deepseek-chat ", "deepseek-v4"),
+                        "CODEX", List.of("gpt-5.4", "gpt-4.1"),
+                        "VLLM_SELF_HOST", List.of("Qwen/Qwen3-Coder-32B")
+                )
+        ));
+        assertThat(updatedCatalog.statusCode()).isEqualTo(200);
+        var updatedJson = jsonMapper.readTree(updatedCatalog.body());
+        assertThat(updatedJson.at("/models/DEEPSEEK")).extracting(JsonNode::asText)
+                .containsExactly("deepseek-v4", "deepseek-chat");
+        assertThat(updatedJson.at("/models/VLLM_SELF_HOST")).extracting(JsonNode::asText)
+                .containsExactly("Qwen/Qwen3-Coder-32B");
+
+        // Policy update omitting models preserves saved catalog
+        assertThat(sendJson("PUT", PROVIDERS, admin, Map.of(
+                "officialOnly", false,
+                "enabled", allEnabled
+        )).statusCode()).isEqualTo(200);
+
+        // Both personal settings and workspace config expose the admin-updated model catalog
+        var personalView = jsonMapper.readTree(sendJson("GET", PERSONAL, f.memberToken(), null).body());
+        assertThat(personalView.at("/policy/models/DEEPSEEK")).extracting(JsonNode::asText)
+                .containsExactly("deepseek-v4", "deepseek-chat");
+        var workspaceView = jsonMapper.readTree(sendJson("GET", workspace, f.ownerToken(), null).body());
+        assertThat(workspaceView.at("/policy/models/CODEX")).extracting(JsonNode::asText)
+                .containsExactly("gpt-5.4", "gpt-4.1");
+
+        // Users can still manually specify an unlisted model ID when testing/saving
+        mockResponder.set(body -> new MockReply(200, wrapChatCompletion("{\"ready\":true}", 2, 1)));
+        var manualPayload = Map.of(
+                "id", "My manual server",
+                "provider", "VLLM_SELF_HOST",
+                "baseUrl", vllmBaseUrl(),
+                "model", "custom-manual-unlisted-v9",
+                "apiKey", ""
+        );
+        assertThat(sendJson("PUT", PERSONAL, f.memberToken(), manualPayload).statusCode()).isEqualTo(200);
+        assertThat(jsonMapper.readTree(sendJson("GET", PERSONAL, f.memberToken(), null).body())
+                .at("/connection/model").asText()).isEqualTo("custom-manual-unlisted-v9");
+    }
+
+    @Test
+    void personalSelfHostingMustMatchAnApprovedWorkspaceDestinationUnderLocalOnly() throws Exception {
+        var f = createFixture();
+        String config = "/api/v1/workspaces/" + f.workspaceId() + "/ai/config";
+        mockResponder.set(body -> new MockReply(200, wrapChatCompletion("{\"ready\":true}", 2, 1)));
+        assertThat(sendJson("PUT", PERSONAL, f.memberToken(), localConnection("")).statusCode()).isEqualTo(200);
+        assertThat(sendJson("PUT", config + "/privacy", f.ownerToken(), Map.of("privacyPolicy", "SELF_HOST_ONLY")).statusCode()).isEqualTo(200);
+        assertThatThrownBy(() -> aiTaskRouter.resolveFor(f.memberId(), f.workspaceId(), f.projectId(), AiJob.JobType.CHAT_ANSWER, null))
+                .isInstanceOf(AiException.class);
+        assertThat(sendJson("PUT", config + "/provider", f.ownerToken(), localConnection("")).statusCode()).isEqualTo(200);
+        assertThat(aiTaskRouter.resolveFor(f.memberId(), f.workspaceId(), f.projectId(), AiJob.JobType.CHAT_ANSWER, null).personal()).isTrue();
+        approveOneAiRun(f, "REPOSITORY_CONTEXT");
+        assertThat(sendJson("PUT", config + "/connections", f.ownerToken(), Map.of("connections", List.of())).statusCode()).isEqualTo(200);
+        assertThat(jdbc.queryForObject("SELECT status FROM project_ai_access WHERE requester_id=?", String.class, f.ownerId()))
+                .isEqualTo("REVOKED");
+    }
+
+    @Test
+    void changingPersonalDestinationNeverForwardsTheStoredKeyOrLeavesOldSourceGrantsActive() throws Exception {
+        var f = createFixture();
+        mockResponder.set(body -> new MockReply(200, wrapChatCompletion("{\"ready\":true}", 2, 1)));
+        String token = f.ownerToken();
+        assertThat(sendJson("PUT", PERSONAL, token, localConnection(UUID.randomUUID().toString())).statusCode()).isEqualTo(200);
+        approveOneAiRun(f, "REPOSITORY_CONTEXT");
+        assertThat(sendJson("POST", PERSONAL + "/test", token, Map.of("id", "Other provider", "provider", "CUSTOM",
+                "baseUrl", "https://example.org", "model", "test", "apiKey", "")).statusCode()).isEqualTo(400);
+        var newServer = Map.of("id", "Another server", "provider", "VLLM_SELF_HOST", "model", "local-model",
+                "baseUrl", vllmBaseUrl() + "/v1", "apiKey", "");
+        assertThat(sendJson("PUT", PERSONAL, token, newServer).statusCode()).isEqualTo(200);
+        assertThat(aiMockHits.get()).isEqualTo(2);
+        assertThat(capturedAuthHeaders).hasSize(1);
+        assertThat(jdbc.queryForObject("SELECT status FROM project_ai_access WHERE requester_id=?", String.class, f.ownerId()))
+                .isEqualTo("REVOKED");
+        assertThat(sendJson("GET", PERSONAL, token, null).body()).contains("\"apiKeyConfigured\":false");
+    }
+
+    @Test
+    void developerMayRevokeOwnTimeLimitedGrantButCannotGrantOrRevokeAnothersAccess() throws Exception {
+        var f = createFixture();
+        String path = "/api/v1/workspaces/" + f.workspaceId() + "/projects/" + f.projectId() + "/ai/access";
+        var request = Map.of("capability", "REPOSITORY_CONTEXT", "reason", "Review source");
+        var result = sendJson("POST", path, f.memberToken(), request);
+        String decision = path + "/" + jsonMapper.readTree(result.body()).path("id").asText() + "/decision";
+        var grant = Map.of("decision", "APPROVE_UNTIL", "expiresAt", OffsetDateTime.now().plusHours(1).toString());
+        assertThat(sendJson("POST", decision, f.memberToken(), grant).statusCode()).isEqualTo(403);
+        assertThat(sendJson("POST", decision, f.ownerToken(), grant).statusCode()).isEqualTo(204);
+        assertThat(sendJson("POST", decision, f.memberToken(), Map.of("decision","REVOKE")).statusCode()).isEqualTo(204);
+        assertThat(sendJson("GET", path, f.memberToken(), null).body()).contains("REVOKED");
+        var other = sendJson("POST", path, f.ownerToken(), request);
+        String otherPath = path + "/" + jsonMapper.readTree(other.body()).path("id").asText() + "/decision";
+        assertThat(sendJson("POST", otherPath, f.ownerToken(), grant).statusCode()).isEqualTo(204);
+        assertThat(sendJson("POST", otherPath, f.memberToken(), Map.of("decision","REVOKE")).statusCode()).isEqualTo(403);
+    }
+
     @Test
     void projectActionsUseServerContextAndRestrictHistoryAndMutations() throws Exception {
         Fixture f = createFixture();
@@ -390,7 +623,7 @@ class AiProviderIntegrationTest {
         configureDualConnectionsAndRoutes(f, Map.of("CHAT_ANSWER", "vllm-local"));
         var client = org.mockito.Mockito.mock(OpenAiCompatibleClient.class);
         var setup = new DeepSeekSetupService(access, configService, secretCipher, client, tx);
-        org.mockito.Mockito.when(client.chatCompletion(org.mockito.ArgumentMatchers.any())).thenAnswer(call -> {
+        org.mockito.Mockito.when(client.probe(org.mockito.ArgumentMatchers.any())).thenAnswer(call -> {
             OpenAiCompatibleClient.CompletionRequest req = call.getArgument(0);
             assertThat(req.baseUrl()).isEqualTo("https://api.deepseek.com");
             assertThat(req.model()).isEqualTo("deepseek-flash");
@@ -735,6 +968,195 @@ class AiProviderIntegrationTest {
         );
         assertThat(runningRes.statusCode()).isEqualTo(409);
         assertThat(jsonMapper.readTree(runningRes.body()).get("code").asText()).isEqualTo("AI_JOB_ALREADY_RUNNING");
+    }
+
+    private void approveOneAiRun(Fixture f, String capability) throws Exception {
+        String path = "/api/v1/workspaces/" + f.workspaceId() + "/projects/" + f.projectId() + "/ai/access";
+        var request = sendJson("POST", path, f.ownerToken(), Map.of("capability", capability, "reason", "Confirm project workflow."));
+        assertThat(request.statusCode()).isEqualTo(201);
+        String id = jsonMapper.readTree(request.body()).path("id").asText();
+        assertThat(sendJson("POST", path + "/" + id + "/decision", f.memberToken(),
+                Map.of("decision", "APPROVE_ONCE")).statusCode()).isEqualTo(403);
+        assertThat(sendJson("POST", path + "/" + id + "/decision", f.ownerToken(),
+                Map.of("decision", "APPROVE_ONCE")).statusCode()).isEqualTo(204);
+    }
+
+    @Test
+    void reviewsSelectedCommitWithUnchangedFilesFromTheFullRepositoryIndex() throws Exception {
+        Fixture f = createFixture();
+        configureDualConnectionsAndRoutes(f, Map.of("PUSH_REVIEW", "vllm-local"));
+        String head = "b".repeat(40);
+        UUID repository = UUID.randomUUID();
+        UUID activity = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO github_repositories(id,workspace_id,project_id,github_installation_id,github_repo_id,full_name,default_branch,private)
+                VALUES (?,?,?,80,81,'fixture/full-review','main',false)
+                """, repository, f.workspaceId(), f.projectId());
+        jdbc.update("""
+                INSERT INTO github_activities(id,project_id,repository_id,kind,github_object_id,commit_sha,state,title,happened_at)
+                VALUES (?,?,?,'COMMIT',?,?,'SYNCED','Adjust invoice routing',now())
+                """, activity, f.projectId(), repository, head, head);
+        var revision = new com.project.devsphere.gitintegration.infrastructure.GitHubRestClient.SourceRevision(
+                "fixture/full-review", "main", head);
+        org.mockito.Mockito.doReturn(List.of(Map.of("filename", "src/InvoiceRouter.java",
+                        "patch", "@@ -1 +1 @@\n-oldCall();\n+routeInvoice();")))
+                .when(githubSource).reviewFiles(80, 81, revision.fullName(), null, head, false);
+        org.mockito.Mockito.when(githubSource.sourceRevision(80, 81, revision.fullName(), false)).thenReturn(revision);
+        var archive = new java.io.ByteArrayOutputStream();
+        try (var zip = new java.util.zip.ZipOutputStream(archive)) {
+            for (var entry : List.of("src/InvoiceRouter.java", "internal/UnchangedCaller.java")) {
+                zip.putNextEntry(new java.util.zip.ZipEntry("full-review/" + entry));
+                zip.write(("class Caller { void routeInvoice() {} }").getBytes(StandardCharsets.UTF_8));
+                zip.closeEntry();
+            }
+        }
+        org.mockito.Mockito.when(githubSource.sourceArchive(80, revision, false)).thenReturn(archive.toByteArray());
+        var sent = new AtomicReference<String>();
+        mockResponder.set(body -> {
+            sent.set(body);
+            return new MockReply(200, wrapChatCompletion("""
+                    {"schemaVersion":1,"summary":"Review used the unchanged caller.","findings":[]}
+                    """, 60, 20));
+        });
+        String endpoint = "/api/v1/workspaces/" + f.workspaceId() + "/projects/" + f.projectId() + "/ai/jobs/run";
+        var body = Map.of("jobType", "PUSH_REVIEW", "targetId", activity, "scanRepository", true);
+        assertThat(sendJson("POST", endpoint, f.ownerToken(), body).statusCode()).isEqualTo(403);
+        org.mockito.Mockito.verifyNoInteractions(githubSource);
+        approveOneAiRun(f, "REPOSITORY_CONTEXT");
+        var reply = sendJson("POST", endpoint, f.ownerToken(), body);
+        assertThat(reply.statusCode()).as(reply.body()).isEqualTo(200);
+        assertThat(sent.get()).contains("internal/UnchangedCaller.java", "repositorySource");
+        var result = jsonMapper.readTree(reply.body());
+        assertThat(result.at("/inputRefs/indexedFiles").asInt()).isEqualTo(2);
+        assertThat(result.at("/reviewExcerpts/0/filePath").asText()).isEqualTo("src/InvoiceRouter.java");
+        assertThat(sendJson("POST", endpoint, f.ownerToken(), body).statusCode()).isEqualTo(403);
+    }
+
+    @Test
+    void buildsRoadmapAndOnlyCreatesWorkAfterPmApproves() throws Exception {
+        Fixture f = createFixture();
+        configureDualConnectionsAndRoutes(f, Map.of("REQUIREMENT_PLAN", "vllm-local"));
+        jdbc.update("""
+                INSERT INTO developer_capacity(project_id,user_id,skills,weekly_slots,minutes_per_workday,effective_from)
+                VALUES (?,?,'[{"skill":"java","level":4}]',
+                '[{"dayOfWeek":1,"startMinute":540,"endMinute":1020},{"dayOfWeek":2,"startMinute":540,"endMinute":1020},
+                  {"dayOfWeek":3,"startMinute":540,"endMinute":1020},{"dayOfWeek":4,"startMinute":540,"endMinute":1020},
+                  {"dayOfWeek":5,"startMinute":540,"endMinute":1020}]',480,current_date)
+                """, f.projectId(), f.memberId());
+        mockResponder.set(body -> new MockReply(200, wrapChatCompletion("""
+                {"schemaVersion":1,"summary":"Two phases for invoices.","phases":[
+                  {"title":"Invoices","epics":[{"key":"E1","title":"Issue invoice","tasks":[
+                    {"key":"T1","title":"Build invoice","description":"Generate and verify the invoice total.",
+                    "estimateMinutes":60,"skill":"java","skillLevel":2,"dependsOn":[]}]}]},
+                  {"title":"Exports","epics":[{"key":"E2","title":"Export invoice","tasks":[
+                    {"key":"T2","title":"Export CSV","description":"Export the invoice.",
+                    "estimateMinutes":60,"skill":"java","skillLevel":2,"dependsOn":["T1"]}]}]}]}
+                """, 250, 130)));
+        String scope = "/api/v1/workspaces/" + f.workspaceId() + "/projects/" + f.projectId();
+        String roadmaps = scope + "/ai/roadmaps";
+        assertThat(sendJson("POST", roadmaps, f.ownerToken(), Map.of("locale", "en")).statusCode()).isEqualTo(403);
+        approveOneAiRun(f, "FULL_ACCESS");
+        var generated = sendJson("POST", roadmaps, f.ownerToken(), Map.of("locale", "en"));
+        assertThat(generated.statusCode()).as(generated.body()).isEqualTo(201);
+        var roadmap = jsonMapper.readTree(generated.body());
+        assertThat(roadmap.at("/content/phases")).hasSize(2);
+        String prepare = roadmaps + "/" + roadmap.path("id").asText() + "/proposal";
+        var full = sendJson("POST", prepare, f.ownerToken(), Map.of("phase", 0));
+        assertThat(full.statusCode()).as(full.body()).isEqualTo(200);
+        assertThat(jsonMapper.readTree(full.body()).at("/proposalPayload/items")).hasSize(2);
+        assertThat(sendJson("POST", prepare, f.ownerToken(), Map.of("phase", 2)).statusCode()).isEqualTo(409);
+        var phase = sendJson("POST", prepare, f.ownerToken(), Map.of("phase", 1));
+        assertThat(phase.statusCode()).as(phase.body()).isEqualTo(200);
+        var draft = jsonMapper.readTree(phase.body());
+        String proposal = scope + "/plan-proposals/" + draft.path("id").asText();
+        var solved = sendJson("POST", proposal + "/solve", f.ownerToken(), Map.of(
+                "expectedProjectVersion", draft.path("baseProjectVersion").asLong(),
+                "expectedProposalVersion", draft.path("version").asLong(), "solverLimitSeconds", 5));
+        assertThat(solved.statusCode()).as(solved.body()).isEqualTo(200);
+        var plan = jsonMapper.readTree(solved.body());
+        assertThat(plan.path("solverStatus").asText()).isIn("OPTIMAL", "FEASIBLE");
+        assertThat(plan.at("/proposalPayload/items/0/developerId").asText()).isEqualTo(f.memberId().toString());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM work_items WHERE project_id = ?", Long.class, f.projectId())).isZero();
+        var applied = sendJson("POST", proposal + "/approve", f.ownerToken(), Map.of(
+                "expectedProjectVersion", plan.path("baseProjectVersion").asLong(),
+                "expectedProposalVersion", plan.path("version").asLong()));
+        assertThat(applied.statusCode()).as(applied.body()).isEqualTo(200);
+        assertThat(jsonMapper.readTree(applied.body()).path("status").asText()).isEqualTo("APPLIED");
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM work_items WHERE project_id = ? AND type = 'TASK'
+                  AND assignee_id = ? AND parent_id IS NOT NULL AND sprint_id IS NOT NULL
+                """, Long.class, f.projectId(), f.memberId())).isEqualTo(1);
+        assertThat(sendJson("POST", prepare, f.ownerToken(), Map.of("phase", 2)).statusCode()).isEqualTo(403);
+        approveOneAiRun(f, "FULL_ACCESS");
+        var second = sendJson("POST", prepare, f.ownerToken(), Map.of("phase", 2));
+        assertThat(second.statusCode()).as(second.body()).isEqualTo(200);
+        var secondDraft = jsonMapper.readTree(second.body());
+        String secondPath = scope + "/plan-proposals/" + secondDraft.path("id").asText();
+        var secondSolve = sendJson("POST", secondPath + "/solve", f.ownerToken(), Map.of(
+                "expectedProjectVersion", secondDraft.path("baseProjectVersion").asLong(),
+                "expectedProposalVersion", secondDraft.path("version").asLong(), "solverLimitSeconds", 5));
+        assertThat(secondSolve.statusCode()).as(secondSolve.body()).isEqualTo(200);
+        var secondPlan = jsonMapper.readTree(secondSolve.body());
+        assertThat(secondPlan.path("solverStatus").asText()).isIn("OPTIMAL", "FEASIBLE");
+        var secondApply = sendJson("POST", secondPath + "/approve", f.ownerToken(), Map.of(
+                "expectedProjectVersion", secondPlan.path("baseProjectVersion").asLong(),
+                "expectedProposalVersion", secondPlan.path("version").asLong()));
+        assertThat(secondApply.statusCode()).as(secondApply.body()).isEqualTo(200);
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM schedule_entries se JOIN projects p ON p.active_schedule_version_id = se.schedule_version_id
+                WHERE p.id = ?
+                """, Long.class, f.projectId())).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM work_item_dependencies WHERE project_id = ?",
+                Long.class, f.projectId())).isEqualTo(1);
+    }
+
+    @Test
+    void sourceModeIndexesTheConnectedRepositoryOnlyWhenRequested() throws Exception {
+        Fixture f = createFixture();
+        configureDualConnectionsAndRoutes(f, Map.of("CHAT_ANSWER", "vllm-local"));
+        var revision = new com.project.devsphere.gitintegration.infrastructure.GitHubRestClient.SourceRevision(
+                "fixture/source", "main", "b".repeat(40));
+        jdbc.update("""
+                INSERT INTO github_repositories(workspace_id, project_id, github_installation_id, github_repo_id, full_name, default_branch, private)
+                VALUES (?, ?, 21, 42, 'fixture/source', 'main', false)
+                """, f.workspaceId(), f.projectId());
+        var bytes = new java.io.ByteArrayOutputStream();
+        try (var zip = new java.util.zip.ZipOutputStream(bytes)) {
+            zip.putNextEntry(new java.util.zip.ZipEntry("fixture-source/internal/InvoiceRouter.java"));
+            zip.write("class InvoiceRouter { void routeInvoice() {} }".getBytes(StandardCharsets.UTF_8));
+            zip.closeEntry();
+        }
+        org.mockito.Mockito.when(githubSource.sourceRevision(21, 42, "fixture/source", false)).thenReturn(revision);
+        org.mockito.Mockito.when(githubSource.sourceArchive(21, revision, false)).thenReturn(bytes.toByteArray());
+        var providerBody = new AtomicReference<String>();
+        mockResponder.set(body -> {
+            providerBody.set(body);
+            return new MockReply(200, wrapChatCompletion(
+                    "{\"schemaVersion\":1,\"answer\":\"Routing lives in internal/InvoiceRouter.java:1.\"}", 46, 22));
+        });
+        String path = "/api/v1/workspaces/" + f.workspaceId() + "/projects/" + f.projectId() + "/ai/chat/messages";
+        assertThat(sendJson("POST", path, f.memberToken(), Map.of("body", "Find routeInvoice", "useRepositorySource", true))
+                .statusCode()).isEqualTo(403);
+        org.mockito.Mockito.verifyNoInteractions(githubSource);
+        assertThat(sendJson("POST", path, f.ownerToken(), Map.of("body", "Find routeInvoice")).statusCode()).isEqualTo(201);
+        assertThat(providerBody.get()).doesNotContain("InvoiceRouter.java");
+        org.mockito.Mockito.verifyNoInteractions(githubSource);
+
+        assertThat(sendJson("POST", path, f.ownerToken(), Map.of("body", "Find routeInvoice", "useRepositorySource", true))
+                .statusCode()).isEqualTo(403);
+        approveOneAiRun(f, "REPOSITORY_CONTEXT");
+
+        var response = sendJson("POST", path, f.ownerToken(), Map.of("body", "Find routeInvoice", "useRepositorySource", true));
+        assertThat(response.statusCode()).isEqualTo(201);
+        assertThat(providerBody.get()).contains("internal/InvoiceRouter.java", "class InvoiceRouter");
+        var result = jsonMapper.readTree(response.body());
+        assertThat(result.at("/repositorySource/indexedFiles").asInt()).isEqualTo(1);
+        assertThat(result.at("/repositorySource/excerptCount").asInt()).isEqualTo(1);
+        assertThat(result.at("/assistantMessage/body").asText()).contains("InvoiceRouter.java:1");
+        UUID jobId = UUID.fromString(result.get("jobId").asText());
+        assertThat(jdbc.queryForObject("SELECT (input_refs || output_json)::text FROM ai_jobs WHERE id = ?", String.class, jobId))
+                .contains("repositoryCommit").doesNotContain("InvoiceRouter.java", "Find routeInvoice", "routeInvoice");
+        assertThat(jsonMapper.readTree(sendJson("GET", path, f.ownerToken(), null).body())).hasSize(2);
     }
 
     @Test

@@ -14,6 +14,7 @@ import { useAuth } from "../auth/components/AuthProvider";
 import { apiFetch } from "../../lib/api-client";
 import useRefreshableResource from "../../hooks/useRefreshableResource";
 import { saveReportDownload } from "../project/tools/tools-api";
+import AdministrationAiProviders from "./AdministrationAiProviders";
 import AdministrationOperations from "./AdministrationOperations";
 import AdministrationResources from "./AdministrationResources";
 import AdministrationOverview from "./AdministrationOverview";
@@ -311,6 +312,7 @@ function AiUsageSummaryView() {
 
     return (
         <div className={styles.stack}>
+            <AdministrationAiProviders />
             <ResourceState resource={data}>
                 {record && (
                     <>

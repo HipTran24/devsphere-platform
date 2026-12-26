@@ -629,8 +629,13 @@ class Week10ResiliencePerfAndDrIntegrationTest {
                 .as("restore-verify.sh output:\n%s", restoreOut.output())
                 .isZero();
         assertThat(restoreOut.output()).contains("RESTORE VERIFICATION DRILL: PASS");
-        assertThat(restoreOut.output()).contains("Base tables verified: 37", "Verified public.project_invitations");
-        assertThat(restoreOut.output()).containsPattern("Latest Flyway migration status: 0?18:(?:true|t)\\R");
+        assertThat(restoreOut.output()).contains("Base tables verified: 43", "Verified public.project_invitations and all three project AI tables");
+        String sourceSchemaVersion = jdbc.queryForObject("""
+                SELECT version FROM flyway_schema_history WHERE success AND version IS NOT NULL
+                ORDER BY installed_rank DESC LIMIT 1
+                """, String.class);
+        assertThat(restoreOut.output()).containsPattern(
+                "Latest Flyway migration status: " + Pattern.quote(sourceSchemaVersion) + ":(?:true|t)\\R");
 
         Matcher rowMatcher = Pattern.compile("Restored entity rows: users=(\\d+) projects=(\\d+) work_items=(\\d+)")
                 .matcher(restoreOut.output());

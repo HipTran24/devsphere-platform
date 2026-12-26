@@ -12,7 +12,6 @@ import java.net.URI;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -29,14 +28,42 @@ public class AiTaskRouter {
     private final AiEndpointValidator endpointValidator;
     private final AiSecretCipher secretCipher;
 
+    private final AiProviderSettings settings;
+    private final ProjectAiPreferences preferences;
+
     @Autowired
-    public AiTaskRouter(
-            AiConnectionConfigService configService,
-            AiEndpointValidator endpointValidator,
-            AiSecretCipher secretCipher) {
-        this.configService = Objects.requireNonNull(configService, "configService must not be null");
-        this.endpointValidator = Objects.requireNonNull(endpointValidator, "endpointValidator must not be null");
-        this.secretCipher = Objects.requireNonNull(secretCipher, "secretCipher must not be null");
+    public AiTaskRouter(AiConnectionConfigService configService, AiEndpointValidator endpointValidator,
+                        AiSecretCipher secretCipher, AiProviderSettings settings, ProjectAiPreferences preferences) {
+        this.settings = settings;
+        this.preferences = preferences;
+        this.configService = configService;
+        this.endpointValidator = endpointValidator;
+        this.secretCipher = secretCipher;
+    }
+
+    public ResolvedAiRoute resolveFor(UUID actor, UUID workspaceId, UUID projectId, AiJob.JobType jobType,
+                                      String requestedConnectionId) {
+        var mode = preferences.requireEnabled(actor, workspaceId, projectId);
+        var config = configService.loadConfigRecord(workspaceId, false);
+        var personal = mode == ProjectAiPreferences.Mode.AUTO ? settings.personal(actor) : null;
+        if (personal == null) return resolveFromConfig(config, jobType, requestedConnectionId);
+        // Under self-host-only, users may only supply their own key for a workspace-approved destination.
+        if (config.privacyPolicy() == AiPrivacyPolicy.SELF_HOST_ONLY && (personal.provider().isCloud()
+                || config.connections().stream().noneMatch(c -> c.enabled() && !c.provider().isCloud()
+                        && c.baseUrl().equals(personal.baseUrl())))) {
+            throw new AiException(org.springframework.http.HttpStatus.FORBIDDEN, "AI_LOCAL_REQUIRED",
+                "Select the workspace provider in your project policy for self-hosted access.");
+        }
+        var uri = endpointValidator.validatePersonal(personal.baseUrl(), personal.provider());
+        configService.requireAllowed(personal.provider(), uri.toString());
+        return new ResolvedAiRoute("personal", personal.provider(), uri.toString(), personal.model(),
+                secretCipher.decrypt(personal.encryptedCredential()), config.privacyPolicy(), true);
+    }
+
+    void requireUnchanged(ResolvedAiRoute route, UUID actor, UUID workspaceId, UUID projectId, AiJob.JobType type) {
+        if (!route.equals(resolveFor(actor, workspaceId, projectId, type, null))) {
+            throw AiException.conflict("AI_ROUTE_CHANGED", "AI connection changed. Please retry.");
+        }
     }
 
     public ResolvedAiRoute resolve(UUID workspaceId, AiJob.JobType jobType) {
@@ -80,6 +107,7 @@ public class AiTaskRouter {
             throw AiException.unavailable("Configured AI connection '" + selected.id() + "' failed endpoint validation");
         }
 
+        configService.requireAllowed(selected.provider(), validatedUri.toString());
         String decryptedApiKey = secretCipher.decrypt(selected.encryptedCredential());
         return new ResolvedAiRoute(
                 selected.id(),
@@ -87,7 +115,7 @@ public class AiTaskRouter {
                 validatedUri.toString(),
                 selected.model(),
                 decryptedApiKey,
-                policy
+                policy, false
         );
     }
 
@@ -150,7 +178,7 @@ public class AiTaskRouter {
             String baseUrl,
             String model,
             String apiKey,
-            AiPrivacyPolicy privacyPolicy
+            AiPrivacyPolicy privacyPolicy, boolean personal
     ) {
         @Override
         public String toString() {

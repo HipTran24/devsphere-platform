@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { ArrowRight, Check, Copy, RefreshCw, Sparkles, X } from "lucide-react";
 import { apiFetch } from "../../../lib/api-client";
 import { useLocale } from "../../appearance/LocaleProvider";
+import { policyErrors, RequestAiPermission } from "./ProjectAiAccess";
 import styles from "./ProjectAIAction.module.css";
 
 const actions = {
@@ -25,7 +26,7 @@ const errors = {
     409: "This analysis is already running or the item has changed. Refresh and try again.",
     422: "There is not enough data to run this analysis.",
     429: "Please wait before trying again.",
-    503: "ProjectAI is unavailable. Check the workspace AI connection.",
+    503: "ProjectAI is unavailable. Check the AI connection selected for this project.",
 };
 
 export default function ProjectAIAction(props) {
@@ -34,7 +35,7 @@ export default function ProjectAIAction(props) {
     const [open, setOpen] = useState(false);
     const [label] = actions[type];
     return <>
-        <button type="button" className={styles.trigger} disabled={disabled} aria-haspopup="dialog"
+        <button type="button" className={styles.trigger} data-action={type} disabled={disabled} aria-haspopup="dialog"
             onClick={() => setOpen(true)}><Sparkles size={15} aria-hidden="true" />{t(label)}</button>
         {open && !disabled && createPortal(
             <Analysis key={JSON.stringify([scope, type, targetId, periodStart, periodEnd, locale])}
@@ -48,7 +49,7 @@ function Analysis({ scope, type, targetId, periodStart, periodEnd, renderActions
     const dialog = useRef(null);
     const request = useRef(null);
     const [result, setResult] = useState({});
-    const { job, pending, error } = result;
+    const { job, pending, error, needsAccess } = result;
     const [label, description] = actions[type];
     const git = type === "PUSH_REVIEW" || type === "PR_REVIEW";
 
@@ -68,7 +69,7 @@ function Analysis({ scope, type, targetId, periodStart, periodEnd, renderActions
         setResult({ pending: true });
         try {
             const response = await apiFetch(scope + "/ai/jobs/run", {
-                method: "POST", body: { jobType: type, targetId, locale, periodStart, periodEnd },
+                method: "POST", body: { jobType: type, targetId, locale, periodStart, periodEnd, ...(git && { scanRepository: true }) },
                 signal: controller.signal, cache: "no-store", redirect: "error",
             });
             if (controller.signal.aborted) return;
@@ -77,13 +78,17 @@ function Analysis({ scope, type, targetId, periodStart, periodEnd, renderActions
                 setResult({ job: response });
             } else setResult({ error: "ProjectAI could not verify the result. Try again." });
         } catch (cause) {
-            if (!controller.signal.aborted) setResult({ error: errors[cause.status] || "Analysis failed. Please try again." });
+            if (!controller.signal.aborted) {
+                const needsAccess = git && cause.code === "AI_ACCESS_REQUIRED";
+                setResult({ needsAccess, error: needsAccess ? "Repository access is required for a full scan."
+                    : policyErrors[cause.code] || errors[cause.status] || "Analysis failed. Please try again." });
+            }
         } finally {
             request.current = null;
         }
     }
 
-    return <dialog ref={dialog} className={styles.dialog} aria-labelledby={title}
+    return <dialog ref={dialog} className={styles.dialog} data-action={type} aria-labelledby={title}
         onCancel={close} onClick={(event) => event.stopPropagation()}>
         <header className={styles.head}>
             <span className={styles.mark}><Sparkles size={22} aria-hidden="true" /></span>
@@ -94,13 +99,14 @@ function Analysis({ scope, type, targetId, periodStart, periodEnd, renderActions
             {!job && !pending && <>
                 <p>{t(description)}</p>
                 <p className={styles.subtle}>{t(git
-                    ? "The workspace AI provider may receive code excerpts and CI results. Without a patch, only metadata is reviewed."
-                    : "The workspace AI provider will receive relevant data from this project.")}</p>
+                    ? "ProjectAI scans the selected revision and sends relevant source excerpts, changes and CI results to the selected AI provider."
+                    : "The selected AI provider will receive relevant data from this project.")}</p>
             </>}
             {pending && <div role="status" className={styles.progress}>
                 {t("Analyzing project data…")}<span /><span /><span />
             </div>}
             {error && <p role="alert" className={styles.warning}>{t(error)}</p>}
+            {needsAccess && <RequestAiPermission scope={scope} capability="REPOSITORY_CONTEXT" />}
             {job && <>
                 <Result job={job} />
                 {renderActions?.(job, close)}
@@ -136,10 +142,37 @@ function severityLabel(value) {
 function Result({ job }) {
     const { t, formatNumber } = useLocale();
     const output = job.outputJson;
+    const refs = job.inputRefs;
     const isCodeReview = job.jobType === "PUSH_REVIEW" || job.jobType === "PR_REVIEW";
-    const isMetadataOnly = job.inputRefs?.reviewScope === "metadata";
+    const isMetadataOnly = refs?.reviewScope === "metadata";
+    const facts = job.jobType === "REPORT_SUMMARY" ? [
+        ["Completed in period", refs?.periodActivity?.itemsCompleted],
+        ["Alerts raised in period", refs?.periodActivity?.alertsRaised],
+        ["Milestones accepted in period", refs?.periodActivity?.milestonesAccepted],
+    ] : job.jobType === "PROGRESS_EXPLAIN" ? [
+        ["Completed", refs?.scopeTotals?.done],
+        ["Blocked", refs?.scopeTotals?.blocked],
+        ["Overdue", refs?.scopeTotals?.overdue],
+    ] : isCodeReview ? [
+        ["Source files scanned", refs?.indexedFiles],
+        ["Source files excluded", refs?.omittedFiles],
+        ["Changed files returned", refs?.returnedFileCount],
+        ["Files with reviewed excerpts", isMetadataOnly ? null : refs?.reviewedFileCount],
+    ] : [];
+    const measured = facts.filter(([, value]) => Number.isFinite(value));
     return <div className={styles.result}>
-        {isMetadataOnly && <p className={styles.warning}>{t("Metadata only. No source code was reviewed.")}</p>}
+        {isMetadataOnly && <p className={styles.warning}>{t(Number.isFinite(refs?.indexedFiles)
+            ? "Repository scanned. No reviewable diff was available."
+            : "Metadata only. No source code was reviewed.")}</p>}
+        {isCodeReview && refs?.headSha && <p className={styles.subtle}>{t("Reviewed revision {commit}", { commit: refs.headSha.slice(0, 12) })}</p>}
+        {measured.length > 0 && <section>
+            <h3>{t("Recorded data")}</h3>
+            <dl className={styles.facts}>
+                {measured.map(([label, value]) => <div key={label}>
+                    <dt>{t(label)}</dt><dd>{formatNumber(value)}</dd>
+                </div>)}
+            </dl>
+        </section>}
         {output.verdict && (
             <strong className={styles.verdict} data-verdict={output.verdict}>
                 {t(output.verdict === "PASS" ? "Looks feasible" : "Revision recommended")}
@@ -156,6 +189,31 @@ function Result({ job }) {
         {isCodeReview && !isMetadataOnly && Array.isArray(output.findings) && output.findings.length === 0 && (
             <p className={styles.clean}>{t("No issues found in the reviewed code excerpts.")}</p>
         )}
+        {job.reviewExcerpts?.length > 0 && <details className={styles.reviewDiff}>
+            <summary>{t("Show reviewed diff")}</summary>
+            {job.reviewExcerpts.map((excerpt) => (
+                <section key={excerpt.filePath}>
+                    <h3>{excerpt.filePath}</h3>
+                    <div className={styles.diffLines} role="group" aria-label={excerpt.filePath}>
+                        {excerpt.patch.trimEnd().split("\n").map((line, i) => {
+                            const match = /^(\d+):(.*)$/.exec(line);
+                            const annotations = (output.findings ?? []).filter((finding) =>
+                                finding.filePath === excerpt.filePath && finding.line === Number(match?.[1]));
+                            return (
+                                <div key={i}>
+                                    <code data-addition={match?.[2]?.startsWith("+")}>
+                                        <span>{match?.[1]}</span>{match?.[2] ?? line}
+                                    </code>
+                                    {annotations.map((note, index) => (
+                                        <p className={styles.diffNote} key={index}>{t(severityLabel(note.severity))} · {note.message}</p>
+                                    ))}
+                                </div>
+                            );
+                        })}
+                    </div>
+                </section>
+            ))}
+        </details>}
         {output.findings?.map((finding, index) => {
             const tone = typeof finding.severity === "string" ? finding.severity.trim().toUpperCase() : "INFO";
             return <section key={index} className={styles.finding} data-severity={tone}>

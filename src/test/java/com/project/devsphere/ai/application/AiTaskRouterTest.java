@@ -32,6 +32,8 @@ class AiTaskRouterTest {
     @Mock
     private AiConnectionConfigService configService;
 
+    @Mock private AiProviderSettings settings;
+    @Mock private ProjectAiPreferences preferences;
     private AiSecretCipher secretCipher;
     private AiEndpointValidator endpointValidator;
     private AiTaskRouter router;
@@ -47,7 +49,7 @@ class AiTaskRouterTest {
 
         secretCipher = new AiSecretCipher(properties);
         endpointValidator = new AiEndpointValidator(properties);
-        router = new AiTaskRouter(configService, endpointValidator, secretCipher);
+        router = new AiTaskRouter(configService, endpointValidator, secretCipher, settings, preferences);
         workspaceId = UUID.randomUUID();
     }
 

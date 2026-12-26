@@ -91,6 +91,7 @@ class InfraConfigTests(unittest.TestCase):
                 self.assertIn(f"- OAUTH_{provider}_{option}", backend)
         self.assertIn("REDIS_HOST=${REDIS_HOST:-redis}", backend)
         self.assertIn("REDIS_PASSWORD=${REDIS_PASSWORD:", backend)
+        self.assertIn("AI_SECRET_ENCRYPTION_KEY=${AI_SECRET_ENCRYPTION_KEY:", backend)
         self.assertIn("DEVSPHERE_STORAGE_CLAMAV_HOST=clamav", backend)
         self.assertNotIn("ports:", content.split("\n  clamav:\n", 1)[1].split("\n  backend:\n", 1)[0])
         self.assertIn("${BACKUP_HOST_DIR:-/var/backups/devsphere}:/backups:ro", backend)
@@ -546,6 +547,7 @@ class InfraConfigTests(unittest.TestCase):
         """Verify .env.example documents Week 10 resilience variables with zero secrets."""
         content = (REPO_ROOT / ".env.example").read_text(encoding="utf-8")
         for expected in (
+            "AI_SECRET_ENCRYPTION_KEY=",
             "RESILIENCE_AI_FAILURE_THRESHOLD=5",
             "RESILIENCE_AI_OPEN_COOLDOWN_MS=30000",
             "RESILIENCE_AI_MAX_CONCURRENT=16",

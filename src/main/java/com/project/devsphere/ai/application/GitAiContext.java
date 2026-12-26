@@ -81,13 +81,15 @@ public class GitAiContext {
         Map<String, Object> context = new LinkedHashMap<>();
         context.put("schemaVersion", 1);
         context.put("headSha", head);
+        if (validSha((String) row.get("base_sha"))) context.put("baseSha", row.get("base_sha"));
         context.put("kind", kind);
         if (pr) context.put("prNumber", row.get("pr_number"));
         String title = (String) row.get("title");
         if (title != null && !SENSITIVE_TEXT.matcher(title).find()) context.put("title", title);
         context.put("state", row.get("state"));
         context.put("ci", jdbc.queryForList("""
-                SELECT status, conclusion FROM ci_runs
+                SELECT status, conclusion, github_run_id AS "runId", run_attempt AS attempt,
+                       completed_at::text AS "completedAt" FROM ci_runs
                  WHERE project_id = ? AND repository_id = ? AND head_sha = ?
                    AND (pr_number IS NULL OR pr_number = ?)
                  ORDER BY created_at DESC LIMIT 8
@@ -106,6 +108,8 @@ public class GitAiContext {
             throw AiException.conflict("STALE_ACTIVITY", "GitHub activity changed. Refresh and retry.");
         }
         addDiff(context, files);
+        context.put("returnedFileCount", files.size());
+        context.put("reviewedFileCount", ((Map<?, ?>) context.get("diffFiles")).size());
         return context;
     }
 
@@ -119,6 +123,15 @@ public class GitAiContext {
             // CI and the activity are still useful. Never forward a provider error body.
             return List.of();
         }
+    }
+
+    UUID activeActivityRepository(UUID workspaceId, UUID projectId, UUID activityId) {
+        return jdbc.queryForList("""
+                SELECT r.id FROM github_activities a JOIN github_repositories r
+                  ON r.project_id = a.project_id AND r.id = a.repository_id
+                WHERE r.workspace_id = ? AND a.project_id = ? AND a.id = ? AND r.active
+                """, UUID.class, workspaceId, projectId, activityId).stream().findFirst()
+                .orElseThrow(() -> AiException.notFound("GitHub activity is unavailable."));
     }
 
     private static boolean validSha(String sha) {

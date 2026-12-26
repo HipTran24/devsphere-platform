@@ -33,6 +33,19 @@
     padding: 0;
 }
 
+[data-neutral-tools] .tools {
+    --tools-focus: var(--focus-ring-color);
+    --tools-selected: var(--surface-selected);
+    --tools-nav: var(--surface-panel);
+}
+
+[data-neutral-tools] .chatLayout {
+    --chat-mine-bg: var(--surface-selected);
+    --chat-mine-border: color-mix(in srgb, var(--tools-accent) 36%, var(--tools-line));
+    --chat-mine-ink: var(--tools-text);
+    --chat-peer-bg: var(--surface-raised);
+}
+
 .tools h1,
 .tools h2,
 .tools h3,
@@ -123,6 +136,7 @@
 .formGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; max-width: 42rem; }
 .formGrid label { display: grid; gap: .34rem; align-content: start; font-size: .83rem; }
 .formGrid label span { color: var(--tools-muted); font-size: .78rem; display: contents; }
+.formGrid .fieldHint { margin-top: .28rem; color: var(--tools-muted); font-size: .76rem; line-height: 1.4; }
 .formGrid .wide { grid-column: 1 / -1; }
 .formGrid .checkField { display: flex; align-items: center; gap: .45rem; }
 .checkField input { min-height: 0; accent-color: var(--tools-accent); }

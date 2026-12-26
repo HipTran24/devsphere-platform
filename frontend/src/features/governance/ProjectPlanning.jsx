@@ -10,6 +10,8 @@ import useResource from "./useResource";
 import { deadlineReviewHref, manualProposalPayload } from "./deadline-review-api";
 import { ActionResult, displayDate, displayStatus, projectPath, ResourceState } from "./WorkflowState";
 import ProjectAIAction from "../project/ai/ProjectAIAction";
+import ProjectAiAccess, { RequestAiPermission } from "../project/ai/ProjectAiAccess";
+import ProjectRoadmap from "../project/ai/ProjectRoadmap";
 import styles from "./Governance.module.css";
 
 const feasible = ["OPTIMAL", "FEASIBLE"];
@@ -36,9 +38,10 @@ function ProposalKindIcon({ kind }) {
     return <CalendarClock size={17} aria-hidden="true" />;
 }
 
-function PlanDetail({ proposal, project, path, scope, roles, refresh, slug }) {
+function PlanDetail({ proposal, project, path, scope, roles, refresh, slug, members }) {
     const { locale, t, formatNumber } = useLocale();
     const action = useAction();
+    const [fullAccessNeeded, setFullAccessNeeded] = useState(false);
     const dialog = useRef(null);
     const isPm = roles.includes("PM");
     const current = proposal.baseProjectVersion === project.version;
@@ -47,13 +50,22 @@ function PlanDetail({ proposal, project, path, scope, roles, refresh, slug }) {
     const consent = useResource(isPm && proposal.changesCommittedDeadline && ["APPROVED", "APPLIED"].includes(proposal.status)
         ? path + "/deadline-consent" : null);
     const versions = { expectedProposalVersion: proposal.version, expectedProjectVersion: project.version };
+    const roadmap = Number.isInteger(proposal.proposalPayload?.roadmapPhase);
+    const recommendations = new Map((proposal.proposalPayload?.items ?? []).map((item) => [item.tempKey, item]));
+    const names = new Map(members.map((member) => [member.userId ?? member.id, member.displayName]));
 
     async function change(operation) {
         return action.run(async () => {
-            await apiFetch(path + "/" + operation, {
-                method: "POST",
-                body: operation === "solve" ? { ...versions, solverLimitSeconds: 15 } : versions,
-            });
+            try {
+                await apiFetch(path + "/" + operation, {
+                    method: "POST",
+                    body: operation === "solve" ? { ...versions, solverLimitSeconds: 15 } : versions,
+                });
+                setFullAccessNeeded(false);
+            } catch (error) {
+                setFullAccessNeeded(error.code === "AI_ACCESS_REQUIRED");
+                throw error;
+            }
             refresh();
         }, "Proposal updated.");
     }
@@ -74,6 +86,7 @@ function PlanDetail({ proposal, project, path, scope, roles, refresh, slug }) {
         </div>
 
         {isPm && <ProjectAIAction scope={scope} type="AI_CRITIQUE" targetId={proposal.id} />}
+        {fullAccessNeeded && <RequestAiPermission scope={scope} capability="FULL_ACCESS" />}
 
         <dl className={styles.metricTiles}>
             <div className={styles.metricTile}>
@@ -110,10 +123,20 @@ function PlanDetail({ proposal, project, path, scope, roles, refresh, slug }) {
                     </div>
                 </dl>
                 {preview.data.tasks?.length > 0 && <div className={styles.tableFrame}><table className={styles.table} aria-label={t("Proposed dates")}>
-                    <thead><tr><th scope="col">{t("Task")}</th><th scope="col">{t("Start")}</th><th scope="col">{t("Finish")}</th></tr></thead>
-                    <tbody>{preview.data.tasks.map((task) => <tr key={task.tempKey || task.workItemId}>
-                        <td>{task.title}</td><td>{t(displayDate(task.startAt, locale))}</td><td>{t(displayDate(task.finishAt, locale))}</td>
-                    </tr>)}</tbody>
+                    <thead><tr><th scope="col">{t("Task")}</th>{roadmap && <><th scope="col">{t("Sprint")}</th><th scope="col">{t("Suggested assignee")}</th></>}<th scope="col">{t("Start")}</th><th scope="col">{t("Finish")}</th></tr></thead>
+                    <tbody>{preview.data.tasks.map((task) => {
+                        const item = recommendations.get(task.tempKey);
+                        return <tr key={task.tempKey || task.workItemId}>
+                        <td>{task.title}</td>
+                        {roadmap && <><td>{item?.sprintName || "—"}</td><td>
+                            <strong>{names.get(item?.developerId) || t("Unassigned")}</strong>
+                            {item?.recommendation && <small>{t("Level {level} · {count} accepted tasks", {
+                                level: formatNumber(item.recommendation.skillLevel), count: formatNumber(item.recommendation.acceptedWork),
+                            })}</small>}
+                        </td></>}
+                        <td>{t(displayDate(task.startAt, locale))}</td><td>{t(displayDate(task.finishAt, locale))}</td>
+                        </tr>;
+                    })}</tbody>
                 </table></div>}
             </div>}
         </ResourceState>}
@@ -129,7 +152,7 @@ function PlanDetail({ proposal, project, path, scope, roles, refresh, slug }) {
             {proposal.status === "DRAFT" && <button type="button" className={styles.govBtnPrimary}
                 disabled={action.pending} onClick={() => change("solve")}>{t(action.pending ? "Solving…" : "Solve schedule")}</button>}
             {proposal.status === "PENDING_APPROVAL" && solved && preview.data && <button type="button" className={styles.govBtnPrimary}
-                disabled={action.pending} onClick={() => change("approve")}>{t("Approve proposal")}</button>}
+                disabled={action.pending} onClick={() => change("approve")}>{t(roadmap ? "Approve and apply schedule" : "Approve proposal")}</button>}
             {proposal.status === "APPROVED" && solved && preview.data && (!proposal.changesCommittedDeadline || consent.data?.confirmed) && <button type="button" className={styles.govBtnPrimary}
                 disabled={action.pending} onClick={() => dialog.current.showModal()}>{t("Apply plan")}</button>}
         </div>}
@@ -169,7 +192,7 @@ function DeadlineConsentSummary({ consent, slug, canShare }) {
     </section>;
 }
 
-export default function ProjectPlanning({ workspaceId, projectId, workspace, roles, requestedProposal }) {
+export default function ProjectPlanning({ workspaceId, projectId, workspace, roles, requestedProposal, members = [] }) {
     const { locale, t, formatNumber } = useLocale();
     const path = projectPath(workspaceId, projectId);
     const access = roles.includes("PM");
@@ -203,7 +226,7 @@ export default function ProjectPlanning({ workspaceId, projectId, workspace, rol
     const pendingCount = list.filter((item) => item.status === "PENDING_APPROVAL").length;
     const solvedCount = list.filter((item) => feasible.includes(item.solverStatus)).length;
 
-    return <main className={styles.page} id="main-content" tabIndex={-1}>
+    return <main className={styles.page} data-planning="" id="main-content" tabIndex={-1}>
         <EdgeDetailStage open={detailOpen}>
             <header className={styles.top}>
                 <div>
@@ -219,6 +242,8 @@ export default function ProjectPlanning({ workspaceId, projectId, workspace, rol
 
             {!access ? <p>{t("Planning access is restricted.")}</p> : (
                 <div className={styles.stack}>
+                    <ProjectRoadmap scope={path} canGenerate={access} onPrepared={(id) => { setSelected(id); refresh(); }} />
+                    <ProjectAiAccess scope={path} />
                     {roles.includes("PM") && (
                         <form className={styles.planningToolbar} onSubmit={create}>
                             <div className={styles.planningToolbarLead}>
@@ -241,7 +266,7 @@ export default function ProjectPlanning({ workspaceId, projectId, workspace, rol
 
                     {plans.data && (
                         <section className={styles.summaryGrid} aria-label={t("AI Planning")}>
-                            <article className={styles.summaryTile} data-accent="brand">
+                            <article className={styles.summaryTile}>
                                 <span className={styles.summaryLabel}>{t("Total proposals")}<Layers size={16} aria-hidden="true" /></span>
                                 <strong className={styles.summaryValue}>{formatNumber(list.length)}</strong>
                                 <span className={styles.summarySub}>{t("Proposal history")}</span>
@@ -329,6 +354,7 @@ export default function ProjectPlanning({ workspaceId, projectId, workspace, rol
                     >
                         {proposal && project.data && (
                             <PlanDetail
+                                members={members}
                                 key={`${proposal.id}-${proposal.version}`}
                                 scope={path}
                                 path={path + "/plan-proposals/" + encodeURIComponent(proposal.id)}

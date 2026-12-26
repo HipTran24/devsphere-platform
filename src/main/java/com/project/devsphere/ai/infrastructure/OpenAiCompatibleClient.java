@@ -2,13 +2,35 @@ package com.project.devsphere.ai.infrastructure;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.project.devsphere.ai.application.AiEndpointValidator;
 import com.project.devsphere.ai.application.AiException;
+import com.project.devsphere.ai.application.AiProviderPolicy;
 import com.project.devsphere.ai.domain.AiProviderType;
 import com.project.devsphere.sharedkernel.resilience.IntegrationCircuitBreaker;
 import com.project.devsphere.sharedkernel.resilience.IntegrationCircuitBreakerRegistry;
+import com.project.devsphere.sharedkernel.security.OutboundIpPolicy;
+import jakarta.annotation.PreDestroy;
+import org.apache.hc.client5.http.DnsResolver;
+import org.apache.hc.client5.http.SchemePortResolver;
+import org.apache.hc.client5.http.classic.methods.HttpPost;
+import org.apache.hc.client5.http.config.ConnectionConfig;
+import org.apache.hc.client5.http.config.RequestConfig;
+import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
+import org.apache.hc.client5.http.impl.classic.HttpClients;
+import org.apache.hc.client5.http.impl.io.DefaultHttpClientConnectionOperator;
+import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManagerBuilder;
+import org.apache.hc.client5.http.io.HttpClientConnectionOperator;
+import org.apache.hc.client5.http.ssl.TlsSocketStrategy;
+import org.apache.hc.core5.http.ContentType;
+import org.apache.hc.core5.http.HttpEntity;
+import org.apache.hc.core5.http.config.RegistryBuilder;
+import org.apache.hc.core5.http.io.SocketConfig;
+import org.apache.hc.core5.http.io.entity.StringEntity;
+import org.apache.hc.core5.io.CloseMode;
+import org.apache.hc.core5.util.Timeout;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -18,39 +40,39 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.InetAddress;
+import java.net.Proxy;
+import java.net.Socket;
+import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.net.UnknownHostException;
 import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.net.http.HttpTimeoutException;
-import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.OptionalLong;
+import java.util.stream.Collectors;
 
 /**
- * {@code java.net.http.HttpClient}-based client for OpenAI-compatible {@code /v1/chat/completions} endpoints
- * (OpenAI and self-hosted vLLM).
- *
- * <p>Enforces SSRF validation + DNS-resolution address verification, disables HTTP redirects,
- * enforces connect/request timeouts, caps response payload size, and translates transport/protocol
- * failures into non-fatal HTTP 503 {@code AI_UNAVAILABLE}.</p>
+ * Executes structured completions using each provider's HTTP API. The connection manager validates
+ * the addresses it will connect to and never follows redirects or uses an ambient proxy.
  */
 @Component
 public class OpenAiCompatibleClient {
 
     private static final Logger log = LoggerFactory.getLogger(OpenAiCompatibleClient.class);
     private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {};
+    private static final String JSON_INSTRUCTION = "Return exactly one JSON object as the entire response.";
+    private static final int CLAUDE_MAX_OUTPUT_TOKENS = 8192;
 
     private final AiProperties aiProperties;
     private final AiEndpointValidator endpointValidator;
     private final ObjectMapper objectMapper;
-    private final HttpClient httpClient;
+    private final CloseableHttpClient publicClient;
+    private final CloseableHttpClient personalPublicClient;
+    private final CloseableHttpClient workspaceSelfHostedClient;
+    private final CloseableHttpClient personalSelfHostedClient;
     private final IntegrationCircuitBreaker circuitBreaker;
+    private final AiProviderPolicy providerPolicy;
 
     public OpenAiCompatibleClient(AiProperties aiProperties, AiEndpointValidator endpointValidator) {
         this(aiProperties, endpointValidator, null, null);
@@ -63,125 +85,148 @@ public class OpenAiCompatibleClient {
         this(aiProperties, endpointValidator, objectMapper, null);
     }
 
+    public OpenAiCompatibleClient(
+            AiProperties aiProperties,
+            AiEndpointValidator endpointValidator,
+            ObjectMapper objectMapper,
+            IntegrationCircuitBreakerRegistry circuitBreakerRegistry) {
+        this(aiProperties, endpointValidator, objectMapper, circuitBreakerRegistry, null);
+    }
+
     @Autowired
     public OpenAiCompatibleClient(
             AiProperties aiProperties,
             AiEndpointValidator endpointValidator,
             @Autowired(required = false) ObjectMapper objectMapper,
-            @Autowired(required = false) IntegrationCircuitBreakerRegistry circuitBreakerRegistry) {
+            @Autowired(required = false) IntegrationCircuitBreakerRegistry circuitBreakerRegistry,
+            AiProviderPolicy providerPolicy) {
         this.aiProperties = Objects.requireNonNull(aiProperties, "aiProperties must not be null");
         this.endpointValidator = Objects.requireNonNull(endpointValidator, "endpointValidator must not be null");
         this.objectMapper = objectMapper != null ? objectMapper : new ObjectMapper().findAndRegisterModules();
         this.circuitBreaker = circuitBreakerRegistry != null
                 ? circuitBreakerRegistry.get(IntegrationCircuitBreakerRegistry.AI)
                 : null;
-        long connectMs = Math.max(100L, aiProperties.getConnectTimeoutMs());
-        this.httpClient = HttpClient.newBuilder()
-                .connectTimeout(Duration.ofMillis(connectMs))
-                .followRedirects(HttpClient.Redirect.NEVER)
+        this.providerPolicy = providerPolicy;
+        this.publicClient = newHttpClient(AiProviderType.CUSTOM, false);
+        this.personalPublicClient = newHttpClient(AiProviderType.CUSTOM, true);
+        this.workspaceSelfHostedClient = newHttpClient(AiProviderType.VLLM_SELF_HOST, false);
+        this.personalSelfHostedClient = newHttpClient(AiProviderType.VLLM_SELF_HOST, true);
+    }
+
+    private CloseableHttpClient newHttpClient(AiProviderType provider, boolean personal) {
+        Timeout connectTimeout = Timeout.ofMilliseconds(Math.max(100L, aiProperties.getConnectTimeoutMs()));
+        Timeout responseTimeout = Timeout.ofMilliseconds(Math.max(500L, aiProperties.getRequestTimeoutMs()));
+        var connectionManager = new PoolingHttpClientConnectionManagerBuilder() {
+            @Override
+            protected HttpClientConnectionOperator createConnectionOperator(
+                    SchemePortResolver ports, DnsResolver dns, TlsSocketStrategy tls) {
+                return new DefaultHttpClientConnectionOperator(ignored -> new Socket(Proxy.NO_PROXY), ports, dns,
+                        RegistryBuilder.<TlsSocketStrategy>create().register("https", tls).build());
+            }
+        }
+                .setDnsResolver(new ValidatingDnsResolver(provider, endpointValidator.isLoopbackSelfHostAllowed(), personal))
+                .setDefaultConnectionConfig(ConnectionConfig.custom().setConnectTimeout(connectTimeout).build())
+                .setDefaultSocketConfig(SocketConfig.custom().setSoTimeout(responseTimeout).build())
+                .build();
+        return HttpClients.custom()
+                .setConnectionManager(connectionManager)
+                .setDefaultRequestConfig(RequestConfig.custom()
+                        .setConnectionRequestTimeout(responseTimeout)
+                        .setResponseTimeout(responseTimeout)
+                        .build())
+                .disableAutomaticRetries()
+                .disableCookieManagement()
+                .disableContentCompression()
+                .disableRedirectHandling()
                 .build();
     }
 
+    @PreDestroy
+    void close() {
+        publicClient.close(CloseMode.IMMEDIATE);
+        personalPublicClient.close(CloseMode.IMMEDIATE);
+        workspaceSelfHostedClient.close(CloseMode.IMMEDIATE);
+        personalSelfHostedClient.close(CloseMode.IMMEDIATE);
+    }
+
     public HttpClient.Redirect redirectPolicy() {
-        return httpClient.followRedirects();
+        return HttpClient.Redirect.NEVER;
     }
 
     public CompletionResult chatCompletion(CompletionRequest request) {
+        return chatCompletion(request, false);
+    }
+
+    public CompletionResult chatCompletion(CompletionRequest request, boolean personal) {
+        return executeCompletion(request, personal, !personal);
+    }
+
+    public CompletionResult probe(CompletionRequest request) {
+        return probe(request, false);
+    }
+
+    public CompletionResult probe(CompletionRequest request, boolean personal) {
+        return executeCompletion(request, personal, false);
+    }
+
+    private CompletionResult executeCompletion(CompletionRequest request, boolean personal, boolean useCircuitBreaker) {
         if (request == null) {
             throw AiException.invalidInput("CompletionRequest must not be null");
         }
-        URI validatedBase = validateAndCheckDns(request.baseUrl(), request.provider());
-        URI endpoint = buildCompletionsEndpoint(validatedBase);
-
-        Map<String, Object> bodyMap = new LinkedHashMap<>();
-        bodyMap.put("model", request.model());
-        bodyMap.put("messages", request.messages().stream()
-                .map(m -> Map.of("role", m.role(), "content", m.content()))
-                .toList());
-        bodyMap.put("response_format", Map.of("type", "json_object"));
-        if ("api.deepseek.com".equalsIgnoreCase(validatedBase.getHost()) && "deepseek-flash".equals(request.model())) {
-            bodyMap.put("thinking", Map.of("type", "disabled"));
+        AiProviderType provider = request.provider();
+        URI base = personal ? endpointValidator.validatePersonal(request.baseUrl(), provider)
+                : endpointValidator.validate(request.baseUrl(), provider);
+        HttpPost post = buildRequest(base, request);
+        if (providerPolicy != null) {
+            providerPolicy.requireAllowed(provider, base.toString());
         }
-        bodyMap.put("temperature", request.temperature() != null ? request.temperature() : 0.2d);
-
-        String jsonBody;
-        try {
-            jsonBody = objectMapper.writeValueAsString(bodyMap);
-        } catch (JsonProcessingException ex) {
-            throw AiException.unavailable("Failed to serialize AI request payload");
+        CloseableHttpClient client = httpClient(provider, personal);
+        var permit = useCircuitBreaker && circuitBreaker != null ? circuitBreaker.tryAcquire() : null;
+        if (permit != null && !permit.isAllowed()) {
+            throw AiException.unavailable("AI provider circuit breaker is OPEN");
         }
-
-        long requestTimeoutMs = Math.max(500L, aiProperties.getRequestTimeoutMs());
-        HttpRequest.Builder httpRequestBuilder = HttpRequest.newBuilder()
-                .uri(endpoint)
-                .timeout(Duration.ofMillis(requestTimeoutMs))
-                .header("Content-Type", "application/json")
-                .header("Accept", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(jsonBody, StandardCharsets.UTF_8));
-
-        if (request.apiKey() != null && !request.apiKey().isBlank()) {
-            httpRequestBuilder.header("Authorization", "Bearer " + request.apiKey().strip());
-        }
-
-        int maxBytes = Math.max(1024, aiProperties.getMaxResponseBytes());
-        IntegrationCircuitBreaker.AcquireResult permit = null;
         long callStartNanos = System.nanoTime();
-        if (circuitBreaker != null) {
-            permit = circuitBreaker.tryAcquire();
-            if (!permit.isAllowed()) {
-                throw AiException.unavailable("AI provider circuit breaker is OPEN");
-            }
-        }
-
-        byte[] rawBytes;
-        int statusCode;
+        byte[] responseBytes;
         try {
-            HttpResponse<InputStream> response;
-            try {
-                response = httpClient.send(httpRequestBuilder.build(), HttpResponse.BodyHandlers.ofInputStream());
-            } catch (HttpTimeoutException ex) {
-                recordAiFailure(permit, callStartNanos);
-                log.warn("AI provider request timed out after {}ms for model {}", requestTimeoutMs, request.model());
-                throw AiException.unavailable("AI provider request timed out");
-            } catch (InterruptedException ex) {
-                Thread.currentThread().interrupt();
-                recordAiNeutral(permit, callStartNanos);
+            if (Thread.currentThread().isInterrupted()) {
                 throw AiException.unavailable("AI provider request interrupted");
-            } catch (IOException ex) {
-                recordAiFailure(permit, callStartNanos);
-                log.warn("AI provider transport failure for provider {}: {}", request.provider(), ex.getMessage());
-                throw AiException.unavailable("AI provider request failed");
             }
-
-            try (InputStream bodyStream = response.body()) {
-                OptionalLong declaredLength = response.headers().firstValueAsLong("Content-Length");
-                if (declaredLength.isPresent() && declaredLength.getAsLong() > maxBytes) {
-                    recordAiNeutral(permit, callStartNanos);
-                    throw AiException.unavailable("AI provider response exceeded max allowed bytes");
+            responseBytes = client.execute(post, response -> {
+                int statusCode = response.getCode();
+                if (statusCode < 200 || statusCode >= 300) {
+                    if (statusCode == 429 || statusCode >= 500) {
+                        recordAiFailure(permit, callStartNanos);
+                    }
+                    log.warn("AI provider {} returned HTTP {}", provider, statusCode);
+                    throw AiException.unavailable("AI provider returned HTTP " + statusCode);
                 }
-                rawBytes = readBounded(bodyStream, maxBytes);
-            } catch (IOException ex) {
-                recordAiFailure(permit, callStartNanos);
-                throw AiException.unavailable("Failed reading AI provider response stream");
-            }
-
-            statusCode = response.statusCode();
-            if (statusCode >= 200 && statusCode < 300) {
-                recordAiSuccess(permit, callStartNanos);
-            } else if (statusCode == 429 || statusCode >= 500) {
-                recordAiFailure(permit, callStartNanos);
-                log.warn("AI provider returned non-2xx HTTP status {} for model {}", statusCode, request.model());
-                throw AiException.unavailable("AI provider returned HTTP " + statusCode);
-            } else {
-                recordAiNeutral(permit, callStartNanos);
-                log.warn("AI provider returned non-2xx HTTP status {} for model {}", statusCode, request.model());
-                throw AiException.unavailable("AI provider returned HTTP " + statusCode);
-            }
+                return readResponseEntity(response.getEntity());
+            });
+            recordAiSuccess(permit, callStartNanos);
+        } catch (SocketTimeoutException ex) {
+            recordAiFailure(permit, callStartNanos);
+            log.warn("AI provider request timed out for {}", provider);
+            throw AiException.unavailable("AI provider request timed out");
+        } catch (ForbiddenAddressException ex) {
+            throw AiException.unavailable("AI provider resolved to a forbidden network address");
+        } catch (UnknownHostException ex) {
+            throw AiException.unavailable("AI provider host could not be resolved");
+        } catch (IOException ex) {
+            recordAiFailure(permit, callStartNanos);
+            log.warn("AI provider transport failure for {}", provider);
+            throw AiException.unavailable("AI provider request failed");
         } finally {
             recordAiNeutral(permit, callStartNanos);
         }
 
-        return parseCompletionResponse(rawBytes);
+        return parseCompletionResponse(provider, responseBytes);
+    }
+
+    private CloseableHttpClient httpClient(AiProviderType provider, boolean personal) {
+        if (provider == AiProviderType.VLLM_SELF_HOST) {
+            return personal ? personalSelfHostedClient : workspaceSelfHostedClient;
+        }
+        return personal ? personalPublicClient : publicClient;
     }
 
     private void recordAiSuccess(IntegrationCircuitBreaker.AcquireResult permit, long startNanos) {
@@ -202,31 +247,127 @@ public class OpenAiCompatibleClient {
         }
     }
 
-    private URI validateAndCheckDns(String baseUrl, AiProviderType provider) {
-        URI validated = endpointValidator.validate(baseUrl, provider);
-        String host = validated.getHost();
-        if (host != null && !AiEndpointValidator.isIpLiteral(host)) {
-            try {
-                InetAddress[] resolved = InetAddress.getAllByName(host);
-                for (InetAddress address : resolved) {
-                    AiEndpointValidator.validateAddress(address, provider, endpointValidator.isLoopbackSelfHostAllowed());
-                }
-            } catch (UnknownHostException ex) {
-                throw AiException.unavailable("AI provider host could not be resolved");
-            } catch (AiException ex) {
-                throw AiException.unavailable("AI provider resolved to a forbidden network address");
+    HttpPost buildRequest(URI base, CompletionRequest request) {
+        if (request.model() == null || request.model().isBlank()) {
+            throw AiException.invalidInput("AI model must not be blank");
+        }
+        if (request.messages() == null || request.messages().isEmpty()
+                || request.messages().stream().anyMatch(m -> m == null || m.role() == null || m.content() == null)) {
+            throw AiException.invalidInput("AI prompt messages must contain a role and content");
+        }
+        HttpPost post = new HttpPost(buildEndpoint(base, request));
+        post.setHeader("Accept", "application/json");
+        String key = request.apiKey() == null ? "" : request.apiKey().strip();
+        if (key.chars().anyMatch(ch -> ch < 33 || ch > 126)) {
+            throw AiException.invalidInput("AI provider credential contains unsupported characters");
+        }
+        if (request.provider() == AiProviderType.CLAUDE) {
+            post.setHeader("anthropic-version", "2023-06-01");
+        }
+        if (!key.isEmpty()) {
+            switch (request.provider()) {
+                case GEMINI -> post.setHeader("x-goog-api-key", key);
+                case CLAUDE -> post.setHeader("x-api-key", key);
+                default -> post.setHeader("Authorization", "Bearer " + key);
             }
         }
-        return validated;
+        try {
+            post.setEntity(new StringEntity(objectMapper.writeValueAsString(requestBody(base, request)),
+                    ContentType.APPLICATION_JSON));
+        } catch (JsonProcessingException ex) {
+            throw AiException.unavailable("Failed to serialize AI request payload");
+        }
+        return post;
     }
 
-    private static URI buildCompletionsEndpoint(URI validatedBase) {
-        String base = validatedBase.toString();
-        if (base.endsWith("/")) {
-            base = base.substring(0, base.length() - 1);
-        }
-        String suffix = base.endsWith("/v1") ? "/chat/completions" : "/v1/chat/completions";
+    private static URI buildEndpoint(URI base, CompletionRequest request) {
+        String path = base.getRawPath();
+        String suffix = switch (request.provider()) {
+            case CODEX -> "/responses";
+            case CLAUDE -> "/messages";
+            case GEMINI -> "/models/" + geminiModelId(request.model()) + ":generateContent";
+            case CUSTOM -> path.endsWith("/chat/completions") ? ""
+                    : path.isEmpty() ? "/v1/chat/completions" : "/chat/completions";
+            case DEEPSEEK, OPENAI, VLLM_SELF_HOST -> path.endsWith("/v1") ? "/chat/completions" : "/v1/chat/completions";
+        };
         return URI.create(base + suffix);
+    }
+
+    private static String geminiModelId(String model) {
+        String id = model.startsWith("models/") ? model.substring("models/".length()) : model;
+        if (!id.matches("[a-zA-Z0-9][a-zA-Z0-9._-]*")) {
+            throw AiException.invalidInput("Gemini model must be a valid model ID");
+        }
+        return id;
+    }
+
+    private static Map<String, Object> requestBody(URI base, CompletionRequest request) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        double temperature = request.temperature() != null ? request.temperature() : 0.2d;
+        if (request.provider() != AiProviderType.GEMINI) {
+            body.put("model", request.model());
+        }
+        switch (request.provider()) {
+            case CODEX -> {
+                body.put("input", chatMessages(conversationMessages(request)));
+                body.put("instructions", jsonInstructions(request));
+                body.put("store", false);
+                body.put("text", Map.of("format", Map.of("type", "json_object")));
+            }
+            case GEMINI -> {
+                body.put("systemInstruction", Map.of("parts", List.of(Map.of("text", jsonInstructions(request)))));
+                body.put("contents", conversationMessages(request).stream()
+                        .map(m -> Map.of("role", "assistant".equals(m.role()) ? "model" : m.role(),
+                                "parts", List.of(Map.of("text", m.content()))))
+                        .toList());
+                body.put("generationConfig", Map.of("responseMimeType", "application/json", "temperature", temperature));
+            }
+            case CLAUDE -> {
+                body.put("messages", chatMessages(conversationMessages(request)));
+                body.put("system", jsonInstructions(request));
+                body.put("max_tokens", CLAUDE_MAX_OUTPUT_TOKENS);
+            }
+            case DEEPSEEK, OPENAI, VLLM_SELF_HOST, CUSTOM -> {
+                body.put("messages", chatMessages(request.messages()));
+                body.put("response_format", Map.of("type", "json_object"));
+                if (request.provider() == AiProviderType.DEEPSEEK
+                        || ("api.deepseek.com".equalsIgnoreCase(base.getHost()) && "deepseek-flash".equals(request.model()))) {
+                    body.put("thinking", Map.of("type", "disabled"));
+                }
+                body.put("temperature", temperature);
+            }
+        }
+        return body;
+    }
+
+    private static List<Map<String, String>> chatMessages(List<ChatPromptMessage> messages) {
+        return messages.stream().map(m -> Map.of("role", m.role(), "content", m.content())).toList();
+    }
+
+    private static List<ChatPromptMessage> conversationMessages(CompletionRequest request) {
+        return request.messages().stream().filter(m -> !isInstruction(m)).toList();
+    }
+
+    private static String jsonInstructions(CompletionRequest request) {
+        return request.messages().stream()
+                .filter(OpenAiCompatibleClient::isInstruction)
+                .map(ChatPromptMessage::content)
+                .collect(Collectors.joining("\n\n", "", "\n\n" + JSON_INSTRUCTION)).strip();
+    }
+
+    private static boolean isInstruction(ChatPromptMessage message) {
+        return "system".equals(message.role()) || "developer".equals(message.role());
+    }
+
+    private byte[] readResponseEntity(HttpEntity entity) throws IOException {
+        int maxBytes = Math.max(1024, aiProperties.getMaxResponseBytes());
+        if (entity == null) {
+            return new byte[0];
+        }
+        if (entity.getContentLength() > maxBytes) {
+            throw AiException.unavailable("AI provider response exceeded max allowed bytes");
+        }
+        return readBounded(entity.getContent(), maxBytes);
     }
 
     private static byte[] readBounded(InputStream stream, int maxBytes) throws IOException {
@@ -238,40 +379,36 @@ public class OpenAiCompatibleClient {
         int total = 0;
         int read;
         while ((read = stream.read(chunk)) != -1) {
-            total += read;
-            if (total > maxBytes) {
+            if (read > maxBytes - total) {
                 throw AiException.unavailable("AI provider response exceeded max allowed bytes");
             }
+            total += read;
             buffer.write(chunk, 0, read);
         }
         return buffer.toByteArray();
     }
 
-    private CompletionResult parseCompletionResponse(byte[] rawBytes) {
+    CompletionResult parseCompletionResponse(AiProviderType provider, byte[] rawBytes) {
         if (rawBytes.length == 0) {
             throw AiException.unavailable("AI provider returned empty response body");
         }
         JsonNode root;
         try {
-            root = objectMapper.readTree(rawBytes);
+            root = objectMapper.reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readTree(rawBytes);
         } catch (IOException ex) {
             throw AiException.unavailable("AI provider returned malformed JSON response");
         }
 
-        JsonNode choices = root.path("choices");
-        if (!choices.isArray() || choices.isEmpty()) {
-            throw AiException.unavailable("AI provider response missing choices");
-        }
-
-        JsonNode contentNode = choices.get(0).path("message").path("content");
-        if (!contentNode.isTextual() || contentNode.asText().isBlank()) {
+        ProviderResponse response = providerResponse(provider, root);
+        if (response.text().isBlank()) {
             throw AiException.unavailable("AI provider response missing message content");
         }
 
-        String rawContent = stripMarkdownFences(contentNode.asText().trim());
+        String rawContent = stripMarkdownFences(response.text().strip());
         Map<String, Object> outputJson;
         try {
-            outputJson = objectMapper.readValue(rawContent, MAP_TYPE);
+            outputJson = objectMapper.readerFor(MAP_TYPE).with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                    .readValue(rawContent);
         } catch (JsonProcessingException ex) {
             throw AiException.unavailable("AI provider message content is not a valid JSON object");
         }
@@ -279,11 +416,61 @@ public class OpenAiCompatibleClient {
             throw AiException.unavailable("AI provider message JSON object is empty");
         }
 
-        JsonNode usage = root.path("usage");
-        Integer tokensIn = parseNonNegativeInt(usage.get("prompt_tokens"));
-        Integer tokensOut = parseNonNegativeInt(usage.get("completion_tokens"));
+        return new CompletionResult(outputJson, response.tokensIn(), response.tokensOut(), rawContent);
+    }
 
-        return new CompletionResult(outputJson, tokensIn, tokensOut, rawContent);
+    private static ProviderResponse providerResponse(AiProviderType provider, JsonNode root) {
+        if (root == null || !root.isObject()) {
+            throw AiException.unavailable("AI provider returned a malformed response");
+        }
+        JsonNode usage = root.path("usage");
+        return switch (provider) {
+            case CODEX -> new ProviderResponse(responsesText(root),
+                    parseNonNegativeInt(usage.path("input_tokens")), parseNonNegativeInt(usage.path("output_tokens")));
+            case GEMINI -> {
+                JsonNode metadata = root.path("usageMetadata");
+                JsonNode parts = root.path("candidates").path(0).path("content").path("parts");
+                yield new ProviderResponse(textParts(parts, null),
+                        tokenCount(metadata, "promptTokenCount", "toolUsePromptTokenCount"),
+                        tokenCount(metadata, "candidatesTokenCount", "thoughtsTokenCount"));
+            }
+            case CLAUDE -> new ProviderResponse(textParts(root.path("content"), "text"),
+                    tokenCount(usage, "input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"),
+                    parseNonNegativeInt(usage.path("output_tokens")));
+            case DEEPSEEK, OPENAI, VLLM_SELF_HOST, CUSTOM -> {
+                JsonNode message = root.path("choices").path(0).path("message");
+                yield new ProviderResponse(message.path("content").asText(""),
+                        parseNonNegativeInt(usage.path("prompt_tokens")), parseNonNegativeInt(usage.path("completion_tokens")));
+            }
+        };
+    }
+
+    private static String responsesText(JsonNode root) {
+        if (root.hasNonNull("status") && !"completed".equals(root.path("status").asText())) {
+            throw AiException.unavailable("AI provider response did not complete");
+        }
+        StringBuilder text = new StringBuilder();
+        for (JsonNode item : root.path("output")) {
+            if ("message".equals(item.path("type").asText())) {
+                text.append(textParts(item.path("content"), "output_text"));
+            }
+        }
+        return text.toString();
+    }
+
+    private static String textParts(JsonNode parts, String type) {
+        StringBuilder text = new StringBuilder();
+        for (JsonNode part : parts) {
+            JsonNode value = part.path("text");
+            if (value.isTextual() && !part.path("thought").asBoolean(false)
+                    && (type == null || type.equals(part.path("type").asText()))) {
+                text.append(value.textValue());
+            }
+        }
+        return text.toString();
+    }
+
+    private record ProviderResponse(String text, Integer tokensIn, Integer tokensOut) {
     }
 
     private static String stripMarkdownFences(String content) {
@@ -292,18 +479,61 @@ public class OpenAiCompatibleClient {
         }
         int firstNewline = content.indexOf('\n');
         int lastFence = content.lastIndexOf("```");
-        if (firstNewline > 0 && lastFence > firstNewline) {
+        if (firstNewline > 0 && lastFence > firstNewline && lastFence == content.length() - 3) {
             return content.substring(firstNewline + 1, lastFence).trim();
         }
         return content;
     }
 
     private static Integer parseNonNegativeInt(JsonNode node) {
-        if (node == null || !node.isNumber()) {
+        if (!node.isIntegralNumber() || !node.canConvertToInt()) {
             return null;
         }
-        int value = node.asInt(-1);
+        int value = node.intValue();
         return value >= 0 ? value : null;
+    }
+
+    private static Integer tokenCount(JsonNode usage, String primaryField, String... additionalFields) {
+        Integer primary = parseNonNegativeInt(usage.path(primaryField));
+        if (primary == null) {
+            return null;
+        }
+        long total = primary;
+        for (String field : additionalFields) {
+            Integer count = parseNonNegativeInt(usage.path(field));
+            if (count != null) {
+                total += count;
+            }
+        }
+        return total <= Integer.MAX_VALUE ? (int) total : null;
+    }
+
+    private record ValidatingDnsResolver(AiProviderType provider, boolean allowLoopback, boolean personal)
+            implements DnsResolver {
+        @Override
+        public InetAddress[] resolve(String host) throws UnknownHostException {
+            InetAddress[] addresses = InetAddress.getAllByName(host);
+            boolean loopbackHostname = OutboundIpPolicy.isLoopbackHostname(OutboundIpPolicy.normalizeHost(host));
+            for (InetAddress address : addresses) {
+                if (loopbackHostname && !address.isLoopbackAddress()) {
+                    throw new ForbiddenAddressException();
+                }
+                try {
+                    AiEndpointValidator.validateAddress(address, provider, allowLoopback, personal);
+                } catch (AiException ex) {
+                    throw new ForbiddenAddressException();
+                }
+            }
+            return addresses;
+        }
+
+        @Override
+        public String resolveCanonicalHostname(String host) {
+            return host;
+        }
+    }
+
+    private static final class ForbiddenAddressException extends UnknownHostException {
     }
 
     public record ChatPromptMessage(String role, String content) {
@@ -320,8 +550,6 @@ public class OpenAiCompatibleClient {
         @Override
         public String toString() {
             return "CompletionRequest[provider=" + provider
-                    + ", baseUrl=" + baseUrl
-                    + ", model=" + model
                     + ", apiKeyConfigured=" + (apiKey != null && !apiKey.isBlank())
                     + ", messageCount=" + (messages != null ? messages.size() : 0) + "]";
         }

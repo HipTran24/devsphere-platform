@@ -125,6 +125,9 @@ public class SessionSecurityConfiguration {
                 .csrfTokenRequestHandler(csrfTokenRequestHandler)
                 .ignoringRequestMatchers(
                     REVOKE_SESSION,
+                    ROUTES.matcher(HttpMethod.PUT, "/api/v1/admin/ai/providers"),
+                    ROUTES.matcher(HttpMethod.PUT, "/api/v1/users/me/ai/provider"),
+                    ROUTES.matcher(HttpMethod.POST, "/api/v1/users/me/ai/provider/test"),
                     ADMIN_PATCH_ENDPOINTS,
                     ADMIN_POST_ENDPOINTS,
                     WORKSPACE_POST_ENDPOINTS,

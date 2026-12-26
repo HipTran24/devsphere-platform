@@ -69,7 +69,7 @@
 .timeline > li:last-child { padding-bottom: 3px; }
 .timeline > li > article { display: grid; gap: 10px; }
 .timeline p { max-width: 66ch; }
-.tableFrame { overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
+.tableFrame { overflow: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 .table { border-collapse: collapse; width: 100%; font-size: .88rem; }
 .table th, .table td { padding: 11px 14px; text-align: left; border-bottom: 1px solid var(--line); }
 .table thead { background: var(--raised); }
@@ -333,11 +333,6 @@
     border: 1px solid var(--line);
     background: var(--surface);
     overflow: hidden;
-}
-
-.summaryTile[data-accent="brand"] {
-    border-color: color-mix(in srgb, var(--accent) 42%, var(--line));
-    background: linear-gradient(155deg, color-mix(in srgb, var(--accent) 9%, var(--surface)), var(--surface) 66%);
 }
 
 .summaryTile[data-accent="good"] {
@@ -769,6 +764,21 @@
 }
 
 /* ── Planning Action Bar & Rich Proposal Cards ── */
+[data-neutral-tools] .page {
+    --raised: var(--surface-raised);
+}
+
+[data-neutral-tools] .page .top {
+    border-bottom-color: var(--tool-divider);
+}
+
+[data-neutral-tools] .toneBadge[data-tone="brand"],
+[data-neutral-tools] .weekdayBadge[data-active="true"],
+[data-neutral-tools] .dayToggle:has(input:checked) {
+    color: var(--accent);
+    background: var(--surface-selected);
+}
+
 .planningToolbar {
     display: flex;
     align-items: flex-end;
@@ -778,8 +788,8 @@
     padding: 16px 20px;
     margin-bottom: 18px;
     border-radius: 13px;
-    border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--line));
-    background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 8%, var(--surface)), var(--surface) 64%);
+    border: 1px solid var(--line);
+    background: var(--surface);
 }
 
 .planningToolbarLead {
@@ -833,18 +843,6 @@
     flex: none;
 }
 
-.proposalIcon[data-kind="AI_REQUIREMENT"] {
-    color: light-dark(#5b21b6, #c4b5fd);
-    background: color-mix(in srgb, #8b5cf6 14%, var(--surface));
-    border-color: color-mix(in srgb, #8b5cf6 30%, var(--line));
-}
-
-.proposalIcon[data-kind="AUTO_REPLAN"] {
-    color: light-dark(#0369a1, #7dd3fc);
-    background: color-mix(in srgb, #0ea5e9 14%, var(--surface));
-    border-color: color-mix(in srgb, #0ea5e9 30%, var(--line));
-}
-
 .proposalSubRow {
     display: flex;
     align-items: center;
@@ -874,8 +872,8 @@
 :global(html[data-theme="light"]) .metricTile,
 :global(html[data-theme="light"]) .detailBlock,
 :global(html[data-theme="light"]) .calendarDay {
-    background: #f5f9f8;
-    border-color: #dce7e5;
+    background: var(--surface-inset);
+    border-color: var(--line);
 }
 
 @media (max-width: 1060px) {

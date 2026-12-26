@@ -150,6 +150,10 @@ class AiGoldenEvalSuiteIntegrationTest {
     }
 
     private SeededFixture seedProjectFixture() {
+        return seedProjectFixture("Completed auth baseline");
+    }
+
+    private SeededFixture seedProjectFixture(String completedTitle) {
         UUID ownerId = createUser("eval-owner-" + UUID.randomUUID() + "@example.test", "Eval Owner");
         UUID memberId = createUser("eval-member-" + UUID.randomUUID() + "@example.test", "Eval Developer");
 
@@ -195,8 +199,8 @@ class AiGoldenEvalSuiteIntegrationTest {
 
             // Seed 2 work items: 1 DONE, 1 IN_PROGRESS
             jdbc.update(
-                    "INSERT INTO work_items(id, project_id, type, title, status) VALUES (?, ?, 'TASK', 'Completed auth baseline', 'TO_DO')",
-                    doneWorkItemId, projectId
+                    "INSERT INTO work_items(id, project_id, type, title, status) VALUES (?, ?, 'TASK', ?, 'TO_DO')",
+                    doneWorkItemId, projectId, completedTitle
             );
             jdbc.update("UPDATE work_items SET status = 'IN_PROGRESS', started_at = now() WHERE id = ?", doneWorkItemId);
             jdbc.update("UPDATE work_items SET status = 'IN_REVIEW' WHERE id = ?", doneWorkItemId);
@@ -250,9 +254,10 @@ class AiGoldenEvalSuiteIntegrationTest {
         var developer = sessionService.authenticate(sessionService.login(email, TEST_PASSWORD).access().value()).orElseThrow();
         jdbc.update("UPDATE work_items SET title = 'Contact someone@example.test' WHERE id = ?", f.activeWorkItemId());
         var chat = projectAiContext.load(f.ownerPrincipal(), f.workspaceId(), f.projectId(), AiJob.JobType.CHAT_ANSWER, null);
-        assertThat(chat).containsOnlyKeys("schemaVersion", "project", "metrics", "activeSprintSample", "workItemSample");
-        assertThat(chat.toString()).contains("[redacted]", "Completed auth baseline")
-                .doesNotContain("someone@example.test", "Verify AI guardrails", f.ownerId().toString());
+        assertThat(chat).containsOnlyKeys("schemaVersion", "project", "metrics", "activeSprintSample",
+                "workItemSample", "scopeTotals", "milestoneSample", "openAlertSample");
+        assertThat(chat.toString()).contains("[redacted]", "Completed auth baseline", "Verify AI guardrails")
+                .doesNotContain("someone@example.test", f.ownerId().toString());
         assertThat(((Map<?, ?>) chat.get("metrics")).get("totalWorkItems")).isEqualTo(2L);
         assertThatThrownBy(() -> projectAiContext.load(developer, f.workspaceId(), f.projectId(), AiJob.JobType.CHAT_ANSWER, null))
                 .isInstanceOf(AccessDeniedException.class);
@@ -276,6 +281,30 @@ class AiGoldenEvalSuiteIntegrationTest {
                 .isInstanceOfSatisfying(AiException.class, e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.NOT_FOUND));
         assertThatThrownBy(() -> projectAiContext.load(developer, f.workspaceId(), f.projectId(), AiJob.JobType.PROGRESS_EXPLAIN, other.sprintId()))
                 .isInstanceOfSatisfying(AiException.class, e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.NOT_FOUND));
+    }
+
+    @Test
+    void chatFindsExactWorkItemOutsideOverviewSampleAndRanksItFirst() {
+        var f = seedProjectFixture();
+        var other = seedProjectFixture("Cross-project record");
+        jdbc.update("""
+                INSERT INTO work_items(project_id, item_key, type, title)
+                SELECT ?, 'EVAL-' || n, 'TASK', 'Baseline follow-up ' || n
+                FROM generate_series(101, 114) n
+                """, f.projectId());
+        String code = jdbc.queryForObject("SELECT item_key FROM work_items WHERE id = ?", String.class, f.doneWorkItemId());
+        assertThat(jdbc.queryForObject("SELECT item_key FROM work_items WHERE id = ?", String.class, other.doneWorkItemId()))
+                .isEqualTo(code);
+
+        var snapshot = projectAiContext.loadChat(f.ownerPrincipal(), f.workspaceId(), f.projectId(),
+                code + " baseline đã hoàn thành chưa?");
+        assertThat(snapshot.get("workItemSample").toString()).doesNotContain("itemKey=" + code + ",");
+        assertThat((List<?>) snapshot.get("questionMatches")).hasSize(8);
+        var first = (Map<?, ?>) ((List<?>) snapshot.get("questionMatches")).getFirst();
+        assertThat(first.get("code")).isEqualTo(code);
+        assertThat(first.get("status")).isEqualTo("DONE");
+        assertThat(first.get("title")).isEqualTo("Completed auth baseline");
+        assertThat(snapshot.toString()).doesNotContain("Cross-project record");
     }
 
     @Test

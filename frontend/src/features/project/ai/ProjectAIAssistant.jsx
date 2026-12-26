@@ -24,6 +24,7 @@ import {
 import { apiFetch } from "../../../lib/api-client";
 import { useLocale } from "../../appearance/LocaleProvider";
 import { avatarInitials } from "../../../lib/avatar";
+import { policyErrors, RequestAiPermission } from "./ProjectAiAccess";
 import { displayDate, projectToolsPath } from "../tools/tools-api";
 import styles from "./ProjectAIAssistant.module.css";
 
@@ -31,7 +32,7 @@ const STARTER_PROMPTS = [
     "What is blocking progress?",
     "What should we do next?",
     "Summarize current sprint risks and overdue items.",
-    "Help me draft acceptance criteria for a new feature.",
+    "Which milestones are at risk, and what dates support that?",
 ];
 
 const AI_MODULE_LINKS = [
@@ -52,7 +53,16 @@ const ERROR_MESSAGES = {
     409: "ProjectAI is answering your previous question.",
     422: "ProjectAI could not verify the result. Try again.",
     429: "Please wait before trying again.",
-    503: "ProjectAI is unavailable. Check the workspace AI connection.",
+    503: "ProjectAI is unavailable. Check the AI connection selected for this project.",
+};
+
+const SOURCE_ERRORS = {
+    SOURCE_TOO_LARGE: "This repository is too large to analyze in source mode.",
+    SOURCE_EMPTY: "The connected repository has no readable source files.",
+    SOURCE_UNAVAILABLE: "Could not read source from the connected GitHub repository.",
+    SOURCE_UNVERIFIED: "Verify the GitHub App connection before reading private source.",
+    SOURCE_BUSY: "Other repositories are being indexed. Try again shortly.",
+    SOURCE_CONNECTION_CHANGED: "The repository connection changed. Try again.",
 };
 
 export default function ProjectAIAssistant({ workspaceId, projectId, project, currentUserName, sectionLinks = {} }) {
@@ -62,8 +72,10 @@ export default function ProjectAIAssistant({ workspaceId, projectId, project, cu
     const [loading, setLoading] = useState(true);
     const [loadError, setLoadError] = useState("");
     const [draft, setDraft] = useState("");
+    const [useRepositorySource, setUseRepositorySource] = useState(false);
     const [pendingQuestion, setPendingQuestion] = useState("");
     const [sendError, setSendError] = useState("");
+    const [needsSourceAccess, setNeedsSourceAccess] = useState(false);
     const [unsent, setUnsent] = useState("");
     const [confirmClear, setConfirmClear] = useState(false);
     const [clearing, setClearing] = useState(false);
@@ -116,13 +128,14 @@ export default function ProjectAIAssistant({ workspaceId, projectId, project, cu
         setPendingQuestion(question);
         setDraft("");
         setSendError("");
+        setNeedsSourceAccess(false);
         setStatusNotice("");
         setConfirmClear(false);
 
         try {
             const turn = await apiFetch(endpoint, {
                 method: "POST",
-                body: { body: question, locale },
+                body: { body: question, locale, ...(useRepositorySource && { useRepositorySource: true }) },
                 signal: controller.signal,
                 cache: "no-store",
                 redirect: "error",
@@ -131,12 +144,16 @@ export default function ProjectAIAssistant({ workspaceId, projectId, project, cu
             setMessages((previous) => [
                 ...previous,
                 ...(turn?.userMessage ? [turn.userMessage] : []),
-                ...(turn?.assistantMessage ? [turn.assistantMessage] : []),
+                ...(turn?.assistantMessage ? [{ ...turn.assistantMessage, repositorySource: turn.repositorySource }] : []),
             ]);
             setUnsent("");
         } catch (error) {
             if (!controller.signal.aborted) {
-                setSendError(ERROR_MESSAGES[error?.status] || "Analysis failed. Please try again.");
+                setSendError((error?.code === "AI_ACCESS_REQUIRED" && "Repository access is required for a full scan.")
+                    || policyErrors[error?.code] || SOURCE_ERRORS[error?.code]
+                    || (useRepositorySource && error?.status === 404 && "Connect a GitHub repository in this project first.")
+                    || ERROR_MESSAGES[error?.status] || "Analysis failed. Please try again.");
+                setNeedsSourceAccess(error?.code === "AI_ACCESS_REQUIRED");
                 setUnsent(question);
             }
         } finally {
@@ -255,7 +272,7 @@ export default function ProjectAIAssistant({ workspaceId, projectId, project, cu
                         ) : messages.length === 0 && !pendingQuestion ? (
                             <div className={styles.emptyState}>
                                 <h2>{t("Ask ProjectAI about your project")}</h2>
-                                <p>{t("The workspace AI provider will receive relevant data from this project.")}</p>
+                                <p>{t("The selected AI provider will receive relevant data from this project.")}</p>
                                 <div className={styles.starters}>
                                     {STARTER_PROMPTS.map((prompt) => {
                                         const localized = t(prompt);
@@ -298,6 +315,14 @@ export default function ProjectAIAssistant({ workspaceId, projectId, project, cu
                                                 <div className={styles.bubble}>
                                                     <p>{message.body}</p>
                                                 </div>
+                                                {message.repositorySource && (
+                                                    <p className={styles.composerHint}>{t(
+                                                        "{branch} · {commit} · {files} indexed files · {excerpts} excerpts · {omitted} excluded",
+                                                        { branch: message.repositorySource.branch, commit: message.repositorySource.commit.slice(0, 7),
+                                                            files: message.repositorySource.indexedFiles, excerpts: message.repositorySource.excerptCount,
+                                                            omitted: message.repositorySource.omittedFiles },
+                                                    )}</p>
+                                                )}
                                                 {isAi && <CopyAnswer text={message.body} />}
                                             </div>
                                             {!isAi && (
@@ -347,6 +372,8 @@ export default function ProjectAIAssistant({ workspaceId, projectId, project, cu
                     {!loadError && (
                         <form className={styles.composer} onSubmit={handleSend}>
                             {sendError && <p role="alert" className={styles.inlineError}>{t(sendError)}</p>}
+                            {needsSourceAccess && <RequestAiPermission scope={projectToolsPath(workspaceId, projectId)}
+                                capability="REPOSITORY_CONTEXT" />}
                             {statusNotice && !sendError && <p role="status" className={styles.notice}>{t(statusNotice)}</p>}
                             {unsent && (
                                 <button
@@ -386,7 +413,14 @@ export default function ProjectAIAssistant({ workspaceId, projectId, project, cu
                                     {t(pendingQuestion ? "Sending…" : "Send")}
                                 </button>
                             </div>
-                            <p className={styles.composerHint}>{t("Press Enter to send, Shift + Enter for a new line.")}</p>
+                            <label className={styles.sourceToggle}>
+                                <input type="checkbox" checked={useRepositorySource} disabled={Boolean(pendingQuestion)}
+                                    onChange={(event) => setUseRepositorySource(event.target.checked)} />
+                                {t("Search the connected repository")}
+                            </label>
+                            <p className={styles.composerHint}>{t(useRepositorySource
+                                ? "Relevant source excerpts go to the selected AI provider. Source answers stay in this view."
+                                : "Include a work item or milestone code for a more specific answer.")}</p>
                         </form>
                     )}
                 </section>

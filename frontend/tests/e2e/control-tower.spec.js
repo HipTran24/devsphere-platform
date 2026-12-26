@@ -260,7 +260,7 @@ test("PM inspects dependencies and saves task details without changing the Gantt
     expect(drawer.y).toBeGreaterThanOrEqual(0);
     expect(drawer.y + drawer.height).toBeLessThanOrEqual(screen.height);
     await expect(details.getByRole("button", { name: "Assignee: Minh" })).toBeVisible();
-    await expect(details.getByText("18 Dec 2026")).toBeVisible();
+    await expect(details.getByText("18 Dec 2026", { exact: true })).toBeVisible();
     await expect(details.getByRole("region", { name: "Depends on" }).getByRole("button", { name: /CT-1.*Prepare A/ })).toBeVisible();
     await details.getByRole("region", { name: "Blocks" }).getByRole("button", { name: /Publish C/ }).click();
     await expect(c).toHaveAttribute("aria-pressed", "true");

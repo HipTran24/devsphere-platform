@@ -87,6 +87,7 @@ export default function ProjectNavigation({ workspace, project, workspaces, sect
         ...(canViewBoard ? { Gantt: `${overviewHref}?section=gantt` } : {}),
         ...(canViewControlTower ? { "Control Tower": `${overviewHref}?section=control-tower` } : {}),
     };
+    const activeGroup = navigationGroups.find(({ items }) => items.some(([name]) => name === section));
     const searchTerm = search.trim().toLocaleLowerCase();
     const matchingSections = Object.entries(sectionLinks).filter(([name]) =>
         [name, t(name)].some((label) => label.toLocaleLowerCase().includes(searchTerm)));
@@ -324,7 +325,9 @@ export default function ProjectNavigation({ workspace, project, workspaces, sect
                 </nav>
             </aside>
 
-            <div className={styles.content} inert={sidebarOpen}>{children}</div>
+            <div className={styles.content} data-group={activeGroup?.label}
+                data-neutral-tools={activeGroup?.label === "Tools" && section !== "AI settings" ? "" : undefined}
+                inert={sidebarOpen}>{children}</div>
         </div>
     );
 }

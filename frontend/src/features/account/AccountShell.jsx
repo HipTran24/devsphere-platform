@@ -3,7 +3,8 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect } from 'react';
-import { ArrowLeft, Bell, GitFork, Languages, LogOut, Shield, UserRound } from 'lucide-react';
+import { ArrowLeft, Bell, GitFork, Languages, LogOut, Shield, Sparkles, UserRound } from 'lucide-react';
+import ThemeControl from '../appearance/ThemeControl';
 import BrandMark from '../../components/ui/BrandMark';
 import { useLocale } from '../appearance/LocaleProvider';
 import RequireSession from '../auth/components/RequireSession';
@@ -16,6 +17,7 @@ const userSections = [
     ['/account/profile', 'Profile', UserRound],
     ['/account/security', 'Security', Shield],
     ['/account/github', 'GitHub identity', GitFork],
+    ['/account/ai', 'AI provider', Sparkles],
     ['/account/language', 'Language', Languages],
     ['/notifications', 'Notifications', Bell],
 ];
@@ -23,6 +25,7 @@ const userSections = [
 const adminSections = [
     ['/account/profile', 'Profile', UserRound],
     ['/account/security', 'Security', Shield],
+    ['/account/ai', 'AI provider', Sparkles],
     ['/account/language', 'Language', Languages],
 ];
 
@@ -55,6 +58,7 @@ export default function AccountShell({ children }) {
                 <Link href={homeHref} className={styles.brand}><BrandMark /><span>DevSphere</span></Link>
                 <div className={styles.headerActions}>
                     <Link href={homeHref}><ArrowLeft size={15} aria-hidden="true" style={{ verticalAlign: '-2px', marginInlineEnd: 6 }} />{homeLabel}</Link>
+                    <ThemeControl inline />
                     {isAdmin ? (
                         <button type="button" onClick={handleAdminSignOut} className={styles.signOutButton} style={{
                             display: 'inline-flex', alignItems: 'center', gap: 6, padding: '7px 12px',

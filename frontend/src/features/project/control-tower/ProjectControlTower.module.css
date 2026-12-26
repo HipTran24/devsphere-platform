@@ -1,6 +1,6 @@
 .page {
     --tower-surface: light-dark(var(--surface-inset), #121216);
-    --tower-canvas: light-dark(var(--surface-panel), #08080a);
+    --tower-canvas: var(--project-canvas-color);
     --tower-line: light-dark(var(--line-subtle), #27272e);
     --tower-muted: var(--color-text-secondary);
     --tower-hover: light-dark(var(--surface-hover), #25252c);
@@ -12,12 +12,7 @@
     display: grid;
     grid-template-rows: auto minmax(0, 1fr);
     height: 100%;
-    background-color: var(--tower-canvas);
-    background-image:
-        radial-gradient(circle, light-dark(var(--surface-raised), #303038) 1.1px, transparent 1.45px),
-        linear-gradient(to right, light-dark(rgb(237 240 239 / 0.066), rgb(63 63 70 / 6.6%)) 1px, transparent 1px),
-        linear-gradient(to bottom, light-dark(rgb(237 240 239 / 0.066), rgb(63 63 70 / 6.6%)) 1px, transparent 1px);
-    background-size: 28px 28px, 44px 44px, 44px 44px;
+    background: var(--project-dotted-background);
 }
 
 .header,
@@ -526,15 +521,9 @@
 
 :global(html[data-theme="light"]) .page {
     --tower-surface: var(--surface-panel);
-    --tower-canvas: var(--surface-canvas);
     --tower-line: var(--line-subtle);
     --tower-hover: var(--surface-hover);
     --tower-bright: var(--action-accent);
-}
-
-:global(html[data-theme="light"]) .graphPanel {
-    background-image: radial-gradient(circle, #b9cec7 1px, transparent 1.3px);
-    background-size: 28px 28px;
 }
 
 :global(html[data-theme="light"]) .header {

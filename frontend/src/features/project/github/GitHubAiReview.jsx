@@ -23,8 +23,8 @@ export default function GitHubAiReview({ scope, activity, canReview, live = true
                     </h4>
                     <span className={styles.meta}>
                         {t(isPr
-                            ? "Inspect available pull request changes and CI signals with DeepSeek."
-                            : "Inspect available commit changes or push metadata with DeepSeek.")}
+                            ? "Review pull request changes and CI results."
+                            : "Review commit changes or push metadata.")}
                     </span>
                 </div>
                 <ProjectAIAction

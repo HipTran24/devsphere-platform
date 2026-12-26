@@ -1,12 +1,18 @@
 package com.project.devsphere.ai.infrastructure;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.project.devsphere.ai.application.AiEndpointValidator;
 import com.project.devsphere.ai.application.AiException;
 import com.project.devsphere.ai.domain.AiProviderType;
 import com.project.devsphere.ai.infrastructure.OpenAiCompatibleClient.ChatPromptMessage;
 import com.project.devsphere.ai.infrastructure.OpenAiCompatibleClient.CompletionRequest;
 import com.project.devsphere.ai.infrastructure.OpenAiCompatibleClient.CompletionResult;
+import com.project.devsphere.sharedkernel.resilience.IntegrationCircuitBreaker;
+import com.project.devsphere.sharedkernel.resilience.IntegrationCircuitBreakerRegistry;
+import com.project.devsphere.sharedkernel.resilience.ResilienceProperties;
 import com.sun.net.httpserver.HttpServer;
+import org.apache.hc.client5.http.classic.methods.HttpPost;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -17,6 +23,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
@@ -26,6 +33,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class OpenAiCompatibleClientTest {
 
+    private final ObjectMapper objectMapper = new ObjectMapper();
     private HttpServer server;
     private int port;
     private final AtomicReference<String> lastAuthHeader = new AtomicReference<>();
@@ -143,5 +151,138 @@ class OpenAiCompatibleClientTest {
         )))
                 .isInstanceOf(AiException.class)
                 .satisfies(ex -> assertThat(((AiException) ex).getCode()).isEqualTo("AI_UNAVAILABLE"));
+    }
+
+    @Test
+    void buildsDeepSeekAndCustomChatRequests() throws Exception {
+        var client = newClient(4096);
+        var deepSeek = providerRequest(client, AiProviderType.DEEPSEEK, "deepseek-flash");
+        assertThat(deepSeek.getUri()).hasToString("https://api.deepseek.com/v1/chat/completions");
+        assertThat(deepSeek.getHeader("Authorization").getValue()).isEqualTo("Bearer fixture-key");
+        assertThat(body(deepSeek).at("/thinking/type").asText()).isEqualTo("disabled");
+        assertThat(body(deepSeek).at("/response_format/type").asText()).isEqualTo("json_object");
+
+        String endpoint = "https://provider.example/gateway/chat/completions";
+        var custom = client.buildRequest(URI.create(endpoint),
+                new CompletionRequest(AiProviderType.CUSTOM, endpoint, "custom-model", null,
+                        List.of(new ChatPromptMessage("user", "Return JSON")), null));
+        assertThat(custom.getUri()).hasToString(endpoint);
+        assertThat(custom.getHeader("Authorization")).isNull();
+        assertThat(body(custom).at("/model").asText()).isEqualTo("custom-model");
+    }
+
+    @Test
+    void usesResponsesApiAndExtractsAssistantTextAndUsage() throws Exception {
+        var client = newClient(4096);
+        var post = providerRequest(client, AiProviderType.CODEX, "gpt-5.3-codex");
+        var body = body(post);
+        assertThat(post.getUri()).hasToString("https://api.openai.com/v1/responses");
+        assertThat(post.getHeader("Authorization").getValue()).isEqualTo("Bearer fixture-key");
+        assertThat(body.at("/input/0/role").asText()).isEqualTo("user");
+        assertThat(body.at("/instructions").asText()).contains("Follow the schema", "JSON object");
+        assertThat(body.at("/text/format/type").asText()).isEqualTo("json_object");
+        assertThat(body.at("/store").asBoolean(true)).isFalse();
+        assertThat(body.has("temperature")).isFalse();
+        assertResult(client, AiProviderType.CODEX, """
+                {"status":"completed","output":[{"type":"reasoning"},
+                 {"type":"message","content":[{"type":"output_text","text":"{\\"ok\\":"},
+                                                {"type":"output_text","text":"true}"}]}],
+                 "usage":{"input_tokens":10,"output_tokens":5}}
+                """);
+        assertThatThrownBy(() -> client.parseCompletionResponse(AiProviderType.CODEX, """
+                {"status":"incomplete","output":[{"type":"message","content":[
+                    {"type":"output_text","text":"{\\"ok\\":true}"}]}]}
+                """.getBytes(StandardCharsets.UTF_8))).isInstanceOf(AiException.class).hasMessageContaining("complete");
+    }
+
+    @Test
+    void usesGeminiGenerateContentAndExtractsCandidateTextAndUsage() throws Exception {
+        var client = newClient(4096);
+        var post = providerRequest(client, AiProviderType.GEMINI, "models/gemini-2.5-flash");
+        var body = body(post);
+        assertThat(post.getUri()).hasToString("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent");
+        assertThat(post.getHeader("x-goog-api-key").getValue()).isEqualTo("fixture-key");
+        assertThat(post.getHeader("Authorization")).isNull();
+        assertThat(body.at("/systemInstruction/parts/0/text").asText()).contains("Follow the schema");
+        assertThat(body.at("/contents/1/role").asText()).isEqualTo("model");
+        assertThat(body.at("/generationConfig/responseMimeType").asText()).isEqualTo("application/json");
+        assertThatThrownBy(() -> providerRequest(client, AiProviderType.GEMINI, "models/name?key=fixture"))
+                .isInstanceOf(AiException.class).hasMessage("Gemini model must be a valid model ID");
+        assertResult(client, AiProviderType.GEMINI, """
+                {"candidates":[{"content":{"parts":[{"thought":true,"text":"hidden"},
+                    {"text":"{\\"ok\\":true}"}]}}],
+                 "usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":3,"thoughtsTokenCount":2}}
+                """);
+    }
+
+    @Test
+    void usesClaudeMessagesAndExtractsTextAndCacheUsage() throws Exception {
+        var client = newClient(4096);
+        var post = providerRequest(client, AiProviderType.CLAUDE, "claude-sonnet-4-6");
+        var body = body(post);
+        assertThat(post.getUri()).hasToString("https://api.anthropic.com/v1/messages");
+        assertThat(post.getHeader("x-api-key").getValue()).isEqualTo("fixture-key");
+        assertThat(post.getHeader("anthropic-version").getValue()).isEqualTo("2023-06-01");
+        assertThat(post.getHeader("Authorization")).isNull();
+        assertThat(body.at("/max_tokens").asInt()).isPositive();
+        assertThat(body.at("/system").asText()).contains("Follow the schema", "JSON object");
+        assertThat(body.at("/messages/0/role").asText()).isEqualTo("user");
+        assertResult(client, AiProviderType.CLAUDE, """
+                {"content":[{"type":"thinking","thinking":"hidden"},
+                 {"type":"text","text":"```json\\n{\\"ok\\":true}\\n```"}],
+                 "usage":{"input_tokens":4,"cache_creation_input_tokens":3,"cache_read_input_tokens":3,"output_tokens":5}}
+                """);
+    }
+
+    @Test
+    void probeAndPersonalExecutionBypassOpenWorkspaceBreaker() {
+        var resilience = new ResilienceProperties();
+        resilience.getAi().setFailureThreshold(1);
+        var registry = new IntegrationCircuitBreakerRegistry(resilience);
+        var breaker = registry.get(IntegrationCircuitBreakerRegistry.AI);
+        breaker.recordFailure(breaker.tryAcquire(), 0);
+        var client = new OpenAiCompatibleClient(new AiProperties(), new AiEndpointValidator(true), objectMapper, registry);
+        var request = new CompletionRequest(AiProviderType.VLLM_SELF_HOST, "http://127.0.0.1:" + port,
+                "local-model", null, List.of(new ChatPromptMessage("user", "Return JSON")), null);
+        assertThatThrownBy(() -> client.chatCompletion(request)).hasMessageContaining("circuit breaker is OPEN");
+        assertThat(client.probe(request, true).outputJson()).containsEntry("ok", true);
+        assertThat(client.chatCompletion(request, true).outputJson()).containsEntry("ok", true);
+        assertThat(breaker.snapshot().state()).isEqualTo(IntegrationCircuitBreaker.State.OPEN);
+        assertThat(breaker.snapshot().totalSuccesses()).isZero();
+    }
+
+    @Test
+    void connectionResolverEnforcesPrivateAddressPolicyAfterUrlValidation() {
+        // Pass the textual URI check to exercise the independent address check at socket creation.
+        var validator = new AiEndpointValidator(true) {
+            @Override
+            public URI validate(String rawBaseUrl, AiProviderType provider) {
+                return URI.create(rawBaseUrl);
+            }
+        };
+        var client = new OpenAiCompatibleClient(new AiProperties(), validator, objectMapper);
+        var request = new CompletionRequest(AiProviderType.CUSTOM, "https://localhost:" + port,
+                "custom-model", null, List.of(new ChatPromptMessage("user", "Return JSON")), null);
+        assertThatThrownBy(() -> client.probe(request)).hasMessageContaining("forbidden network address");
+    }
+
+    private HttpPost providerRequest(OpenAiCompatibleClient client, AiProviderType provider, String model) {
+        String url = provider.officialBaseUrl();
+        return client.buildRequest(URI.create(url), new CompletionRequest(provider, url, model, "fixture-key", List.of(
+                new ChatPromptMessage("system", "Follow the schema"), new ChatPromptMessage("user", "Start"),
+                new ChatPromptMessage("assistant", "Understood"), new ChatPromptMessage("user", "Finish")), 0.2));
+    }
+
+    private JsonNode body(HttpPost post) throws IOException {
+        try (var input = post.getEntity().getContent()) {
+            return objectMapper.readTree(input);
+        }
+    }
+
+    private void assertResult(OpenAiCompatibleClient client, AiProviderType provider, String response) {
+        CompletionResult result = client.parseCompletionResponse(provider, response.getBytes(StandardCharsets.UTF_8));
+        assertThat(result.outputJson()).containsEntry("ok", true);
+        assertThat(result.tokensIn()).isEqualTo(10);
+        assertThat(result.tokensOut()).isEqualTo(5);
     }
 }

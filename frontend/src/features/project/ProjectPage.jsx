@@ -28,9 +28,10 @@ import ProjectGitHub from "./github/ProjectGitHub";
 import ProjectReports from "./reports/ProjectReports";
 import ProjectChat from "./tools/ProjectChat";
 import ProjectAIAssistant from "./ai/ProjectAIAssistant";
+import { ProjectAiSettings } from "./ai/ProjectAiAccess";
 import ProjectPlanning from "../governance/ProjectPlanning";
 import ProjectSettings from "../governance/ProjectSettings";
-import WorkspaceGovernance, { WorkspaceAISettings } from "../governance/WorkspaceGovernance";
+import WorkspaceGovernance from "../governance/WorkspaceGovernance";
 import ProjectCapacity from "../governance/ProjectCapacity";
 import ClientPortal from "../governance/ClientPortal";
 import ClientPortalShell from "../governance/ClientPortalShell";
@@ -77,10 +78,19 @@ function RealProjectPage({ slug, section, user, projectSelection, linkedTaskId, 
         return <ProjectLanding><EmptyState title="Project unavailable"
             description="This link is no longer associated with a project in this workspace." /></ProjectLanding>;
     }
-    if (isOwner && section === "AI settings" && (!project || !roles.length || isClientOnly)) {
+    const isAiSection = section === "AI settings" || section === "AI policy";
+    const initialAiTab = section === "AI policy" ? "policy" : "connections";
+    if (isOwner && isAiSection && (!project || !roles.length || isClientOnly)) {
         return <div className={workspaceStyles.workspaceHome}>
             <WorkspaceHomeNavbar onSetupPage />
-            <WorkspaceAISettings workspace={workspace} />
+            <ProjectAiSettings
+                key={workspace.id}
+                workspace={workspace}
+                project={project}
+                roles={isClientOnly ? [] : roles}
+                isOwner
+                initialTab={initialAiTab}
+            />
         </div>;
     }
     if (isProjectCreator && project && section === "AI Assistant" && (!roles.length || isClientOnly)) {
@@ -162,7 +172,7 @@ function RealProjectPage({ slug, section, user, projectSelection, linkedTaskId, 
     const currentPosition = resolveMemberPosition(currentMember);
     return (
         <ProjectNavigation workspace={workspace} project={project} workspaces={workspaces}
-            section={section} sectionLinks={sectionLinks} roles={roles} positionName={currentPosition}>
+            section={isAiSection ? "AI settings" : section} sectionLinks={sectionLinks} roles={roles} positionName={currentPosition}>
             {section === "Overview" ? (
                 <ProjectOverview project={project} projectHref={projectHref} sectionLinks={sectionLinks}
                     workspaceId={workspace.id} projectId={project.id} members={members}
@@ -214,8 +224,15 @@ function RealProjectPage({ slug, section, user, projectSelection, linkedTaskId, 
                 <ClientPortal {...tools} chatHref={sectionLinks.Chat} projectHref={projectHref} />
             ) : section === "Settings" ? (
                 <ProjectSettings {...tools} onAccepted={retry} />
-            ) : section === "AI settings" && isOwner ? (
-                <WorkspaceAISettings workspace={workspace} />
+            ) : isAiSection && sectionLinks["AI settings"] ? (
+                <ProjectAiSettings
+                    key={project.id}
+                    workspace={workspace}
+                    project={project}
+                    roles={roles}
+                    isOwner={isOwner}
+                    initialTab={initialAiTab}
+                />
             ) : section === "Workspace members" && sectionLinks[section] ? (
                 <WorkspaceGovernance {...tools} onTransfer={retry} />
             ) : section === "Capacity" && sectionLinks.Capacity ? (

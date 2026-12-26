@@ -111,7 +111,8 @@
 .notifications .actions { font-size: 13px; }
 .pagination { display: flex; justify-content: flex-end; gap: 12px; padding: 22px 0; }
 @media (max-width: 760px) {
-    .header { padding: 18px; }
+    .header { padding: 18px; gap: 10px; flex-wrap: wrap; }
+    .headerActions { gap: 12px; }
     .headerActions > a { display: none; }
     .layout { grid-template-columns: 1fr; }
     .sidebar { border-right: 0; padding: 20px 18px; border-bottom: 1px solid var(--account-border); }

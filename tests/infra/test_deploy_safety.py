@@ -86,7 +86,7 @@ case "$*" in *actuator*) echo 404 ;; */ws*) echo 401 ;; esac
         self.write_command("infra/backup/backup-postgres.sh", BACKUP)
         fixture = self.root / ".env"
         keys = ("MIGRATION_PASSWORD DATABASE_PASSWORD REDIS_PASSWORD AUTH_SESSION_SIGNING_KEY "
-                "AWS_REGION S3_BUCKET NGINX_SERVER_NAME GRAFANA_ADMIN_PASSWORD BACKUP_ENCRYPTION_KEY")
+                "AI_SECRET_ENCRYPTION_KEY AWS_REGION S3_BUCKET NGINX_SERVER_NAME GRAFANA_ADMIN_PASSWORD BACKUP_ENCRYPTION_KEY")
         fixture.write_text("".join(f"{key}={'fixture-only-' * 3}\n" for key in keys.split()))
         fixture.chmod(0o600)
 
@@ -149,3 +149,20 @@ case "$*" in *actuator*) echo 404 ;; */ws*) echo 401 ;; esac
         for result in [self.run_script("--skip-backup"), self.run_script(BACKEND_IMAGE="ghcr.io/demo/devsphere-backend:latest")]:
             self.assertNotEqual(result.returncode, 0)
         self.assertFalse((self.root / "calls").exists())
+
+    def test_missing_ai_encryption_key_blocks_deploy_preflight(self):
+        env_file = self.root / ".env"
+        filtered = "\n".join(
+            line for line in env_file.read_text().splitlines()
+            if not line.startswith("AI_SECRET_ENCRYPTION_KEY=")
+        ) + "\n"
+        env_file.write_text(filtered)
+        env_file.chmod(0o600)
+        proc = self.run_script()
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("AI_SECRET_ENCRYPTION_KEY", proc.stderr)
+        calls = (self.root / "calls").read_text() if (self.root / "calls").exists() else ""
+        self.assertNotIn("backup", calls)
+        self.assertNotIn("database-setup", calls)
+        self.assertNotIn("up -d", calls)
+        self.assertFalse((self.root / "rolled").exists())

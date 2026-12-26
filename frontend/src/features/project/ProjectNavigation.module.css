@@ -521,10 +521,48 @@
 }
 
 .content {
+    --project-canvas-color: light-dark(var(--surface-panel), #08080a);
+    --project-dotted-background:
+        radial-gradient(circle, light-dark(var(--surface-raised), #303038) 1.1px, transparent 1.45px) 0 0 / 28px 28px,
+        linear-gradient(to right, light-dark(rgb(237 240 239 / 0.066), rgb(63 63 70 / 6.6%)) 1px, transparent 1px) 0 0 / 44px 44px,
+        linear-gradient(to bottom, light-dark(rgb(237 240 239 / 0.066), rgb(63 63 70 / 6.6%)) 1px, transparent 1px) 0 0 / 44px 44px var(--project-canvas-color);
     --project-gutter: clamp(24px, 3vw, 48px);
     --project-inset: clamp(24px, 2.2vw, 36px);
     --project-title: clamp(1.5rem, 2.2vw, 1.875rem);
     min-width: 0;
+}
+
+:global(html[data-theme="light"]) .content {
+    --project-canvas-color: var(--surface-canvas);
+    --project-dotted-background:
+        radial-gradient(circle, #b9cec7 1px, transparent 1.3px) 0 0 / 28px 28px var(--project-canvas-color);
+}
+
+.content[data-group="Project"],
+.content[data-group="Tools"] {
+    background: var(--project-dotted-background);
+}
+
+.content[data-neutral-tools] {
+    --text-main: light-dark(#222221, var(--color-white));
+    --text-muted: color-mix(in srgb, var(--text-main) 70%, var(--surface-panel));
+    --color-text: var(--text-main);
+    --color-text-secondary: var(--text-muted);
+    --action-accent: var(--text-main);
+    --action-fill: var(--text-main);
+    --action-hover: color-mix(in srgb, var(--action-fill) 90%, var(--surface-panel));
+    --color-primary: var(--action-accent);
+    --focus-ring-color: var(--action-accent);
+    --surface-raised: color-mix(in srgb, var(--text-main) 5%, var(--surface-panel));
+    --surface-inset: color-mix(in srgb, var(--text-main) 3%, var(--surface-panel));
+    --surface-hover: var(--surface-raised);
+    --surface-selected: color-mix(in srgb, var(--text-main) 10%, var(--surface-panel));
+    --tool-divider: color-mix(in srgb, var(--text-main) 22%, var(--surface-panel));
+    color: var(--text-main);
+}
+
+.content[data-neutral-tools] > main:not([data-planning]) {
+    --line-subtle: var(--line-control, #30302e);
 }
 
 @media (max-width: 768px) {

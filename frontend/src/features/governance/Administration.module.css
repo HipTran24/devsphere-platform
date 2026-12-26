@@ -985,3 +985,132 @@
     .ring, .donutVisual { width: 108px; height: 108px; }
     .trendCanvas { --axis-width: 28px; padding-inline-end: 8px; }
 }
+
+.providerPolicy { border: 0; padding: 0; margin: 0; min-width: 0; }
+.providerPolicy legend { font-weight: 650; margin-bottom: 12px; }
+.providerPolicy label { display: flex; gap: 10px; align-items: center; min-height: 38px; }
+.providerPolicy input { width: 18px; height: 18px; accent-color: var(--action-accent); }
+.providerPolicy input:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: 4px; }
+.providerPolicy p { margin: 2px 0 12px; color: var(--text-muted); }
+.officialOnly { font-weight: 600; }
+.providerOptions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 4px 16px; margin: 12px 0 20px; }
+.providerOptions label:has(input:disabled) { color: var(--text-muted); }
+
+.modelCatalogForm { display: grid; gap: 14px; }
+.modelCatalogFieldset { border: 0; padding: 0; margin: 0; min-width: 0; display: grid; gap: 16px; }
+.modelCatalogGrid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
+    gap: 14px;
+}
+.modelCatalogCard {
+    display: grid;
+    align-content: space-between;
+    gap: 12px;
+    padding: 14px;
+    border-radius: 12px;
+    border: 1px solid var(--line-subtle);
+    background: var(--surface-inset, var(--surface-raised));
+    min-width: 0;
+}
+.modelCatalogHead {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+.modelCatalogTitle {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 14px;
+    min-width: 0;
+}
+.modelTagList {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+.modelTag {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 8px 4px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--line-subtle);
+    background: var(--surface-panel);
+    font-size: 12px;
+    font-weight: 600;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+}
+.modelTagRemove {
+    appearance: none;
+    display: inline-grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    flex: none;
+}
+.modelTagRemove:hover {
+    background: var(--surface-hover);
+    color: var(--status-danger, #ef4444);
+}
+.modelEmptyNote {
+    margin: 0;
+    font-size: 12.5px;
+    color: var(--text-muted);
+}
+.modelAddRow {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+}
+.modelAddRow input {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 36px;
+    padding: 7px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--line-control, var(--line-subtle));
+    background: var(--surface-panel);
+    color: var(--text-main);
+    font: inherit;
+    font-size: 13px;
+}
+.secondaryButton {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 36px;
+    padding: 7px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--line-control, var(--line-subtle));
+    background: var(--surface-panel);
+    color: var(--text-main);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    flex: none;
+}
+.secondaryButton:hover {
+    border-color: var(--action-accent);
+}
+.modelCatalogActions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+}

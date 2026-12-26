@@ -41,6 +41,7 @@ public class DeepSeekSetupService {
     }
 
     private AiConnectionConfigService.WorkspaceAiConfigRecord allowed(UUID workspaceId, boolean lock) {
+        config.requireAllowed(AiProviderType.OPENAI, BASE);
         var current = config.loadConfigRecord(workspaceId, lock);
         if (current.privacyPolicy() == AiPrivacyPolicy.SELF_HOST_ONLY) {
             throw AiException.accessDenied("Cloud AI is disabled for this workspace.");
@@ -84,7 +85,7 @@ public class DeepSeekSetupService {
         if (key == null || !key.trim().matches("sk-[a-zA-Z0-9_-]{16,150}")) {
             throw AiException.invalidInput("Enter a valid DeepSeek API key.");
         }
-        var result = client.chatCompletion(new CompletionRequest(AiProviderType.OPENAI, BASE, ID, key.trim(),
+        var result = client.probe(new CompletionRequest(AiProviderType.OPENAI, BASE, ID, key.trim(),
                 List.of(new ChatPromptMessage("user", "Return this JSON object only: {\"ready\":true}")), 0.0));
         if (!Boolean.TRUE.equals(result.outputJson().get("ready"))) {
             throw AiException.unavailable("DeepSeek did not confirm the connection.");

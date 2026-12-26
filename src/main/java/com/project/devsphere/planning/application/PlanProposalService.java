@@ -64,6 +64,7 @@ public class PlanProposalService {
     private final PlanProposalRepository proposalRepository;
     private final AccessPolicy accessPolicy;
     private final ResourceCapacitySnapshotReader capacitySnapshotReader;
+    private RoadmapSchedule roadmapSchedule;
     private final SchedulingSolver schedulingSolver;
     private final JdbcTemplate jdbcTemplate;
     private final EntityManager entityManager;
@@ -134,6 +135,11 @@ public class PlanProposalService {
         this.outboxService = outboxService;
     }
 
+    @Autowired
+    void setRoadmapSchedule(RoadmapSchedule roadmapSchedule) {
+        this.roadmapSchedule = roadmapSchedule;
+    }
+
     /**
      * Creates a new plan proposal in DRAFT status with optimistic concurrency check against projects.version.
      * Guarded by PM role.
@@ -143,6 +149,12 @@ public class PlanProposalService {
             UUID workspaceId,
             UUID projectId,
             CreatePlanProposalRequest request) {
+        return createDraftProposal(principal, workspaceId, projectId, request, null);
+    }
+
+    public PlanProposalResponse createDraftProposal(
+            SessionService.Principal principal, UUID workspaceId, UUID projectId,
+            CreatePlanProposalRequest request, UUID validatedAiJobId) {
 
         setActorId(principal);
         accessPolicy.requireProjectRole(principal, workspaceId, projectId, ProjectRole.PM);
@@ -181,6 +193,7 @@ public class PlanProposalService {
         proposal.setBaseScheduleVersionId(request.baseScheduleVersionId());
         proposal.setRequirementVersionId(request.requirementVersionId());
         proposal.setChangeRequestId(request.changeRequestId());
+        proposal.setAiJobId(validatedAiJobId);
         proposal.setStatus(PlanProposal.Status.DRAFT);
         proposal.setSolverStatus(PlanProposal.SolverStatus.NOT_RUN);
         proposal.setProposalPayload(payload);
@@ -355,10 +368,17 @@ public class PlanProposalService {
                 throw PlanProposalException.versionConflict("Proposal version is stale. Expected: " + request.expectedProposalVersion() + ", actual: " + proposal.getVersion());
             }
 
+            var roadmap = roadmapSchedule == null ? null : roadmapSchedule.link(projectId, proposalId);
             String timezoneStr = getProjectTimezone(projectId);
             ZoneId zone = ZoneId.of(timezoneStr);
             LocalDate horizonStart = request.horizonStart() != null ? request.horizonStart() : LocalDate.now(zone);
+            if (roadmap != null) horizonStart = roadmapSchedule.earliestPhaseStart(roadmap, horizonStart, zone);
             LocalDate horizonEnd = request.horizonEnd() != null ? request.horizonEnd() : horizonStart.plusDays(90);
+            if (roadmap != null) {
+                LocalDate approvedDeadline = jdbcTemplate.queryForObject(
+                        "SELECT committed_deadline FROM projects WHERE id = ?", LocalDate.class, projectId);
+                if (approvedDeadline != null && approvedDeadline.isBefore(horizonEnd)) horizonEnd = approvedDeadline;
+            }
             if (horizonEnd.isBefore(horizonStart)) {
                 throw PlanProposalException.validationFailed("horizonEnd must not be before horizonStart");
             }
@@ -374,6 +394,7 @@ public class PlanProposalService {
             Map<String, Object> originalPayload = proposal.getProposalPayload() != null
                     ? new LinkedHashMap<>(proposal.getProposalPayload())
                     : new LinkedHashMap<>();
+            if (roadmap != null) roadmapSchedule.recommend(projectId, originalPayload, capacitySnapshot, horizonStart, horizonEnd);
             List<Object> assumptions = proposal.getAssumptions() != null
                     ? new ArrayList<>(proposal.getAssumptions())
                     : List.of();
@@ -387,7 +408,8 @@ public class PlanProposalService {
                     horizonEnd,
                     maxTimeSeconds,
                     originalPayload,
-                    capacitySnapshot
+                    capacitySnapshot,
+                    roadmap != null
             );
 
             return new SolvePhaseAResult(inputSnapshot, originalPayload, assumptions);
@@ -422,6 +444,11 @@ public class PlanProposalService {
         solverDetails.put("details", solverResult.diagnostics().details());
 
         PlanProposal.SolverStatus targetSolverStatus = PlanProposal.SolverStatus.valueOf(solverResult.status().name());
+        if (roadmapSchedule != null && (targetSolverStatus == PlanProposal.SolverStatus.FEASIBLE
+                || targetSolverStatus == PlanProposal.SolverStatus.OPTIMAL)
+                && roadmapSchedule.link(projectId, proposalId) != null) {
+            roadmapSchedule.previewSprints(projectId, updatedPayload);
+        }
 
         String payloadJson;
         String detailsJson;
@@ -738,6 +765,12 @@ public class PlanProposalService {
         PlanProposal updated = proposalRepository.findByIdAndProjectId(proposalId, projectId)
                 .orElseThrow(() -> PlanProposalException.notFound("Plan proposal not found: " + proposalId));
 
+        if (roadmapSchedule != null && roadmapSchedule.link(projectId, proposalId) != null) {
+            applyProposal(principal, workspaceId, projectId, proposalId,
+                    new ApplyPlanRequest(actualProjectVersion, updated.getVersion()));
+            updated = proposalRepository.findByIdAndProjectId(proposalId, projectId)
+                    .orElseThrow(() -> PlanProposalException.notFound("Plan proposal not found: " + proposalId));
+        }
         return PlanProposalResponse.from(updated);
     }
 
@@ -978,6 +1011,13 @@ public class PlanProposalService {
         Map<String, Object> payload = proposal.getProposalPayload();
         List<?> items = payload != null && payload.get("items") instanceof List<?> list ? list : List.of();
         List<?> dependencies = payload != null && payload.get("dependencies") instanceof List<?> list ? list : List.of();
+        var roadmap = roadmapSchedule == null ? null : roadmapSchedule.link(projectId, proposalId);
+        if (roadmap != null) {
+            if (!Objects.equals(proposal.getBaseProjectVersion(), actualProjectVersion)) {
+                throw PlanProposalException.planStale("Approve a proposal based on the current project version.");
+            }
+            roadmapSchedule.beforeApply(principal, workspaceId, projectId, roadmap, actualProjectVersion);
+        }
 
         UUID activeScheduleVersionId = jdbcTemplate.queryForObject(
                 "SELECT active_schedule_version_id FROM projects WHERE id = ?",
@@ -1136,6 +1176,8 @@ public class PlanProposalService {
                     workItemInserts
             );
         }
+        Map<String, UUID> roadmapSprints = roadmap == null ? Map.of()
+                : roadmapSchedule.materialize(projectId, proposalId, roadmap, payload, tempKeyToWorkItemId);
 
         if (!dependencies.isEmpty()) {
             Set<String> existingEdges = new HashSet<>();
@@ -1236,6 +1278,7 @@ public class PlanProposalService {
             } else {
                 UUID assigneeId = itemMap.get("developerId") != null ? UUID.fromString(itemMap.get("developerId").toString()) : null;
                 UUID sprintId = itemMap.get("sprintId") != null ? UUID.fromString(itemMap.get("sprintId").toString()) : null;
+                if (roadmap != null) sprintId = roadmapSprints.get(tempKey);
                 Instant startAt = itemMap.get("startAt") != null ? Instant.parse(itemMap.get("startAt").toString()) : now;
                 Instant finishAt = itemMap.get("finishAt") != null ? Instant.parse(itemMap.get("finishAt").toString()) : now.plusSeconds(7200);
                 int remMinutes = itemMap.get("remainingMinutes") instanceof Number n ? n.intValue()
@@ -1251,7 +1294,8 @@ public class PlanProposalService {
         }
 
         for (OldScheduleEntry oldEntry : activeOldEntries.values()) {
-            if (!handledWorkItemIds.contains(oldEntry.workItemId()) && (oldEntry.frozen() || "DONE".equals(oldEntry.taskStatus()))) {
+            if (!handledWorkItemIds.contains(oldEntry.workItemId())
+                    && (roadmap != null || oldEntry.frozen() || "DONE".equals(oldEntry.taskStatus()))) {
                 scheduleEntryInserts.add(new Object[]{
                         projectId, newScheduleVersionId, oldEntry.workItemId(), oldEntry.sprintId(),
                         oldEntry.assigneeId(), Timestamp.from(oldEntry.startAt()), Timestamp.from(oldEntry.finishAt()),
@@ -1327,7 +1371,8 @@ public class PlanProposalService {
             LocalDate horizonEnd,
             int maxTimeSeconds,
             Map<String, Object> payload,
-            ResourceCapacitySnapshot capacitySnapshot) {
+            ResourceCapacitySnapshot capacitySnapshot,
+            boolean preserveBaseline) {
 
         List<SolverInputSnapshot.TaskItem> tasks = new ArrayList<>();
         Map<String, UUID> tempKeyToId = new HashMap<>();
@@ -1424,14 +1469,14 @@ public class PlanProposalService {
                     "SELECT se.work_item_id, se.assignee_id, se.start_at, se.finish_at, se.remaining_minutes_snapshot " +
                             "FROM schedule_entries se " +
                             "JOIN projects p ON p.active_schedule_version_id = se.schedule_version_id " +
-                            "WHERE p.id = ? AND se.frozen = true",
-                    projectId
+                            "WHERE p.id = ? AND (se.frozen = true OR ?) AND se.assignee_id IS NOT NULL",
+                    projectId, preserveBaseline
             );
             for (Map<String, Object> row : frozenRows) {
                 Object startObj = row.get("start_at");
                 Object finishObj = row.get("finish_at");
-                Instant startInst = startObj instanceof java.sql.Timestamp ts ? ts.toInstant() : (startObj instanceof Instant ins ? ins : Instant.now());
-                Instant finishInst = finishObj instanceof java.sql.Timestamp ts ? ts.toInstant() : (finishObj instanceof Instant ins ? ins : Instant.now());
+                Instant startInst = scheduleInstant(startObj);
+                Instant finishInst = scheduleInstant(finishObj);
                 frozenEntries.add(new SolverInputSnapshot.FrozenScheduleEntry(
                         (UUID) row.get("work_item_id"),
                         (UUID) row.get("assignee_id"),
@@ -1440,7 +1485,8 @@ public class PlanProposalService {
                         row.get("remaining_minutes_snapshot") != null ? ((Number) row.get("remaining_minutes_snapshot")).intValue() : 0
                 ));
             }
-        } catch (Exception ignored) {
+        } catch (RuntimeException ex) {
+            if (preserveBaseline) throw ex;
         }
 
         return new SolverInputSnapshot(
@@ -1458,6 +1504,12 @@ public class PlanProposalService {
                 capacitySnapshot != null ? capacitySnapshot.developers() : List.of(),
                 frozenEntries
         );
+    }
+
+    private static Instant scheduleInstant(Object value) {
+        if (value instanceof java.sql.Timestamp timestamp) return timestamp.toInstant();
+        if (value instanceof java.time.OffsetDateTime dateTime) return dateTime.toInstant();
+        return (Instant) value;
     }
 
     @SuppressWarnings("unchecked")

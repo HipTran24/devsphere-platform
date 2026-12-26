@@ -11,6 +11,7 @@ public record AiConnectionInput(
         @NotBlank(message = "provider must not be blank")
         String provider,
 
+        @Size(max = 1024)
         @NotBlank(message = "baseUrl must not be blank")
         String baseUrl,
 
@@ -19,7 +20,7 @@ public record AiConnectionInput(
         String model,
 
         Boolean enabled,
-        String apiKey
+        @Size(max = 4096) String apiKey
 ) {
     @Override
     public String toString() {

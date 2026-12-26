@@ -49,13 +49,10 @@ public class AiConnectionConfigService {
     private final AiSecretCipher secretCipher;
     private final ObjectMapper objectMapper;
 
-    public AiConnectionConfigService(
-            JdbcTemplate jdbcTemplate,
-            TransactionTemplate transactionTemplate,
-            AccessPolicy accessPolicy,
-            AiEndpointValidator endpointValidator,
-            AiSecretCipher secretCipher) {
-        this(jdbcTemplate, transactionTemplate, accessPolicy, endpointValidator, secretCipher, null);
+    private final AiProviderPolicy providers;
+
+    void requireAllowed(AiProviderType provider, String url) {
+        providers.requireAllowed(provider, url);
     }
 
     @Autowired
@@ -65,7 +62,9 @@ public class AiConnectionConfigService {
             AccessPolicy accessPolicy,
             AiEndpointValidator endpointValidator,
             AiSecretCipher secretCipher,
+            AiProviderPolicy providers,
             @Autowired(required = false) ObjectMapper objectMapper) {
+        this.providers = providers;
         this.jdbcTemplate = Objects.requireNonNull(jdbcTemplate, "jdbcTemplate must not be null");
         this.transactionTemplate = Objects.requireNonNull(transactionTemplate, "transactionTemplate must not be null");
         this.accessPolicy = Objects.requireNonNull(accessPolicy, "accessPolicy must not be null");
@@ -100,6 +99,7 @@ public class AiConnectionConfigService {
             Set<String> seenIds = new LinkedHashSet<>();
             List<Map<String, Object>> serializedConnections = new ArrayList<>();
 
+            var policy = providers.current();
             for (AiConnectionInput input : request.connections()) {
                 if (input == null) {
                     throw AiException.invalidInput("connection entry must not be null");
@@ -118,9 +118,16 @@ public class AiConnectionConfigService {
                 if (previous != null && previous.encryptedCredential() != null
                         && (input.apiKey() == null || input.apiKey().isBlank())
                         && (previous.provider() != provider || !previous.baseUrl().equals(normalizedBaseUrl.toString()))) {
-                    throw AiException.invalidInput("Supply a new credential when changing the provider or endpoint.");
+                    if (provider.isCloud()) {
+                        throw AiException.invalidInput("Supply a new credential when changing the provider or endpoint.");
+                    }
+                    previous = null; // An unkeyed self-host must never inherit a different endpoint's key.
                 }
                 String encryptedCredential = resolveEncryptedCredential(input.apiKey(), previous);
+                if (enabled && !AiProviderPolicy.allowed(policy, provider, normalizedBaseUrl.toString())
+                        && !new StoredAiConnection(id, provider, normalizedBaseUrl.toString(), model, true, encryptedCredential).equals(previous)) {
+                    throw AiException.accessDenied("This AI provider is disabled by the system administrator.");
+                }
 
                 Map<String, Object> stored = new LinkedHashMap<>();
                 stored.put("id", id);
@@ -142,6 +149,9 @@ public class AiConnectionConfigService {
             );
 
             WorkspaceAiConfigRecord updated = loadConfigRecord(workspaceId, false);
+            if (!sourceDestinations(existing).equals(sourceDestinations(updated))) {
+                invalidateWorkspaceGrants(workspaceId);
+            }
             return toRedactedResponse(workspaceId, updated);
         });
     }
@@ -161,11 +171,16 @@ public class AiConnectionConfigService {
             Map<String, StoredAiConnection> configured = indexById(existing.connections());
 
             Map<String, String> normalizedRoutes = new LinkedHashMap<>();
+            var policy = providers.current();
             for (Map.Entry<String, String> entry : request.routes().entrySet()) {
                 AiJob.JobType jobType = parseJobType(entry.getKey());
                 String connectionId = requireBoundedText(entry.getValue(), "connectionId for " + jobType.name(), 80);
                 if (!configured.containsKey(connectionId)) {
                     throw AiException.invalidInput("Route " + jobType.name() + " references unknown connectionId: " + connectionId);
+                }
+                var target = configured.get(connectionId);
+                if (!AiProviderPolicy.allowed(policy, target.provider(), target.baseUrl())) {
+                    throw AiException.accessDenied("This AI provider is disabled by the system administrator.");
                 }
                 if (normalizedRoutes.containsKey(jobType.name())) {
                     throw AiException.invalidInput("Duplicate route for jobType: " + jobType.name());
@@ -185,6 +200,9 @@ public class AiConnectionConfigService {
             );
 
             WorkspaceAiConfigRecord updated = loadConfigRecord(workspaceId, false);
+            if (!sourceDestinations(existing).equals(sourceDestinations(updated))) {
+                invalidateWorkspaceGrants(workspaceId);
+            }
             return toRedactedResponse(workspaceId, updated);
         });
     }
@@ -214,8 +232,32 @@ public class AiConnectionConfigService {
             );
 
             WorkspaceAiConfigRecord updated = loadConfigRecord(workspaceId, false);
+            if (!sourceDestinations(existing).equals(sourceDestinations(updated))) {
+                invalidateWorkspaceGrants(workspaceId);
+            }
             return toRedactedResponse(workspaceId, updated);
         });
+    }
+
+    private static Map<String, String> sourceDestinations(WorkspaceAiConfigRecord record) {
+        var destinations = new LinkedHashMap<String, String>();
+        for (var job : List.of(AiJob.JobType.PR_REVIEW, AiJob.JobType.PUSH_REVIEW, AiJob.JobType.CHAT_ANSWER)) {
+            String route = record.routes().get(job.name());
+            record.connections().stream().filter(c -> c.enabled() && (route == null || route.equals(c.id())))
+                    .filter(c -> record.privacyPolicy() != AiPrivacyPolicy.SELF_HOST_ONLY || !c.provider().isCloud())
+                    .findFirst().ifPresent(c -> destinations.put(job.name(), c.provider().name() + " " + c.baseUrl()));
+        }
+        return destinations;
+    }
+
+    private void invalidateWorkspaceGrants(UUID workspaceId) {
+        jdbcTemplate.update("""
+                UPDATE project_ai_access a SET status='REVOKED'
+                WHERE a.workspace_id=? AND capability='REPOSITORY_CONTEXT' AND status IN ('PENDING','APPROVED')
+                  AND (NOT EXISTS (SELECT 1 FROM user_ai_connections u WHERE u.user_id=a.requester_id)
+                    OR EXISTS (SELECT 1 FROM project_ai_preferences p WHERE p.project_id=a.project_id
+                               AND p.user_id=a.requester_id AND p.mode='WORKSPACE'))
+                """, workspaceId);
     }
 
     WorkspaceAiConfigRecord loadConfigRecord(UUID workspaceId, boolean lockForUpdate) {
@@ -274,7 +316,7 @@ public class AiConnectionConfigService {
                 workspaceId,
                 record.privacyPolicy().name(),
                 summaries,
-                Map.copyOf(record.routes())
+                Map.copyOf(record.routes()), providers.current()
         );
     }
 

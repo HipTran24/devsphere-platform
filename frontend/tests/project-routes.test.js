@@ -60,15 +60,24 @@ test("legacy links resolve only through current account workspaces and reject st
     assert.equal(await resolveProjectLink({ workspace: source, project, channel: "invalid", section: "chat" }, fixture), null);
 });
 
-test("AI settings are available only to workspace owners and AI Assistant only to the project creator", () => {
+test("AI settings unifies workspace and project AI controls into one sidebar link while AI Assistant stays creator-only", () => {
     for (const roles of [[], ["PM"], ["DEVELOPER"], ["VIEWER"]]) {
-        assert.equal(availableProjectLinks("core", roles, true)["AI settings"], "/w/core/projects?section=ai-settings");
-        assert.equal(availableProjectLinks("core", roles)["AI settings"], undefined);
+        const ownerLinks = availableProjectLinks("core", roles, true);
+        assert.equal(ownerLinks["AI settings"], "/w/core/projects?section=ai-settings");
+        assert.equal(ownerLinks["AI policy"], undefined);
         assert.equal(availableProjectLinks("core", roles, false, true)["AI Assistant"], "/w/core/projects?section=ai-assistant");
         assert.equal(availableProjectLinks("core", roles, true, false)["AI Assistant"], undefined);
         assert.equal(availableProjectLinks("core", roles, false, false)["AI Assistant"], undefined);
     }
+    for (const internalRole of [["PM"], ["DEVELOPER"], ["VIEWER"]]) {
+        const memberLinks = availableProjectLinks("core", internalRole, false);
+        assert.equal(memberLinks["AI settings"], "/w/core/projects?section=ai-settings");
+        assert.equal(memberLinks["AI policy"], undefined);
+    }
+    assert.equal(availableProjectLinks("core", [], false)["AI settings"], undefined);
+    assert.equal(availableProjectLinks("core", ["CLIENT"], false)["AI settings"], undefined);
     assert.equal(safeSignInDestination("/w/core/projects?section=ai-settings"), "/w/core/projects?section=ai-settings");
+    assert.equal(safeSignInDestination("/w/core/projects?section=ai-policy"), "/w/core/projects?section=ai-policy");
     assert.equal(safeSignInDestination("/w/core/projects?section=ai-assistant"), "/w/core/projects?section=ai-assistant");
 });
 

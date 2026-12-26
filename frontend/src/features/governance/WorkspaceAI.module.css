@@ -22,11 +22,7 @@
 }
 
 .identity,
-.controls,
-.state,
-.routingHead,
-.good,
-.bad {
+.routingHead {
     display: flex;
     align-items: center;
     gap: 0.65rem;
@@ -64,144 +60,10 @@
     flex: none;
 }
 
-.state {
-    gap: 0.38rem;
-    padding: 5px 11px;
-    border-radius: 999px;
-    font-size: 0.77rem;
-    font-weight: 700;
-    border: 1px solid var(--rule);
-    background: var(--tile);
-    color: var(--muted);
-}
-
-.state[data-state="ready"],
-.state[data-state="verified"] {
-    color: var(--signal);
-    background: color-mix(in srgb, var(--signal) 13%, transparent);
-    border-color: color-mix(in srgb, var(--signal) 35%, transparent);
-}
-
-.state[data-state="setup"] {
-    color: light-dark(#9a5205, #fcd34d);
-    background: color-mix(in srgb, #f59e0b 14%, transparent);
-    border-color: color-mix(in srgb, #f59e0b 35%, transparent);
-}
-
-.telemetryGrid {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 10px;
-    padding: 14px var(--space) 0;
-    margin: 0;
-}
-
-.telemetryTile {
-    display: grid;
-    gap: 4px;
-    padding: 11px 13px;
-    border-radius: 10px;
-    border: 1px solid var(--rule);
-    background: var(--tile);
-}
-
-.telemetryTile dt {
-    font-size: 0.74rem;
-    font-weight: 600;
-    color: var(--muted);
-}
-
-.telemetryTile dd {
-    margin: 0;
-    font-size: 0.9rem;
-    font-weight: 750;
-    font-variant-numeric: tabular-nums;
-}
-
-.body,
-.setup {
-    display: grid;
-    gap: 0.9rem;
-    min-width: 0;
-}
-
-.body {
-    padding: var(--space);
-}
-
-.setup input {
-    width: 100%;
-    font: inherit;
-}
-
-.setup p {
-    font-size: 0.82rem;
-    line-height: 1.5;
-    color: var(--muted);
-}
-
-.primaryBtn,
-.secondaryBtn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 0.48rem;
-    min-height: 40px;
-    padding: 8px 15px;
-    border-radius: 9px;
-    font: inherit;
-    font-size: 0.86rem;
-    font-weight: 650;
-    cursor: pointer;
-    transition: opacity 0.14s ease, border-color 0.14s ease;
-}
-
-.primaryBtn {
-    border: 1px solid transparent;
-    background: var(--accent, var(--signal));
-    color: var(--action-text, #03221d);
-}
-
-.secondaryBtn {
-    border: 1px solid var(--rule);
-    background: var(--tile);
-    color: var(--ink);
-}
-
-.secondaryBtn:hover:not(:disabled) {
-    border-color: color-mix(in srgb, var(--signal) 45%, var(--rule));
-}
-
-.primaryBtn:disabled,
-.secondaryBtn:disabled {
-    opacity: 0.56;
-    cursor: default;
-}
-
-.layout :is(button, input):focus-visible {
-    outline: 2px solid var(--signal);
-    outline-offset: 3px;
-}
-
-.good,
-.bad {
-    padding: 10px 13px;
-    border-radius: 10px;
-    font-size: 0.84rem;
-    font-weight: 600;
-}
-
-.good {
-    color: var(--signal);
-    background: color-mix(in srgb, var(--signal) 11%, transparent);
-    border: 1px solid color-mix(in srgb, var(--signal) 32%, transparent);
-}
-
-.bad {
-    color: light-dark(#af3037, #ffa7ad);
-    background: color-mix(in srgb, #ef4444 11%, transparent);
-    border: 1px solid color-mix(in srgb, #ef4444 32%, transparent);
-}
+.stack { display: grid; gap: 16px; min-width: 0; }
+.routingCard label span { display: flex; align-items: center; gap: 8px; font-weight: 650; }
+.body { display: grid; gap: 16px; padding: var(--space); min-width: 0; }
+.route { max-width: 100%; }
 
 .noteBox {
     padding: 11px 13px;
@@ -309,11 +171,42 @@
 }
 
 @media (max-width: 620px) {
-    .telemetryGrid,
     .routeGrid {
         grid-template-columns: minmax(0, 1fr);
     }
-    .controls button {
-        flex-grow: 1;
-    }
 }
+
+.route { gap: 5px; min-width: 0; }
+.route img { flex: none; }
+.layout[data-embedded="true"] {
+    --surface: var(--surface-panel);
+    --muted: var(--text-muted);
+    --ink: var(--text-main);
+    grid-template-columns: minmax(0, 1fr);
+    font-size: .875rem;
+}
+.layout[data-embedded="true"] :is(.panel, .routingCard, .identity, .body) {
+    background: none; border: none; padding: 0;
+}
+[data-neutral-tools] .layout[data-embedded="true"] {
+    --signal: var(--action-accent);
+    --signal-ink: var(--action-text);
+    --rule: var(--line-subtle);
+    --tile: var(--surface-raised);
+}
+.layout[data-embedded="true"] .identity { margin-bottom: 16px; }
+.layout[data-embedded="true"] :is(h2, h3, p) { margin: 0; }
+.layout[data-embedded="true"] h2 { font-size: 1rem; }
+.layout[data-embedded="true"] .routingCard select {
+    width: 100%; margin-top: 8px; border: 1px solid var(--line-control, var(--rule));
+    border-radius: 8px; padding: 10px; color: var(--ink); background: var(--surface-inset);
+}
+.layout[data-embedded="true"] .routeGrid { grid-template-columns: minmax(0, 1fr); gap: 0; }
+.layout[data-embedded="true"] .routeItem {
+    display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 0;
+    border: 0; border-radius: 0; border-bottom: 1px solid var(--rule); background: transparent;
+}
+.layout[data-embedded="true"] .routeItem:last-child { border-bottom: 0; }
+.layout[data-embedded="true"] .routeIcon { width: 28px; height: 28px; }
+.layout[data-embedded="true"] .routeLabel { flex: 1 1 8rem; font-size: 13px; }
+.layout[data-embedded="true"] .route { margin-left: auto; }

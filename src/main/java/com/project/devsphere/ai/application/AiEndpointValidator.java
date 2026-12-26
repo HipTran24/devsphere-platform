@@ -21,7 +21,8 @@ import java.util.Objects;
  * <ul>
  *   <li>Rejects userinfo, query parameters, and fragments.</li>
  *   <li>Always rejects cloud metadata hosts/IPs, link-local, multicast, and unspecified addresses.</li>
- *   <li>{@code OPENAI} requires {@code https} and rejects loopback, localhost, and private literals.</li>
+ *   <li>Named cloud providers with an official base use that exact HTTPS endpoint.</li>
+ *   <li>Cloud and custom endpoints reject loopback, localhost, and private addresses.</li>
  *   <li>{@code VLLM_SELF_HOST} allows {@code https} always and permits plain {@code http} / loopback
  *       only for loopback hosts when {@code devsphere.ai.allow-loopback-self-host=true} outside {@code prod}.</li>
  * </ul>
@@ -53,9 +54,22 @@ public class AiEndpointValidator {
         return validate(rawBaseUrl, provider, allowLoopbackSelfHost);
     }
 
+    public URI validatePersonal(String rawBaseUrl, AiProviderType provider) {
+        return validate(rawBaseUrl, provider, allowLoopbackSelfHost, true);
+    }
+
     public static URI validate(String rawBaseUrl, AiProviderType provider, boolean allowLoopbackSelfHost) {
+        return validate(rawBaseUrl, provider, allowLoopbackSelfHost, false);
+    }
+
+    private static URI validate(
+            String rawBaseUrl, AiProviderType provider, boolean allowLoopbackSelfHost, boolean personal) {
         if (provider == null) {
             throw AiException.invalidInput("AI provider must not be null");
+        }
+        String officialBase = provider.officialBaseUrl();
+        if ((rawBaseUrl == null || rawBaseUrl.isBlank()) && officialBase != null) {
+            return URI.create(officialBase);
         }
         if (rawBaseUrl == null || rawBaseUrl.isBlank()) {
             throw AiException.invalidInput("baseUrl must not be blank");
@@ -83,6 +97,15 @@ public class AiEndpointValidator {
             throw AiException.invalidInput("baseUrl must include a valid host");
         }
 
+        URI base = stripTrailingSlash(uri);
+        if (officialBase != null) {
+            URI official = URI.create(officialBase);
+            if (!official.equals(base)) {
+                throw AiException.invalidInput(provider + " endpoint must use " + officialBase);
+            }
+            return official;
+        }
+
         String normalized = OutboundIpPolicy.normalizeHost(host);
         if (normalized.isEmpty() || normalized.contains("%") || OutboundIpPolicy.hasWhitespaceOrControl(normalized)) {
             throw AiException.invalidInput("baseUrl contains an invalid host");
@@ -103,7 +126,8 @@ public class AiEndpointValidator {
         }
 
         boolean loopbackHost = OutboundIpPolicy.isLoopbackHostname(normalized);
-        if (loopbackHost && (provider == AiProviderType.OPENAI || !allowLoopbackSelfHost)) {
+        boolean allowLoopback = provider == AiProviderType.VLLM_SELF_HOST && allowLoopbackSelfHost;
+        if (loopbackHost && !allowLoopback) {
             throw AiException.invalidInput("baseUrl loopback host is not permitted for " + provider);
         }
 
@@ -115,43 +139,42 @@ public class AiEndpointValidator {
                 throw AiException.invalidInput("baseUrl contains an invalid IP address");
             }
             boolean ipv4MappedInput = OutboundIpPolicy.isIpv4MappedInput(normalized, address);
-            validateAddress(address, provider, allowLoopbackSelfHost, ipv4MappedInput);
+            validateAddress(address, provider, allowLoopbackSelfHost, personal, ipv4MappedInput);
             if (address.isLoopbackAddress() && !ipv4MappedInput) {
                 loopbackHost = true;
             }
         }
 
         String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
-        if (provider == AiProviderType.OPENAI) {
-            if (!"https".equals(scheme)) {
-                throw AiException.invalidInput("OPENAI endpoint must use https");
-            }
-        } else {
-            boolean allowedLoopbackHttp = allowLoopbackSelfHost && loopbackHost && "http".equals(scheme);
-            if (!"https".equals(scheme) && !allowedLoopbackHttp) {
-                throw AiException.invalidInput("VLLM_SELF_HOST endpoint must use https");
-            }
+        boolean allowedLoopbackHttp = allowLoopback && loopbackHost && "http".equals(scheme);
+        if (!"https".equals(scheme) && !allowedLoopbackHttp) {
+            throw AiException.invalidInput(provider + " endpoint must use https");
         }
 
-        return stripTrailingSlash(uri);
+        return base;
     }
 
     /**
      * Validates a parsed or DNS-resolved {@link InetAddress} against SSRF restrictions.
      */
     public static void validateAddress(InetAddress address, AiProviderType provider, boolean allowLoopbackSelfHost) {
-        validateAddress(address, provider, allowLoopbackSelfHost, false);
+        validateAddress(address, provider, allowLoopbackSelfHost, false, false);
+    }
+
+    public static void validateAddress(
+            InetAddress address, AiProviderType provider, boolean allowLoopbackSelfHost, boolean personal) {
+        validateAddress(address, provider, allowLoopbackSelfHost, personal, false);
     }
 
     private static void validateAddress(
             InetAddress address,
             AiProviderType provider,
             boolean allowLoopbackSelfHost,
+            boolean personal,
             boolean ipv4MappedInputLiteral) {
-        boolean allowLoopback = provider != AiProviderType.OPENAI && allowLoopbackSelfHost;
-        boolean allowPrivateRanges = provider != AiProviderType.OPENAI;
+        boolean selfHosted = provider == AiProviderType.VLLM_SELF_HOST;
         String violation = OutboundIpPolicy.checkAddressViolation(
-                address, ipv4MappedInputLiteral, allowLoopback, allowPrivateRanges);
+                address, ipv4MappedInputLiteral, selfHosted && allowLoopbackSelfHost, selfHosted && !personal);
         if (violation != null) {
             throw AiException.invalidInput("baseUrl " + violation);
         }
@@ -174,22 +197,11 @@ public class AiEndpointValidator {
         if (path == null || path.isEmpty() || !path.endsWith("/")) {
             return uri;
         }
-        String trimmedPath = path;
-        while (trimmedPath.endsWith("/")) {
-            trimmedPath = trimmedPath.substring(0, trimmedPath.length() - 1);
+        String url = uri.toString();
+        int end = url.length();
+        while (end > 0 && url.charAt(end - 1) == '/') {
+            end--;
         }
-        try {
-            return new URI(
-                    uri.getScheme(),
-                    uri.getRawUserInfo(),
-                    uri.getHost(),
-                    uri.getPort(),
-                    trimmedPath.isEmpty() ? null : trimmedPath,
-                    null,
-                    null
-            );
-        } catch (URISyntaxException ex) {
-            return uri;
-        }
+        return URI.create(url.substring(0, end));
     }
 }

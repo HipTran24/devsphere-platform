@@ -60,6 +60,7 @@ test("Overview, Sprints and active Board explain progress for contributors and h
         return {
             ...validJob,
             jobType: "PROGRESS_EXPLAIN",
+            inputRefs: { scopeTotals: { done: 2, blocked: 1, overdue: 0 } },
             outputJson: {
                 schemaVersion: 1,
                 summary: body.targetId ? "Sprint 1 has 1 blocked item." : "Project has 2 of 4 items completed.",
@@ -75,6 +76,8 @@ test("Overview, Sprints and active Board explain progress for contributors and h
     await page.getByRole("button", { name: "Run analysis" }).click();
     await expect(page.getByRole("dialog")).toContainText("Project has 2 of 4 items completed.");
     await expect(page.getByRole("dialog")).toContainText("Upstream schema pending");
+    await expect(page.getByRole("dialog").getByRole("heading", { name: "Recorded data" })).toBeVisible();
+    await expect(page.getByRole("dialog").getByText("Overdue", { exact: true }).locator("..").locator("dd")).toHaveText("0");
     await page.keyboard.press("Escape");
 
     await page.goto(`${current}?section=sprints`);
@@ -169,6 +172,7 @@ test("PM drafts a report summary with ProjectAI and submits validated aiJobId pr
         return {
             ...validJob,
             jobType: "REPORT_SUMMARY",
+            inputRefs: { periodActivity: { itemsCompleted: 2, alertsRaised: 1, milestonesAccepted: 0 } },
             outputJson: {
                 schemaVersion: 1,
                 summary: "Completed two core tasks and opened one blocker alert.",
@@ -191,6 +195,7 @@ test("PM drafts a report summary with ProjectAI and submits validated aiJobId pr
     await page.getByRole("button", { name: "Run analysis" }).click();
     const dialog = page.getByRole("dialog");
     await expect(dialog).toContainText("Completed two core tasks and opened one blocker alert.");
+    await expect(dialog.getByText("Completed in period", { exact: true }).locator("..").locator("dd")).toHaveText("2");
     await dialog.getByRole("button", { name: "Add to internal summary" }).click();
 
     await expect(page.getByLabel(/Internal summary/)).toHaveValue("Completed two core tasks and opened one blocker alert.");
@@ -235,6 +240,7 @@ test("Workspace owner verifies DeepSeek settings and Vietnamese localization ren
         AI_CRITIQUE: "deepseek-flash",
     };
     const configuredState = {
+        policy: { officialOnly: false, enabled: { DEEPSEEK: true, GEMINI: true, CLAUDE: true, CODEX: true, CUSTOM: true, VLLM_SELF_HOST: true } },
         workspaceId,
         privacyPolicy: "CLOUD_ALLOWED",
         connections: [{
@@ -255,7 +261,7 @@ test("Workspace owner verifies DeepSeek settings and Vietnamese localization ren
         probes += 1;
         return {};
     });
-    api.set(ws + "/ai/config/deepseek", (request) => {
+    api.set(ws + "/ai/config/provider", (request) => {
         savedKeys.push(request.postDataJSON());
         return configuredState;
     });
@@ -274,17 +280,20 @@ test("Workspace owner verifies DeepSeek settings and Vietnamese localization ren
     });
 
     await page.goto(`${current}?section=ai-settings`);
-    await expect(page.getByRole("heading", { name: "DeepSeek V4.1 Flash" })).toBeVisible();
-    await expect(page.getByText("8 of 8 assigned to Flash")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Workspace provider" })).toBeVisible();
+    await expect(page.getByRole("radio", { name: "DeepSeek" })).toBeChecked();
+    await expect(page.getByLabel("Model ID")).toHaveValue("deepseek-flash");
+    await expect(page.getByText("Active routes · 8 / 8")).toBeVisible();
     await page.getByRole("button", { name: "Test connection" }).click();
-    await expect(page.getByText(/DeepSeek replied in/)).toBeVisible();
+    await expect(page.getByText("Connection verified")).toBeVisible();
     expect(probes).toBe(1);
 
-    await page.getByRole("button", { name: "Replace API key" }).click();
-    await page.getByLabel("DeepSeek API key").fill("sk-test-replacement-key-1234567890");
+    await page.getByLabel("API key", { exact: true }).fill("sk-test-replacement-key-1234567890");
     await page.getByRole("button", { name: "Verify and save" }).click();
-    await expect(page.getByText("Connection verified")).toBeVisible();
-    expect(savedKeys).toEqual([{ apiKey: "sk-test-replacement-key-1234567890" }]);
+    await expect(page.getByText("AI connection saved.")).toBeVisible();
+    await expect(page.getByLabel("API key", { exact: true })).toHaveValue("");
+    expect(savedKeys).toEqual([{ id: "deepseek-flash", provider: "DEEPSEEK", baseUrl: "https://api.deepseek.com/v1",
+        model: "deepseek-flash", apiKey: "sk-test-replacement-key-1234567890" }]);
 
     await page.evaluate(() => {
         localStorage.setItem("devsphere.locale", "vi");
@@ -292,7 +301,7 @@ test("Workspace owner verifies DeepSeek settings and Vietnamese localization ren
         window.dispatchEvent(new Event("devsphere:locale"));
     });
     await expect(page.getByRole("heading", { name: "Cài đặt AI", exact: true })).toBeVisible();
-    await expect(page.getByText("Đã gán 8/8 tác vụ cho Flash")).toBeVisible();
+    await expect(page.getByText("Tác vụ đã kết nối · 8 / 8")).toBeVisible();
 
     await page.goto(current);
     await page.getByRole("button", { name: "Phân tích tiến độ" }).click();

@@ -10,6 +10,7 @@ import ErrorState from "../../../components/ui/ErrorState";
 import EmptyState from "../../../components/ui/EmptyState";
 import { formatUiError } from "../../../components/ui/uiStateHelpers";
 import { getProject } from "../../../lib/api-client";
+import { normalizeProjectTimezone, projectTimezoneOptions, resolveDefaultProjectTimezone } from "../../../lib/project-timezones";
 import useWorkspaceProject from "../useWorkspaceProject";
 import {
     acceptProjectPm,
@@ -204,7 +205,7 @@ function CreateProjectDetailsStep({ workspaceId, homeLink, onRefresh, onCreated 
         const trimmedObjective = (details.objective || "").trim();
         const plannedStart = (details.plannedStart || "").trim();
         const committedDeadline = (details.committedDeadline || "").trim();
-        const timezone = (details.timezone || "").trim();
+        const timezone = normalizeProjectTimezone(details.timezone);
 
         const fieldErrors = {};
         if (!trimmedName) fieldErrors.name = "Enter a project name.";
@@ -340,13 +341,17 @@ function CreateProjectDetailsStep({ workspaceId, homeLink, onRefresh, onCreated 
 
             <label>
                 {t("Time zone")}
-                <input
+                <select
                     name="timezone"
-                    defaultValue={Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Ho_Chi_Minh"}
+                    defaultValue={resolveDefaultProjectTimezone()}
                     required
                     disabled={saving}
                     {...errorAttributes("timezone")}
-                />
+                >
+                    {projectTimezoneOptions().map((option) => (
+                        <option key={option.value} value={option.value}>{option.label}</option>
+                    ))}
+                </select>
             </label>
 
             {validation && (

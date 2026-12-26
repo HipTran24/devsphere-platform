@@ -53,6 +53,7 @@ public class GitHubRestClient {
     public static final String USER_AGENT = "DevSphere-GitHub-App";
 
     private static final int MAX_RESPONSE_BYTES = 4 * 1024 * 1024; // 4 MB
+    private static final int MAX_SOURCE_ARCHIVE_BYTES = 16 * 1024 * 1024;
     private static final int MAX_DRAIN_BYTES = 64 * 1024; // 64 KB
     private static final Pattern SAFE_SEGMENT = Pattern.compile("^[A-Za-z0-9._-]+$");
 
@@ -207,6 +208,114 @@ public class GitHubRestClient {
         if (baseSha != null && (!(comparison.get("base_commit") instanceof Map<?, ?> base)
                 || !baseSha.equals(base.get("sha")))) return List.of();
         return comparison.get("files") instanceof List<?> files ? files : List.of();
+    }
+
+    public record SourceRevision(String fullName, String branch, String sha) {}
+
+    /** Recheck remote repository identity and access before using any cached source. */
+    public SourceRevision sourceRevision(long installationId, long repositoryId, String fullName, boolean verifiedInstallation) {
+        String path = sourceRepositoryPath(fullName);
+        Map<String, Object> metadata = sourceObject(installationId, path, verifiedInstallation);
+        if (!(metadata.get("id") instanceof Number id) || id.longValue() != repositoryId
+                || !fullName.equalsIgnoreCase(Objects.toString(metadata.get("full_name"), ""))
+                || (!verifiedInstallation && !"public".equals(metadata.get("visibility")))
+                || !(metadata.get("default_branch") instanceof String branch)) {
+            throw new GitHubApiUnavailableException("Repository source is unavailable.");
+        }
+        // The commits endpoint uses the default branch when sha is omitted.
+        try {
+            String body = sourceJson(installationId, path + "/commits?per_page=1", verifiedInstallation);
+            List<Map<String, Object>> commits = objectMapper.readValue(body, new TypeReference<>() {});
+            if (commits == null || commits.isEmpty() || !(commits.getFirst().get("sha") instanceof String sha)
+                    || !sha.matches("[a-f0-9]{40}")) {
+                throw new GitHubApiUnavailableException("No default branch revision is available.");
+            }
+            return new SourceRevision(fullName, branch, sha);
+        } catch (IOException ex) {
+            throw new GitHubApiUnavailableException("Cannot read the default branch revision.");
+        }
+    }
+
+    public byte[] sourceArchive(long installationId, SourceRevision revision, boolean verifiedInstallation) {
+        if (!revision.sha().matches("[a-f0-9]{40}")) {
+            throw new GitHubApiUnavailableException("Invalid source revision.");
+        }
+        String path = sourceRepositoryPath(revision.fullName());
+        URI archiveUri = URI.create(sourceApi().toString() + path + "/zipball/" + revision.sha());
+        String token = verifiedInstallation ? tokenService.getInstallationToken(installationId) : null;
+        HttpResponse<InputStream> redirect = sendGet(archiveUri, token);
+        if (verifiedInstallation && redirect.statusCode() == 401) {
+            drainQuietly(redirect);
+            tokenService.invalidateToken(installationId);
+            redirect = sendGet(archiveUri, tokenService.getInstallationToken(installationId));
+        }
+        try (InputStream ignored = redirect.body()) {
+            if (redirect.statusCode() != 302) throw new GitHubApiUnavailableException("Cannot open the repository archive.");
+            URI location = sourceArchiveLocation(redirect.headers().firstValue("Location").orElse(""), revision.fullName());
+            // The temporary download URL carries its own authorization. Never attach the installation token.
+            HttpResponse<InputStream> archive = httpClient.send(HttpRequest.newBuilder(location)
+                    .timeout(Duration.ofMillis(Math.max(1000L, properties.getRequestTimeoutMs())))
+                    .header("User-Agent", USER_AGENT).GET().build(), HttpResponse.BodyHandlers.ofInputStream());
+            try (InputStream body = archive.body()) {
+                if (archive.statusCode() != 200 || body == null
+                        || archive.headers().firstValueAsLong("Content-Length").orElse(0) > MAX_SOURCE_ARCHIVE_BYTES) {
+                    throw new GitHubApiUnavailableException("Repository archive is unavailable or too large.");
+                }
+                byte[] bytes = body.readNBytes(MAX_SOURCE_ARCHIVE_BYTES + 1);
+                if (bytes.length > MAX_SOURCE_ARCHIVE_BYTES) throw new GitHubApiUnavailableException("Repository archive is too large.");
+                return bytes;
+            }
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new GitHubApiUnavailableException("Repository archive download was interrupted.");
+        } catch (IOException | IllegalArgumentException ex) {
+            // A private archive URL can contain a credential, so do not include the cause or URL.
+            throw new GitHubApiUnavailableException("Cannot read the repository archive.");
+        }
+    }
+
+    static URI sourceArchiveLocation(String location, String fullName) {
+        try {
+            URI uri = URI.create(location);
+            if ("https".equalsIgnoreCase(uri.getScheme()) && "codeload.github.com".equalsIgnoreCase(uri.getHost())
+                    && uri.getRawUserInfo() == null && uri.getFragment() == null && (uri.getPort() == -1 || uri.getPort() == 443)
+                    && uri.normalize().equals(uri) && uri.getPath().length() > fullName.length() + 2
+                    && uri.getPath().regionMatches(true, 0, "/" + fullName + "/", 0, fullName.length() + 2)) {
+                return uri;
+            }
+        } catch (IllegalArgumentException ignored) {
+            // Never report the temporary URL.
+        }
+        throw new GitHubApiUnavailableException("Invalid repository archive location.");
+    }
+
+    private URI sourceApi() {
+        URI base = validateApiBaseUrl(properties.getApiBaseUrl(), false);
+        if (!"api.github.com".equalsIgnoreCase(base.getHost())) {
+            throw new GitHubApiUnavailableException("Repository source requires GitHub.com.");
+        }
+        return base;
+    }
+
+    private static String sourceRepositoryPath(String fullName) {
+        String[] names = fullName.split("/", -1);
+        if (names.length != 2) throw new GitHubApiUnavailableException("Invalid repository name.");
+        return "/repos/" + encodeSegment(names[0], "owner") + "/" + encodeSegment(names[1], "repo");
+    }
+
+    private String sourceJson(long installationId, String path, boolean verifiedInstallation) {
+        URI base = sourceApi();
+        return verifiedInstallation
+                ? executeGetWithAuthRetry(installationId, path, false)
+                : executeSingleGet(URI.create(base.toString() + path), path, null, false).body();
+    }
+
+    private Map<String, Object> sourceObject(long installationId, String path, boolean verifiedInstallation) {
+        try {
+            return objectMapper.readValue(sourceJson(installationId, path, verifiedInstallation), new TypeReference<>() {});
+        } catch (IOException ex) {
+            throw new GitHubApiUnavailableException("Cannot read source repository details.");
+        }
     }
 
     private Map<String, Object> getJsonObject(long installationId, String path, boolean allowPublicUnauthenticated) {

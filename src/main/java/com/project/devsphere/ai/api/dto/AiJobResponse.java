@@ -3,6 +3,7 @@ package com.project.devsphere.ai.api.dto;
 import com.project.devsphere.ai.domain.AiJob;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -31,8 +32,16 @@ public record AiJobResponse(
         Instant finishedAt,
         Instant createdAt,
         Instant updatedAt,
-        Long version
+        Long version,
+        List<?> reviewExcerpts
 ) {
+    public AiJobResponse withReviewExcerpts(List<?> excerpts) {
+        return new AiJobResponse(id, workspaceId, projectId, requestedBy, jobType, status, modelName, connectionId,
+                routeSnapshot, promptVersion, outputSchemaVersion, inputRefs, outputJson, validationStatus,
+                validationReport, validationAttempts, validatedByModel, tokensIn, tokensOut, errorCode,
+                startedAt, finishedAt, createdAt, updatedAt, version, List.copyOf(excerpts));
+    }
+
     public static AiJobResponse from(AiJob job) {
         return new AiJobResponse(
                 job.getId(),
@@ -59,7 +68,8 @@ public record AiJobResponse(
                 job.getFinishedAt(),
                 job.getCreatedAt(),
                 job.getUpdatedAt(),
-                job.getVersion()
+                job.getVersion(),
+                List.of()
         );
     }
 }

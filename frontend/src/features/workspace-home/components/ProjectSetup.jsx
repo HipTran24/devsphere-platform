@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
 import { useAuth } from "../../auth/components/AuthProvider";
+import { normalizeProjectTimezone, projectTimezoneOptions, resolveDefaultProjectTimezone } from "../../../lib/project-timezones";
 import {
     createDemoProject, pendingProjectManager, proposeProjectManager, readProject, restoreDemoPmAssignment, sampleProject, workspaceList,
 } from "../demo-workspaces";
@@ -64,6 +65,7 @@ function DemoProjectSetup({ slug, session }) {
         for (const field of Object.keys(requiredFields)) {
             details[field] = details[field].trim();
         }
+        details.timezone = normalizeProjectTimezone(details.timezone);
         const missingFields = Object.keys(requiredFields).filter((field) => !details[field]);
         const errors = Object.fromEntries(missingFields.map((field) => [field, requiredFields[field]]));
         if (form.elements.namedItem("projectKey").validity.patternMismatch) {
@@ -262,7 +264,11 @@ function DemoProjectSetup({ slug, session }) {
                                 </label>
                             </div>
                             <label>{t("Time zone")}
-                                <input name="timezone" defaultValue={Intl.DateTimeFormat().resolvedOptions().timeZone} required {...errorAttributes("timezone")} />
+                                <select name="timezone" defaultValue={resolveDefaultProjectTimezone()} required {...errorAttributes("timezone")}>
+                                    {projectTimezoneOptions().map((option) => (
+                                        <option key={option.value} value={option.value}>{option.label}</option>
+                                    ))}
+                                </select>
                             </label>
                             <p id={errorId} className={styles.error} aria-live="polite" aria-atomic="true" hidden={!validation}>
                                 {t(validation?.message)}

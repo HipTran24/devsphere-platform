@@ -1,6 +1,8 @@
 package com.project.devsphere.ai.api;
 
 import com.project.devsphere.ai.api.dto.AiWorkspaceConfigResponse;
+import com.project.devsphere.ai.api.dto.AiConnectionInput;
+import com.project.devsphere.ai.application.AiProviderSettings;
 import com.project.devsphere.ai.api.dto.UpdateAiConnectionsRequest;
 import com.project.devsphere.ai.api.dto.UpdateAiPrivacyRequest;
 import com.project.devsphere.ai.api.dto.UpdateAiRoutesRequest;
@@ -40,7 +42,24 @@ public class WorkspaceAiConfigController {
 
     private final DeepSeekSetupService deepSeek;
 
-    public WorkspaceAiConfigController(AiConnectionConfigService configService, DeepSeekSetupService deepSeek) {
+    private final AiProviderSettings settings;
+
+    @PutMapping("/provider")
+    public ResponseEntity<AiWorkspaceConfigResponse> saveProvider(@AuthenticationPrincipal SessionService.Principal actor,
+            @PathVariable UUID workspaceId, @Valid @RequestBody AiConnectionInput input) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(settings.workspace(actor, workspaceId, input, true));
+    }
+
+    @PostMapping("/provider/test")
+    public ResponseEntity<Void> testProvider(@AuthenticationPrincipal SessionService.Principal actor,
+            @PathVariable UUID workspaceId, @Valid @RequestBody AiConnectionInput input) {
+        settings.workspace(actor, workspaceId, input, false);
+        return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
+    }
+
+    public WorkspaceAiConfigController(AiConnectionConfigService configService, DeepSeekSetupService deepSeek,
+                                       AiProviderSettings settings) {
+        this.settings = settings;
         this.configService = Objects.requireNonNull(configService, "configService must not be null");
         this.deepSeek = deepSeek;
     }

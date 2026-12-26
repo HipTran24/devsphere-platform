@@ -3,6 +3,7 @@
 import { useLocale } from "../appearance/LocaleProvider";
 import { useRef, useState } from "react";
 import { apiFetch } from "../../lib/api-client";
+import { normalizeProjectTimezone, projectTimezoneOptions, resolveDefaultProjectTimezone } from "../../lib/project-timezones";
 import useAction from "./useAction";
 import useResource from "./useResource";
 import { ActionResult, displayStatus, projectPath, ResourceState } from "./WorkflowState";
@@ -33,7 +34,7 @@ function SettingsContent({ data, path, workspace, userId, roles, reload, onAccep
         void action.run(async () => {
             await apiFetch(path, { method: "PATCH", body: {
                 name: values.get("name").trim(), description: values.get("description").trim(),
-                objective: values.get("objective").trim(), timezone: values.get("timezone").trim(),
+                objective: values.get("objective").trim(), timezone: normalizeProjectTimezone(values.get("timezone")),
                 ...(values.get("plannedStart") ? { plannedStart: values.get("plannedStart") }
                     : data.plannedStart ? { clearPlannedStart: true } : {}),
                 ...(values.get("deadlineApproverId") && values.get("deadlineApproverId") !== data.deadlineApproverId
@@ -82,7 +83,13 @@ function SettingsContent({ data, path, workspace, userId, roles, reload, onAccep
                     <label>{t("Project name")}<input name="name" defaultValue={data.name} maxLength={160} required/></label>
                     <label>{t("Description")}<textarea name="description" defaultValue={data.description || ""}/></label>
                     <label>{t("Objective")}<textarea name="objective" defaultValue={data.objective || ""}/></label>
-                    <label>{t("Time zone")}<input name="timezone" defaultValue={data.timezone} required/></label>
+                    <label>{t("Time zone")}
+                        <select name="timezone" defaultValue={normalizeProjectTimezone(data.timezone) || resolveDefaultProjectTimezone()} required>
+                            {projectTimezoneOptions(data.timezone).map((option) => (
+                                <option key={option.value} value={option.value}>{option.label}</option>
+                            ))}
+                        </select>
+                    </label>
                     <label>{t("Planned start")}<input name="plannedStart" type="date" required={data.status === "ACTIVE"} defaultValue={data.plannedStart || ""}/></label>
                     {data.status === "ACTIVE" && <small>{t("Active projects require a planned start date.")}</small>}
                     <label>{t("Sprint length (days)")}<input name="sprintLengthDays" type="number" min={1} max={90} defaultValue={data.sprintLengthDays} required/></label>

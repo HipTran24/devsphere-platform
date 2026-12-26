@@ -104,7 +104,7 @@ test("Project creator can recover a failed private AI question without losing a 
     await input.fill("Which tasks are overdue?");
     await page.getByRole("button", { name: "Send", exact: true }).click();
 
-    await expect(page.getByText("ProjectAI is unavailable. Check the workspace AI connection.")).toBeVisible();
+    await expect(page.getByText("ProjectAI is unavailable. Check the AI connection selected for this project.")).toBeVisible();
     const restore = page.getByRole("button", { name: "Restore previous question" });
     await expect(restore).toBeVisible();
     await input.fill("Follow-up note");
@@ -142,3 +142,31 @@ for (const role of ["PM", "DEVELOPER", "QA", "VIEWER"]) {
         await expect(page.getByText("Private · Project creator only")).toHaveCount(0);
     });
 }
+
+test("Repository source mode is explicit and shows the indexed revision", async ({ page }) => {
+    const api = await projectFixture(page, "PM");
+    api.set(scope, {
+        id: projectId, workspaceId, projectKey: "AI", name: "Atlas", status: "ACTIVE", createdBy: userId,
+    });
+    const requests = [];
+    api.set(privateAiPath, (request) => {
+        if (request.method() === "GET") return [];
+        const body = request.postDataJSON();
+        requests.push(body);
+        return {
+            userMessage: { id: "source:user", senderKind: "USER", body: body.body },
+            assistantMessage: { id: "source:ai", senderKind: "AI", body: "See src/Router.java:12-20." },
+            repositorySource: { branch: "main", commit: "a".repeat(40), indexedFiles: 87, excerptCount: 4, omittedFiles: 2 },
+        };
+    });
+    await page.goto(`${current}?section=ai-assistant`);
+    const source = page.getByRole("checkbox", { name: "Search the connected repository" });
+    await expect(source).not.toBeChecked();
+    await source.check();
+    await expect(page.getByText("Relevant source excerpts go to the selected AI provider.", { exact: false })).toBeVisible();
+    await page.getByRole("textbox", { name: "Message", exact: true }).fill("Where does Router resolve the project role?");
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(page.getByText("See src/Router.java:12-20.")).toBeVisible();
+    await expect(page.getByText("main · aaaaaaa · 87 indexed files · 4 excerpts · 2 excluded")).toBeVisible();
+    expect(requests).toEqual([{ body: "Where does Router resolve the project role?", locale: "en", useRepositorySource: true }]);
+});

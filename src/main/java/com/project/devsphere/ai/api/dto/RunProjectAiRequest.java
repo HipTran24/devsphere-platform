@@ -12,5 +12,6 @@ public record RunProjectAiRequest(
         UUID targetId,
         @Pattern(regexp = "en|vi") String locale,
         LocalDate periodStart,
-        LocalDate periodEnd
+        LocalDate periodEnd,
+        Boolean scanRepository
 ) {}

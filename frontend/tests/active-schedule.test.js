@@ -3,6 +3,13 @@ import assert from "node:assert/strict";
 import {
     activeScheduleAxis, browserScheduleTimeZone, filterScheduleEntries, scheduleBar, scheduleDate, scheduleRole, scheduleStatus,
 } from "../src/features/project/gantt/active-schedule.js";
+import {
+    DEFAULT_PROJECT_TIMEZONE,
+    PROJECT_TIMEZONE_PRESETS,
+    normalizeProjectTimezone,
+    projectTimezoneOptions,
+    resolveDefaultProjectTimezone,
+} from "../src/lib/project-timezones.js";
 
 const entries = [
     { title: "Prepare", itemKey: "DEV-1", status: "TO_DO", frozen: false, startAt: "2026-12-11T07:00:00Z", finishAt: "2026-12-11T11:00:00Z" },
@@ -43,4 +50,16 @@ test("invalid browser timezone safely falls back to explicitly selectable UTC", 
     assert.equal(zone, "UTC");
     assert.equal(scheduleDate(entries[0].startAt, formatter), "07:00");
     assert.equal(scheduleDate(null, formatter), "Unavailable");
+});
+
+test("project timezone presets normalize legacy Asia/Saigon alias and preserve custom canonical zones", () => {
+    assert.equal(normalizeProjectTimezone("Asia/Saigon"), "Asia/Ho_Chi_Minh");
+    assert.equal(normalizeProjectTimezone("  Etc/UTC "), "UTC");
+    assert.equal(resolveDefaultProjectTimezone("Asia/Saigon"), "Asia/Ho_Chi_Minh");
+    assert.equal(resolveDefaultProjectTimezone("UTC"), "UTC");
+    assert.equal(resolveDefaultProjectTimezone("Invalid/Zone"), DEFAULT_PROJECT_TIMEZONE);
+    assert.equal(projectTimezoneOptions("Asia/Saigon"), PROJECT_TIMEZONE_PRESETS);
+    const extended = projectTimezoneOptions("Europe/Amsterdam");
+    assert.equal(extended[0].value, "Europe/Amsterdam");
+    assert.equal(extended.length, PROJECT_TIMEZONE_PRESETS.length + 1);
 });

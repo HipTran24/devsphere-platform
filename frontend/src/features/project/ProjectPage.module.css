@@ -142,3 +142,11 @@
     font: inherit;
     font-size: 13.5px;
 }
+
+.policyPage {
+    container-type: inline-size;
+    width: min(100%, 1240px);
+    margin: 0 auto;
+    padding: var(--project-inset, 32px) var(--project-gutter, clamp(16px, 3vw, 40px)) 80px;
+}
+.policyPage h1 { margin: 0 0 20px; font-size: var(--project-title, 30px); letter-spacing: -.035em; line-height: 1.25; }

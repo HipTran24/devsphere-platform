@@ -32,7 +32,8 @@ public class ProjectAiChatController {
 
     public record AskAiChatRequest(
             @NotBlank @Size(max = 4000) String body,
-            @Pattern(regexp = "en|vi") String locale
+            @Pattern(regexp = "en|vi") String locale,
+            Boolean useRepositorySource
     ) {}
 
     private final ProjectAiChatService chatService;
@@ -57,7 +58,8 @@ public class ProjectAiChatController {
             @PathVariable UUID workspaceId,
             @PathVariable UUID projectId,
             @Valid @RequestBody AskAiChatRequest request) {
-        AiChatTurnResponse response = chatService.ask(principal, workspaceId, projectId, request.body(), request.locale());
+        AiChatTurnResponse response = chatService.ask(principal, workspaceId, projectId, request.body(), request.locale(),
+                Boolean.TRUE.equals(request.useRepositorySource()));
         return ResponseEntity.status(HttpStatus.CREATED)
                 .cacheControl(CacheControl.noStore())
                 .body(response);

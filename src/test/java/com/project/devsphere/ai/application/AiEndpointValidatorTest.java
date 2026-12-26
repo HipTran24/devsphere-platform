@@ -5,6 +5,7 @@ import com.project.devsphere.ai.infrastructure.AiProperties;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.mock.env.MockEnvironment;
 
@@ -45,6 +46,9 @@ class AiEndpointValidatorTest {
             "https://0x7f000001",
             "https://127.1",
             "ftp://api.openai.com",
+            "/",
+            "///",
+            "relative/path/",
             "not a uri"
     })
     @DisplayName("Rejects metadata, link-local, multicast, unspecified, credentialed, and obfuscated URLs even when loopback self-host is allowed")
@@ -78,6 +82,37 @@ class AiEndpointValidatorTest {
     void openAiAcceptsPublicHttps() {
         URI validated = AiEndpointValidator.validate("https://api.openai.com/", AiProviderType.OPENAI, false);
         assertThat(validated.toString()).isEqualTo("https://api.openai.com");
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = AiProviderType.class, names = {"DEEPSEEK", "CODEX", "GEMINI", "CLAUDE"})
+    void officialProvidersPinTheBase(AiProviderType provider) {
+        var validator = new AiEndpointValidator(true);
+        String official = provider.officialBaseUrl();
+        assertThat(validator.validate(null, provider)).hasToString(official);
+        assertThat(validator.validate(official + "/", provider)).hasToString(official);
+        for (String url : new String[] {"https://different.example/v1", official + "/proxy",
+                official.replace("https:", "http:"), official.replace("/v1", ":444/v1"), official + "?key=fixture"}) {
+            assertThatThrownBy(() -> validator.validate(url, provider)).isInstanceOf(AiException.class);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"https://10.0.1.50", "https://192.168.1.20", "https://[fd00::1]"})
+    void customAndPersonalSelfHostedRejectPrivateRanges(String url) {
+        var validator = new AiEndpointValidator(true);
+        assertThatThrownBy(() -> validator.validate(url, AiProviderType.CUSTOM)).isInstanceOf(AiException.class);
+        assertThatThrownBy(() -> validator.validatePersonal(url, AiProviderType.VLLM_SELF_HOST))
+                .isInstanceOf(AiException.class);
+        assertThat(validator.validate(url, AiProviderType.VLLM_SELF_HOST)).hasToString(url);
+    }
+
+    @Test
+    void onlySelfHostedCanUseDevelopmentLoopback() {
+        var validator = new AiEndpointValidator(true);
+        String loopback = "http://localhost:8000";
+        assertThatThrownBy(() -> validator.validate(loopback, AiProviderType.CUSTOM)).isInstanceOf(AiException.class);
+        assertThat(validator.validatePersonal(loopback, AiProviderType.VLLM_SELF_HOST)).hasToString(loopback);
     }
 
     @ParameterizedTest

@@ -11,11 +11,14 @@ import styles from "./Governance.module.css";
 
 const WorkspaceAI = dynamic(() => import("./WorkspaceAI"));
 
-export function WorkspaceAISettings({ workspace }) {
+export function WorkspaceAISettings({ workspace, children }) {
     const { t } = useLocale();
     return <main className={styles.page} id="main-content" tabIndex={-1}>
         <header className={styles.top}><div><h1>{t("AI settings")}</h1><p className={styles.muted}>{workspace.name}</p></div></header>
-        <WorkspaceAI key={workspace.id} path={"/api/v1/workspaces/" + encodeURIComponent(workspace.id)} />
+        <div className={styles.stack}>
+            <WorkspaceAI key={workspace.id} path={"/api/v1/workspaces/" + encodeURIComponent(workspace.id)} />
+            {children}
+        </div>
     </main>;
 }
 

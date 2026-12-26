@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { GitBranch, GitCommit, GitPullRequest, Plus, RefreshCw, ShieldCheck, Workflow } from "lucide-react";
 import { useLocale } from "../../appearance/LocaleProvider";
 import ProjectAIAction from "../ai/ProjectAIAction";
 import EmptyState from "../../../components/ui/EmptyState";
+import GitHubIdGuide from "../github/GitHubIdGuide";
 import {
     displayDate, enumLabel, gitReviewType, projectToolsAccess, projectToolsPath, selectHeadEvidence, toolsPost,
 } from "./tools-api.js";
@@ -61,6 +62,10 @@ function ConnectRepository({ scope, onCancel, onSuccess }) {
     const { t } = useLocale();
     const action = useToolsAction();
     const [invalid, setInvalid] = useState(false);
+    const [fullNameInput, setFullNameInput] = useState("");
+    const installHintId = useId();
+    const repoHintId = useId();
+    const [ownerPart = "", repoPart = ""] = fullNameInput.trim().split("/");
 
     function connect(event) {
         event.preventDefault();
@@ -87,12 +92,19 @@ function ConnectRepository({ scope, onCancel, onSuccess }) {
             <h2>{t("Connect repository")}</h2>
             <p>{t("Use the IDs from an existing GitHub App installation and repository.")}</p>
             <div className={styles.formGrid}>
-                <label>{t("Repository name")}<input name="name" placeholder="owner/repository" pattern="[^\/\s]+\/[^\/\s]+" maxLength={255} required /></label>
+                <label>{t("Repository name")}<input name="name" placeholder="owner/repository" pattern="[^\/\s]+\/[^\/\s]+" maxLength={255} onChange={(event) => setFullNameInput(event.target.value)} required /></label>
                 <label>{t("Default branch")}<input name="branch" type="text" maxLength={120} pattern=".*\S.*" required /></label>
-                <label>{t("Installation ID")}<input name="installation" inputMode="numeric" pattern="[1-9][0-9]*" required /></label>
-                <label>{t("Repository ID")}<input name="repository" inputMode="numeric" pattern="[1-9][0-9]*" required /></label>
+                <div>
+                    <label>{t("Installation ID")}<input name="installation" placeholder="12345678" inputMode="numeric" pattern="[1-9][0-9]*" aria-describedby={installHintId} required /></label>
+                    <p id={installHintId} className={styles.fieldHint}>{t("Number at the end of your GitHub App installation URL.")}</p>
+                </div>
+                <div>
+                    <label>{t("Repository ID")}<input name="repository" placeholder="1501938054" inputMode="numeric" pattern="[1-9][0-9]*" aria-describedby={repoHintId} required /></label>
+                    <p id={repoHintId} className={styles.fieldHint}>{t("Numeric id field returned by the GitHub repository API.")}</p>
+                </div>
                 <label className={styles.checkField}><input name="private" type="checkbox" /> {t("Private repository")}</label>
             </div>
+            <GitHubIdGuide owner={ownerPart} repoName={repoPart} />
             {invalid && <p className={styles.error} role="alert">{t("Enter valid positive numeric IDs.")}</p>}
             <ToolsActionError error={action.error} fallback="Could not connect the repository. Check the installation details and refresh before trying again." />
             <div className={styles.actions}>

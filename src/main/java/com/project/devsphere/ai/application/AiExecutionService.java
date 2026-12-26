@@ -53,6 +53,8 @@ public class AiExecutionService {
 
     private final ProjectAiContext projectContext;
     private final GitAiContext gitContext;
+    private final RepositoryAiSource repositorySource;
+    private final ProjectAiAccess aiAccess;
     private final Set<ActionKey> running = ConcurrentHashMap.newKeySet();
     private record ActionKey(UUID userId, UUID projectId, AiJob.JobType type, UUID targetId) {}
 
@@ -66,9 +68,13 @@ public class AiExecutionService {
             PlatformTransactionManager transactionManager,
             ProjectAiContext projectContext,
             GitAiContext gitContext,
+            RepositoryAiSource repositorySource,
+            ProjectAiAccess aiAccess,
             @Autowired(required = false) ObjectMapper objectMapper) {
         this.projectContext = projectContext;
         this.gitContext = gitContext;
+        this.repositorySource = repositorySource;
+        this.aiAccess = aiAccess;
         this.aiJobRepository = Objects.requireNonNull(aiJobRepository, "aiJobRepository must not be null");
         this.accessPolicy = Objects.requireNonNull(accessPolicy, "accessPolicy must not be null");
         this.aiTaskRouter = Objects.requireNonNull(aiTaskRouter, "aiTaskRouter must not be null");
@@ -84,29 +90,48 @@ public class AiExecutionService {
         if (type == AiJob.JobType.CHAT_ANSWER) throw AiException.invalidInput("Use a project chat channel.");
         var roles = ProjectAiAction.roles(type);
         accessPolicy.requireAnyProjectRole(principal, workspaceId, projectId, roles);
+        boolean scan = Boolean.TRUE.equals(request.scanRepository())
+                && (type == AiJob.JobType.PR_REVIEW || type == AiJob.JobType.PUSH_REVIEW);
+        if (scan) aiAccess.check(principal, workspaceId, projectId, ProjectAiAccess.Capability.REPOSITORY_CONTEXT);
         var key = new ActionKey(principal.userId(), projectId, type, request.targetId());
         if (!running.add(key)) throw AiException.conflict("AI_JOB_ALREADY_RUNNING", "Analysis is in progress.");
         try {
             // Route before fetching code. Both GitHub and model requests run outside DB transactions.
-            var route = aiTaskRouter.resolve(workspaceId, type);
+            var route = aiTaskRouter.resolveFor(principal.userId(), workspaceId, projectId, type, null);
             var data = switch (type) {
                 case PR_REVIEW, PUSH_REVIEW -> gitContext.load(principal, workspaceId, projectId, type, request.targetId());
                 case REPORT_SUMMARY -> projectContext.loadReport(principal, workspaceId, projectId,
                         request.periodStart(), request.periodEnd());
                 default -> projectContext.load(principal, workspaceId, projectId, type, request.targetId());
             };
+            UUID repoConnection = scan ? gitContext.activeActivityRepository(workspaceId, projectId, request.targetId()) : null;
+            if (scan) addRepositoryContext(principal, workspaceId, projectId, data, repoConnection);
             var refs = ProjectAiAction.references(data, request);
             var messages = projectMessages(type, data, request.locale());
-            UUID jobId = requiresNewTx.execute(status -> {
+            var claimed = requiresNewTx.execute(status -> {
                 accessPolicy.requireAnyProjectRole(principal, workspaceId, projectId, roles);
-                return startProjectJob(principal, workspaceId, projectId, type, route, refs);
+                aiTaskRouter.requireUnchanged(route, principal.userId(), workspaceId, projectId, type);
+                UUID grant = null;
+                if (scan) {
+                    repositorySource.requireCurrentAccess(principal, workspaceId, projectId, repoConnection);
+                    grant = aiAccess.begin(principal, workspaceId, projectId, ProjectAiAccess.Capability.REPOSITORY_CONTEXT);
+                }
+                return new ClaimedAction(startProjectJob(principal, workspaceId, projectId, type, route, refs), grant);
             });
+            UUID jobId = claimed.jobId();
             try {
                 var result = openAiClient.chatCompletion(new CompletionRequest(route.provider(), route.baseUrl(),
-                        route.model(), route.apiKey(), messages, 0.2d));
+                        route.model(), route.apiKey(), messages, 0.2d), route.personal());
                 return requiresNewTx.execute(status -> {
                     accessPolicy.requireAnyProjectRole(principal, workspaceId, projectId, roles);
-                    return finalizeJobExecution(jobId, projectId, route.model(), result, data);
+                    if (scan) {
+                        repositorySource.requireCurrentAccess(principal, workspaceId, projectId, repoConnection);
+                        aiAccess.requireStillValid(principal, workspaceId, projectId,
+                                ProjectAiAccess.Capability.REPOSITORY_CONTEXT, claimed.grantId());
+                    }
+                    AiJobResponse completed = finalizeJobExecution(jobId, projectId, route.model(), result, data);
+                    return scan && data.get("diff") instanceof List<?> excerpts
+                            ? completed.withReviewExcerpts(excerpts) : completed;
                 });
             } catch (RuntimeException ex) {
                 markExistingJobUnavailable(jobId, projectId, ex instanceof AiException ai ? ai.getCode() : "AI_PROCESSING_FAILED");
@@ -114,6 +139,23 @@ public class AiExecutionService {
             }
         } finally {
             running.remove(key);
+        }
+    }
+
+    private record ClaimedAction(UUID jobId, UUID grantId) {}
+
+    private void addRepositoryContext(SessionService.Principal principal, UUID workspaceId, UUID projectId,
+                                      Map<String, Object> data, UUID connectionId) {
+        var head = (String) data.get("headSha");
+        var base = (String) data.get("baseSha");
+        String evidence = data.getOrDefault("diffFiles", Map.of()) + " " + data.getOrDefault("diff", List.of());
+        var headSource = repositorySource.load(principal, workspaceId, projectId, evidence, connectionId, head);
+        data.put("repositorySource", headSource.promptData());
+        data.put("indexedFiles", headSource.indexedFiles());
+        data.put("omittedFiles", headSource.omittedFiles());
+        if (base != null && !base.equals(head)) {
+            var baseSource = repositorySource.load(principal, workspaceId, projectId, evidence, connectionId, base);
+            data.put("baseRepositorySource", baseSource.promptData());
         }
     }
 
@@ -166,7 +208,7 @@ public class AiExecutionService {
                     prepared.route().apiKey(),
                     prepared.messages(),
                     0.2d
-            ));
+            ), prepared.route().personal());
         } catch (AiException ex) {
             markExistingJobUnavailable(jobId, projectId, ex.getCode());
             throw ex;
@@ -209,7 +251,7 @@ public class AiExecutionService {
                         prepared.route().apiKey(),
                         prepared.messages(),
                         0.2d
-                ));
+                ), prepared.route().personal());
             } catch (AiException ex) {
                 markExistingJobUnavailable(prepared.jobId(), projectId, ex.getCode());
                 log.warn("@ProjectAI provider call unavailable for job {}: {}", prepared.jobId(), ex.getMessage());
@@ -257,7 +299,7 @@ public class AiExecutionService {
 
         ResolvedAiRoute route;
         try {
-            route = aiTaskRouter.resolve(workspaceId, job.getJobType(), job.getConnectionId());
+            route = aiTaskRouter.resolveFor(principal.userId(), workspaceId, projectId, job.getJobType(), job.getConnectionId());
         } catch (AiException ex) {
             throw new AiUnavailableBeforeRunException(ex);
         }
@@ -285,7 +327,7 @@ public class AiExecutionService {
 
         ResolvedAiRoute route;
         try {
-            route = aiTaskRouter.resolve(workspaceId, AiJob.JobType.CHAT_ANSWER, null);
+            route = aiTaskRouter.resolveFor(principal.userId(), workspaceId, projectId, AiJob.JobType.CHAT_ANSWER, null);
         } catch (AiException ex) {
             log.warn("@ProjectAI route unavailable in workspace {}: {}", workspaceId, ex.getMessage());
             return null;

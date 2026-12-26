@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowUpRight, GitBranch, GitCommit, GitPullRequest, Plus, RefreshCw, Search, Workflow } from "lucide-react";
 import EmptyState from "../../../components/ui/EmptyState";
@@ -13,6 +13,7 @@ import { displayDate, enumLabel, projectToolsAccess, projectToolsPath, toolsPost
 import { ToolsActionError, ToolsDenied, useToolsAction } from "../tools/tools-ui";
 import GitHubAccount from "./GitHubAccount";
 import GitHubDetails from "./GitHubDetails";
+import GitHubIdGuide from "./GitHubIdGuide";
 import {
     activityTabs,
     buildActivityPage,
@@ -303,6 +304,10 @@ function ConnectRepositoryForm({ live, scope, onCancel, onSuccess }) {
     const { t } = useLocale();
     const action = useToolsAction();
     const [invalid, setInvalid] = useState(false);
+    const [ownerInput, setOwnerInput] = useState("");
+    const [repoInput, setRepoInput] = useState("");
+    const installHintId = useId();
+    const repoHintId = useId();
 
     function handleConnect(event) {
         event.preventDefault();
@@ -355,28 +360,65 @@ function ConnectRepositoryForm({ live, scope, onCancel, onSuccess }) {
             <div className={styles.setupGrid}>
                 <label>
                     {t("Repository owner")}
-                    <input name="owner" placeholder="organization" maxLength={120} required />
+                    <input
+                        name="owner"
+                        placeholder="organization"
+                        maxLength={120}
+                        onChange={(event) => setOwnerInput(event.target.value)}
+                        required
+                    />
                 </label>
                 <label>
                     {t("Repository name")}
-                    <input name="repoName" placeholder="repository" maxLength={120} required />
+                    <input
+                        name="repoName"
+                        placeholder="repository"
+                        maxLength={120}
+                        onChange={(event) => setRepoInput(event.target.value)}
+                        required
+                    />
                 </label>
                 <label>
                     {t("Default branch")}
                     <input name="branch" type="text" defaultValue="main" maxLength={120} required />
                 </label>
-                <label>
-                    {t("Installation ID")}
-                    <input name="installation" inputMode="numeric" pattern="[1-9][0-9]*" required />
-                </label>
-                <label>
-                    {t("Repository ID")}
-                    <input name="repository" inputMode="numeric" pattern="[1-9][0-9]*" required />
-                </label>
+                <div className={styles.fieldStack}>
+                    <label>
+                        {t("Installation ID")}
+                        <input
+                            name="installation"
+                            placeholder="12345678"
+                            inputMode="numeric"
+                            pattern="[1-9][0-9]*"
+                            aria-describedby={installHintId}
+                            required
+                        />
+                    </label>
+                    <span id={installHintId} className={styles.fieldHint}>
+                        {t("Number at the end of your GitHub App installation URL.")}
+                    </span>
+                </div>
+                <div className={styles.fieldStack}>
+                    <label>
+                        {t("Repository ID")}
+                        <input
+                            name="repository"
+                            placeholder="1501938054"
+                            inputMode="numeric"
+                            pattern="[1-9][0-9]*"
+                            aria-describedby={repoHintId}
+                            required
+                        />
+                    </label>
+                    <span id={repoHintId} className={styles.fieldHint}>
+                        {t("Numeric id field returned by the GitHub repository API.")}
+                    </span>
+                </div>
                 <label className={styles.checkLabel}>
                     <input name="private" type="checkbox" defaultChecked /> {t("Private repository")}
                 </label>
             </div>
+            <GitHubIdGuide owner={ownerInput} repoName={repoInput} />
             {invalid && <p className={styles.error} role="alert">{t("Enter valid repository details and positive numeric IDs.")}</p>}
             <ToolsActionError
                 error={action.error}
