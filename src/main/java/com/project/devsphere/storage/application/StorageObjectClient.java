@@ -5,6 +5,10 @@ package com.project.devsphere.storage.application;
  * presigned storage URLs.
  */
 public interface StorageObjectClient {
+    default void deleteObject(String url) {
+        throw StorageException.storageUnavailable("Object deletion is unavailable");
+    }
+
 
     /** Read exactly the declared number of bytes, without following redirects. */
     byte[] readObject(String presignedUrl, int expectedSize);

@@ -15,6 +15,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
@@ -27,6 +28,7 @@ public class UserProfileService {
     private static final int MIN_DISPLAY_NAME_LENGTH = 1;
     private static final int MAX_DISPLAY_NAME_LENGTH = 120;
     private static final int MAX_AVATAR_KEY_LENGTH = 512;
+    private static final long MAX_AVATAR_BYTES = 5L * 1024L * 1024L; // 5 MiB
     private static final Pattern SAFE_AVATAR_KEY_PATTERN = Pattern.compile("^[A-Za-z0-9._/-]+$");
 
     private final AccessPolicy accessPolicy;
@@ -75,6 +77,12 @@ public class UserProfileService {
             String avatarKey,
             Boolean clearAvatar,
             Long expectedVersion) {
+    }
+
+    public record AvatarBinary(
+            String contentType,
+            byte[] data,
+            Instant updatedAt) {
     }
 
     private record ProfileUserRow(
@@ -172,6 +180,122 @@ public class UserProfileService {
 
     public void unlinkGitHub(SessionService.Principal principal) {
         unlinkOAuthProvider(principal, OAuthAccount.Provider.GITHUB, "GITHUB_ACCOUNT_UNLINKED");
+    }
+
+    public UserProfileResponse uploadMyAvatar(SessionService.Principal principal, byte[] bytes) {
+        accessPolicy.requireAuthenticatedUser(principal);
+        if (bytes == null || bytes.length == 0) {
+            throw OAuthException.validationFailed("Choose an image file to upload.");
+        }
+        if (bytes.length > MAX_AVATAR_BYTES) {
+            throw OAuthException.validationFailed("Avatar image must be 5 MB or smaller.");
+        }
+        DetectedImage detected = detectRasterImage(bytes);
+        if (detected == null) {
+            throw OAuthException.validationFailed("Avatar must be a valid PNG, JPEG, WebP, or GIF image.");
+        }
+        String newAvatarKey = "avatars/" + principal.userId() + "/" + UUID.randomUUID() + detected.extension();
+
+        return transactionTemplate.execute(status -> {
+            ProfileUserRow current = loadUser(principal.userId(), true);
+            if (!"ACTIVE".equalsIgnoreCase(current.status())) {
+                throw OAuthException.accountLocked("User account is not active.");
+            }
+            setAuditActor(principal.userId());
+            jdbcTemplate.update("""
+                    INSERT INTO user_avatars (user_id, content_type, file_size, data, updated_at)
+                    VALUES (?, ?, ?, ?, now())
+                    ON CONFLICT (user_id) DO UPDATE
+                    SET content_type = EXCLUDED.content_type,
+                        file_size = EXCLUDED.file_size,
+                        data = EXCLUDED.data,
+                        updated_at = now()
+                    """, principal.userId(), detected.contentType(), (long) bytes.length, bytes);
+            jdbcTemplate.update(
+                    "UPDATE users SET avatar_key = ? WHERE id = ?",
+                    newAvatarKey,
+                    principal.userId()
+            );
+            ProfileUserRow updated = loadUser(principal.userId(), false);
+            return toProfileResponse(updated);
+        });
+    }
+
+    public UserProfileResponse deleteMyAvatar(SessionService.Principal principal) {
+        accessPolicy.requireAuthenticatedUser(principal);
+        return transactionTemplate.execute(status -> {
+            ProfileUserRow current = loadUser(principal.userId(), true);
+            if (!"ACTIVE".equalsIgnoreCase(current.status())) {
+                throw OAuthException.accountLocked("User account is not active.");
+            }
+            setAuditActor(principal.userId());
+            jdbcTemplate.update("DELETE FROM user_avatars WHERE user_id = ?", principal.userId());
+            jdbcTemplate.update("UPDATE users SET avatar_key = NULL WHERE id = ?", principal.userId());
+            ProfileUserRow updated = loadUser(principal.userId(), false);
+            return toProfileResponse(updated);
+        });
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<AvatarBinary> getUserAvatar(SessionService.Principal principal, UUID targetUserId) {
+        accessPolicy.requireAuthenticatedUser(principal);
+        if (targetUserId == null) {
+            return Optional.empty();
+        }
+        boolean isSelf = principal.userId().equals(targetUserId);
+        boolean isAdmin = "ADMIN".equalsIgnoreCase(principal.systemRole());
+        if (!isSelf && !isAdmin) {
+            Boolean sharesWorkspace = jdbcTemplate.queryForObject("""
+                    SELECT EXISTS (
+                        SELECT 1
+                        FROM workspace_members wm1
+                        JOIN workspace_members wm2 ON wm1.workspace_id = wm2.workspace_id
+                        WHERE wm1.user_id = ? AND wm2.user_id = ?
+                          AND wm1.status = 'ACTIVE' AND wm2.status = 'ACTIVE'
+                    )
+                    """, Boolean.class, principal.userId(), targetUserId);
+            if (!Boolean.TRUE.equals(sharesWorkspace)) {
+                return Optional.empty();
+            }
+        }
+        List<AvatarBinary> rows = jdbcTemplate.query("""
+                SELECT content_type, data, updated_at
+                FROM user_avatars
+                WHERE user_id = ?
+                """, (rs, rowNum) -> {
+            Timestamp ts = rs.getTimestamp("updated_at");
+            return new AvatarBinary(
+                    rs.getString("content_type"),
+                    rs.getBytes("data"),
+                    ts != null ? ts.toInstant() : Instant.now()
+            );
+        }, targetUserId);
+        return rows.stream().findFirst();
+    }
+
+    private record DetectedImage(String contentType, String extension) {}
+
+    private static DetectedImage detectRasterImage(byte[] bytes) {
+        if (bytes.length >= 8
+                && (bytes[0] & 0xFF) == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47
+                && bytes[4] == 0x0D && bytes[5] == 0x0A && bytes[6] == 0x1A && bytes[7] == 0x0A) {
+            return new DetectedImage("image/png", ".png");
+        }
+        if (bytes.length >= 3
+                && (bytes[0] & 0xFF) == 0xFF && (bytes[1] & 0xFF) == 0xD8 && (bytes[2] & 0xFF) == 0xFF) {
+            return new DetectedImage("image/jpeg", ".jpg");
+        }
+        if (bytes.length >= 6
+                && bytes[0] == 'G' && bytes[1] == 'I' && bytes[2] == 'F' && bytes[3] == '8'
+                && (bytes[4] == '7' || bytes[4] == '9') && bytes[5] == 'a') {
+            return new DetectedImage("image/gif", ".gif");
+        }
+        if (bytes.length >= 12
+                && bytes[0] == 'R' && bytes[1] == 'I' && bytes[2] == 'F' && bytes[3] == 'F'
+                && bytes[8] == 'W' && bytes[9] == 'E' && bytes[10] == 'B' && bytes[11] == 'P') {
+            return new DetectedImage("image/webp", ".webp");
+        }
+        return null;
     }
 
     private void unlinkOAuthProvider(

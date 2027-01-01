@@ -1,6 +1,9 @@
 package com.project.devsphere.administration.api;
 
+import com.project.devsphere.administration.api.dto.AdminAiUsageLogResponse;
 import com.project.devsphere.administration.api.dto.AdminAiUsageResponse;
+import com.project.devsphere.administration.api.dto.AdminPageResponse;
+import com.project.devsphere.administration.api.dto.AdminWorkspaceAiUsageResponse;
 import com.project.devsphere.administration.application.AdminAiGovernanceService;
 import com.project.devsphere.administration.application.AdminException;
 import com.project.devsphere.identity.application.AccessPolicy;
@@ -20,6 +23,7 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -52,6 +56,40 @@ public class AdminAiGovernanceController {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(adminAiGovernanceService.getUsage(workspaceId, projectId, fromInstant, toInstant));
+    }
+
+    @GetMapping("/usage/workspaces")
+    public ResponseEntity<List<AdminWorkspaceAiUsageResponse>> getWorkspaceUsage(
+            @AuthenticationPrincipal SessionService.Principal principal,
+            @RequestParam(required = false) String from,
+            @RequestParam(required = false) String to) {
+
+        accessPolicy.requireSystemAdmin(principal);
+        Instant fromInstant = parseInstant(from, "from");
+        Instant toInstant = parseInstant(to, "to");
+
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(adminAiGovernanceService.getWorkspaceUsage(fromInstant, toInstant));
+    }
+
+    @GetMapping("/usage/logs")
+    public ResponseEntity<AdminPageResponse<AdminAiUsageLogResponse>> getUsageLogs(
+            @AuthenticationPrincipal SessionService.Principal principal,
+            @RequestParam(required = false) UUID workspaceId,
+            @RequestParam(required = false) String sourceType,
+            @RequestParam(required = false) String from,
+            @RequestParam(required = false) String to,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "25") int size) {
+
+        accessPolicy.requireSystemAdmin(principal);
+        Instant fromInstant = parseInstant(from, "from");
+        Instant toInstant = parseInstant(to, "to");
+
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(adminAiGovernanceService.getUsageLogs(workspaceId, sourceType, fromInstant, toInstant, page, size));
     }
 
     private static Instant parseInstant(String value, String paramName) {

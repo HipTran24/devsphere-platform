@@ -9,6 +9,7 @@ import com.project.devsphere.ai.infrastructure.OpenAiCompatibleClient;
 import com.project.devsphere.identity.application.AccessPolicy;
 import com.project.devsphere.identity.application.DistributedRateLimiter;
 import com.project.devsphere.identity.application.SessionService.Principal;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -18,12 +19,57 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.UUID;
 
 @Service
 public class AiProviderSettings {
-    public record View(AiConnectionSummaryResponse connection, AiProviderPolicy.Policy policy) {}
+
+    public static final String SOURCE_SYSTEM = "SYSTEM";
+    public static final String SOURCE_PERSONAL = "PERSONAL";
+
+    public record PersonalConnectionItem(
+            UUID connectionId,
+            String id,
+            String provider,
+            String baseUrl,
+            String model,
+            boolean enabled,
+            boolean apiKeyConfigured,
+            boolean active
+    ) {}
+
+    public record View(
+            AiConnectionSummaryResponse connection,
+            AiProviderPolicy.Policy policy,
+            List<PersonalConnectionItem> connections,
+            String activeSource,
+            UUID activeConnectionId,
+            SystemAiService.PublicSystemAiSummary systemAi,
+            SystemAiService.UserQuotaStatus quota
+    ) {}
+
+    public record ActivePersonalConnection(
+            UUID connectionId,
+            StoredAiConnection connection
+    ) {}
+
+    private record StoredPersonalRow(
+            UUID connectionId,
+            String name,
+            AiProviderType provider,
+            String baseUrl,
+            String model,
+            String encryptedCredential
+    ) {
+        StoredAiConnection toStored() {
+            return new StoredAiConnection(name, provider, baseUrl, model, true, encryptedCredential);
+        }
+    }
+
+    private record UserPreferenceRow(String activeSource, UUID activeConnectionId) {}
+
     private final JdbcTemplate jdbc;
     private final AiProviderPolicy policy;
     private final AiEndpointValidator endpoints;
@@ -33,10 +79,12 @@ public class AiProviderSettings {
     private final AiConnectionConfigService config;
     private final TransactionTemplate tx;
     private final AccessPolicy access;
+    private final SystemAiService systemAiService;
 
     public AiProviderSettings(JdbcTemplate jdbc, AiProviderPolicy policy, AiEndpointValidator endpoints,
                               AiSecretCipher cipher, OpenAiCompatibleClient client, DistributedRateLimiter limiter,
-                              AiConnectionConfigService config, TransactionTemplate tx, AccessPolicy access) {
+                              AiConnectionConfigService config, TransactionTemplate tx, AccessPolicy access,
+                              SystemAiService systemAiService) {
         this.jdbc = jdbc;
         this.policy = policy;
         this.endpoints = endpoints;
@@ -46,44 +94,245 @@ public class AiProviderSettings {
         this.config = config;
         this.tx = tx;
         this.access = access;
+        this.systemAiService = systemAiService;
     }
 
     StoredAiConnection personal(UUID userId) {
-        return jdbc.query("SELECT * FROM user_ai_connections WHERE user_id=?", (rs, row) ->
-                new StoredAiConnection(rs.getString("name"), AiProviderType.parse(rs.getString("provider")),
-                        rs.getString("base_url"), rs.getString("model"), true, rs.getString("encrypted_credential")),
-                userId).stream().findFirst().orElse(null);
+        ActivePersonalConnection active = activePersonal(userId);
+        return active != null ? active.connection() : null;
+    }
+
+    public ActivePersonalConnection activePersonal(UUID userId) {
+        List<StoredPersonalRow> all = listPersonalRows(userId);
+        if (all.isEmpty()) {
+            return null;
+        }
+        UserPreferenceRow pref = loadPreference(userId);
+        if (pref != null && SOURCE_SYSTEM.equals(pref.activeSource())) {
+            return null;
+        }
+        if (pref != null && pref.activeConnectionId() != null) {
+            for (StoredPersonalRow row : all) {
+                if (row.connectionId().equals(pref.activeConnectionId())) {
+                    return new ActivePersonalConnection(row.connectionId(), row.toStored());
+                }
+            }
+        }
+        // Legacy fallback when preference row is absent but personal connection exists
+        if (pref == null) {
+            StoredPersonalRow first = all.getFirst();
+            return new ActivePersonalConnection(first.connectionId(), first.toStored());
+        }
+        return null;
     }
 
     public View view(UUID userId) {
-        var c = personal(userId);
-        var current = policy.current();
-        return new View(c == null ? null : new AiConnectionSummaryResponse(c.id(), c.provider().name(), c.baseUrl(),
-                c.model(), AiProviderPolicy.allowed(current, c.provider(), c.baseUrl()), c.encryptedCredential() != null), current);
+        List<StoredPersonalRow> rows = listPersonalRows(userId);
+        UserPreferenceRow pref = loadPreference(userId);
+        var currentPolicy = policy.current();
+        var systemSummary = systemAiService.publicSummary();
+        var quotaStatus = systemAiService.getUserQuotaStatus(userId);
+
+        String activeSource = SOURCE_SYSTEM;
+        UUID activeConnectionId = null;
+        StoredPersonalRow activeRow = null;
+
+        if (!rows.isEmpty()) {
+            if (pref == null) {
+                // Legacy user who had a personal connection before V023 preference existed
+                activeRow = rows.getFirst();
+                activeSource = SOURCE_PERSONAL;
+                activeConnectionId = activeRow.connectionId();
+            } else if (SOURCE_PERSONAL.equals(pref.activeSource())) {
+                if (pref.activeConnectionId() != null) {
+                    activeRow = rows.stream()
+                            .filter(r -> r.connectionId().equals(pref.activeConnectionId()))
+                            .findFirst().orElse(null);
+                }
+                if (activeRow != null) {
+                    activeSource = SOURCE_PERSONAL;
+                    activeConnectionId = activeRow.connectionId();
+                } else {
+                    activeSource = SOURCE_SYSTEM;
+                    activeConnectionId = null;
+                }
+            }
+        }
+
+        UUID finalActiveId = activeConnectionId;
+        List<PersonalConnectionItem> items = rows.stream().map(r -> new PersonalConnectionItem(
+                r.connectionId(),
+                r.name(),
+                r.provider().name(),
+                r.baseUrl(),
+                r.model(),
+                AiProviderPolicy.allowed(currentPolicy, r.provider(), r.baseUrl()),
+                r.encryptedCredential() != null,
+                finalActiveId != null && finalActiveId.equals(r.connectionId())
+        )).toList();
+
+        AiConnectionSummaryResponse activeSummary = activeRow == null ? null : new AiConnectionSummaryResponse(
+                activeRow.name(),
+                activeRow.provider().name(),
+                activeRow.baseUrl(),
+                activeRow.model(),
+                AiProviderPolicy.allowed(currentPolicy, activeRow.provider(), activeRow.baseUrl()),
+                activeRow.encryptedCredential() != null
+        );
+
+        return new View(activeSummary, currentPolicy, items, activeSource, activeConnectionId, systemSummary, quotaStatus);
     }
 
     public void test(Principal actor, AiConnectionInput input) {
-        probe(actor, input, personal(actor.userId()), true, AiPrivacyPolicy.CLOUD_ALLOWED);
+        test(actor, input, null);
     }
 
+    public void test(Principal actor, AiConnectionInput input, UUID connectionId) {
+        StoredPersonalRow previous = connectionId != null
+                ? findPersonalRow(actor.userId(), connectionId)
+                : findDefaultPreviousForLegacy(actor.userId(), input != null ? input.id() : null);
+        probe(actor, input, previous != null ? previous.toStored() : null, true, AiPrivacyPolicy.CLOUD_ALLOWED);
+    }
+
+    /**
+     * Legacy single-connection save endpoint ({@code PUT /api/v1/users/me/ai/provider}).
+     * Updates the active/matching personal connection (or creates one) and switches active source to PERSONAL.
+     */
     public View save(Principal actor, AiConnectionInput input) {
-        var previous = personal(actor.userId());
-        var c = probe(actor, input, previous, true, AiPrivacyPolicy.CLOUD_ALLOWED);
+        StoredPersonalRow previous = findDefaultPreviousForLegacy(actor.userId(), input != null ? input.id() : null);
+        var checked = probe(actor, input, previous != null ? previous.toStored() : null, true, AiPrivacyPolicy.CLOUD_ALLOWED);
         return tx.execute(status -> {
-            // A slow probe in a second tab must not resurrect a deleted key.
             lockUser(actor.userId());
-            if (!Objects.equals(previous, personal(actor.userId()))) {
+            StoredPersonalRow latest = previous != null
+                    ? findPersonalRow(actor.userId(), previous.connectionId())
+                    : findDefaultPreviousForLegacy(actor.userId(), checked.id());
+            if (!Objects.equals(previous, latest)) {
                 throw AiException.conflict("AI_CONNECTION_CONFLICT", "Refresh the connection and retry.");
             }
-            policy.requireAllowed(c.provider(), c.baseUrl());
-            jdbc.update("""
-                    INSERT INTO user_ai_connections(user_id,name,provider,base_url,model,encrypted_credential)
-                    VALUES (?,?,?,?,?,?)
-                    ON CONFLICT (user_id) DO UPDATE SET name=excluded.name,provider=excluded.provider,
-                        base_url=excluded.base_url,model=excluded.model,encrypted_credential=excluded.encrypted_credential,
-                        updated_at=now()
-                    """, actor.userId(), c.id(), c.provider().name(), c.baseUrl(), c.model(), c.encryptedCredential());
-            if (previous == null || !previous.baseUrl().equals(c.baseUrl()) || previous.provider() != c.provider()) {
+            policy.requireAllowed(checked.provider(), checked.baseUrl());
+            UUID targetId;
+            if (previous != null) {
+                targetId = previous.connectionId();
+                try {
+                    jdbc.update("""
+                            UPDATE user_ai_connections
+                            SET name=?, provider=?, base_url=?, model=?, encrypted_credential=?, updated_at=now()
+                            WHERE id=? AND user_id=?
+                            """, checked.id(), checked.provider().name(), checked.baseUrl(), checked.model(),
+                            checked.encryptedCredential(), targetId, actor.userId());
+                } catch (DuplicateKeyException ex) {
+                    throw AiException.conflict("AI_CONNECTION_NAME_EXISTS", "You already have a personal AI connection with this name.");
+                }
+            } else {
+                targetId = UUID.randomUUID();
+                try {
+                    jdbc.update("""
+                            INSERT INTO user_ai_connections(id, user_id, name, provider, base_url, model, encrypted_credential)
+                            VALUES (?, ?, ?, ?, ?, ?, ?)
+                            """, targetId, actor.userId(), checked.id(), checked.provider().name(),
+                            checked.baseUrl(), checked.model(), checked.encryptedCredential());
+                } catch (DuplicateKeyException ex) {
+                    throw AiException.conflict("AI_CONNECTION_NAME_EXISTS", "You already have a personal AI connection with this name.");
+                }
+            }
+            savePreference(actor.userId(), SOURCE_PERSONAL, targetId);
+            if (previous == null || !previous.baseUrl().equals(checked.baseUrl()) || previous.provider() != checked.provider()) {
+                invalidateSourceGrants(actor.userId());
+            }
+            return view(actor.userId());
+        });
+    }
+
+    /**
+     * Adds a new personal AI connection so users can plug in multiple keys and switch freely.
+     */
+    public View createConnection(Principal actor, AiConnectionInput input, boolean activate) {
+        var checked = probe(actor, input, null, true, AiPrivacyPolicy.CLOUD_ALLOWED);
+        return tx.execute(status -> {
+            lockUser(actor.userId());
+            policy.requireAllowed(checked.provider(), checked.baseUrl());
+            UUID id = UUID.randomUUID();
+            try {
+                jdbc.update("""
+                        INSERT INTO user_ai_connections(id, user_id, name, provider, base_url, model, encrypted_credential)
+                        VALUES (?, ?, ?, ?, ?, ?, ?)
+                        """, id, actor.userId(), checked.id(), checked.provider().name(),
+                        checked.baseUrl(), checked.model(), checked.encryptedCredential());
+            } catch (DuplicateKeyException ex) {
+                throw AiException.conflict("AI_CONNECTION_NAME_EXISTS", "You already have a personal AI connection with this name.");
+            }
+            if (activate) {
+                savePreference(actor.userId(), SOURCE_PERSONAL, id);
+                invalidateSourceGrants(actor.userId());
+            }
+            return view(actor.userId());
+        });
+    }
+
+    public View updateConnection(Principal actor, UUID connectionId, AiConnectionInput input) {
+        StoredPersonalRow previous = requirePersonalRow(actor.userId(), connectionId);
+        var checked = probe(actor, input, previous.toStored(), true, AiPrivacyPolicy.CLOUD_ALLOWED);
+        return tx.execute(status -> {
+            lockUser(actor.userId());
+            StoredPersonalRow latest = findPersonalRow(actor.userId(), connectionId);
+            if (!Objects.equals(previous, latest)) {
+                throw AiException.conflict("AI_CONNECTION_CONFLICT", "Refresh the connection and retry.");
+            }
+            policy.requireAllowed(checked.provider(), checked.baseUrl());
+            try {
+                jdbc.update("""
+                        UPDATE user_ai_connections
+                        SET name=?, provider=?, base_url=?, model=?, encrypted_credential=?, updated_at=now()
+                        WHERE id=? AND user_id=?
+                        """, checked.id(), checked.provider().name(), checked.baseUrl(), checked.model(),
+                        checked.encryptedCredential(), connectionId, actor.userId());
+            } catch (DuplicateKeyException ex) {
+                throw AiException.conflict("AI_CONNECTION_NAME_EXISTS", "You already have a personal AI connection with this name.");
+            }
+            if (!previous.baseUrl().equals(checked.baseUrl()) || previous.provider() != checked.provider()) {
+                invalidateSourceGrants(actor.userId());
+            }
+            return view(actor.userId());
+        });
+    }
+
+    public View deleteConnection(UUID userId, UUID connectionId) {
+        return tx.execute(status -> {
+            lockUser(userId);
+            UserPreferenceRow pref = loadPreference(userId);
+            int deleted = jdbc.update("DELETE FROM user_ai_connections WHERE id=? AND user_id=?", connectionId, userId);
+            if (deleted == 0) {
+                throw AiException.notFound("Personal AI connection not found.");
+            }
+            if (pref != null && connectionId.equals(pref.activeConnectionId())) {
+                savePreference(userId, SOURCE_SYSTEM, null);
+                invalidateSourceGrants(userId);
+            }
+            return view(userId);
+        });
+    }
+
+    public View setActiveSource(Principal actor, String rawSource, UUID connectionId) {
+        String source = rawSource == null ? "" : rawSource.trim().toUpperCase(Locale.ROOT);
+        if (!SOURCE_SYSTEM.equals(source) && !SOURCE_PERSONAL.equals(source)) {
+            throw AiException.invalidInput("Active AI source must be SYSTEM or PERSONAL.");
+        }
+        return tx.execute(status -> {
+            lockUser(actor.userId());
+            UserPreferenceRow previous = loadPreference(actor.userId());
+            UUID nextConnectionId = null;
+            if (SOURCE_PERSONAL.equals(source)) {
+                if (connectionId == null) {
+                    throw AiException.invalidInput("Select a personal AI connection to activate.");
+                }
+                requirePersonalRow(actor.userId(), connectionId);
+                nextConnectionId = connectionId;
+            }
+            boolean changed = previous == null
+                    || !source.equals(previous.activeSource())
+                    || !Objects.equals(nextConnectionId, previous.activeConnectionId());
+            savePreference(actor.userId(), source, nextConnectionId);
+            if (changed) {
                 invalidateSourceGrants(actor.userId());
             }
             return view(actor.userId());
@@ -94,11 +343,93 @@ public class AiProviderSettings {
         jdbc.queryForObject("SELECT id FROM users WHERE id=? FOR UPDATE", UUID.class, userId);
     }
 
+    /**
+     * Legacy delete endpoint ({@code DELETE /api/v1/users/me/ai/provider}): removes personal connections
+     * and resets active source to SYSTEM / workspace default.
+     */
     public void delete(UUID userId) {
         tx.executeWithoutResult(status -> {
             lockUser(userId);
-            if (jdbc.update("DELETE FROM user_ai_connections WHERE user_id=?", userId) > 0) invalidateSourceGrants(userId);
+            boolean removed = jdbc.update("DELETE FROM user_ai_connections WHERE user_id=?", userId) > 0;
+            savePreference(userId, SOURCE_SYSTEM, null);
+            if (removed) invalidateSourceGrants(userId);
         });
+    }
+
+    private List<StoredPersonalRow> listPersonalRows(UUID userId) {
+        return jdbc.query("""
+                SELECT id, name, provider, base_url, model, encrypted_credential
+                FROM user_ai_connections
+                WHERE user_id=?
+                ORDER BY updated_at DESC, name ASC
+                """, (rs, row) -> new StoredPersonalRow(
+                (UUID) rs.getObject("id"),
+                rs.getString("name"),
+                AiProviderType.parse(rs.getString("provider")),
+                rs.getString("base_url"),
+                rs.getString("model"),
+                rs.getString("encrypted_credential")
+        ), userId);
+    }
+
+    private StoredPersonalRow findPersonalRow(UUID userId, UUID connectionId) {
+        return jdbc.query("""
+                SELECT id, name, provider, base_url, model, encrypted_credential
+                FROM user_ai_connections
+                WHERE id=? AND user_id=?
+                """, (rs, row) -> new StoredPersonalRow(
+                (UUID) rs.getObject("id"),
+                rs.getString("name"),
+                AiProviderType.parse(rs.getString("provider")),
+                rs.getString("base_url"),
+                rs.getString("model"),
+                rs.getString("encrypted_credential")
+        ), connectionId, userId).stream().findFirst().orElse(null);
+    }
+
+    private StoredPersonalRow requirePersonalRow(UUID userId, UUID connectionId) {
+        StoredPersonalRow found = findPersonalRow(userId, connectionId);
+        if (found == null) {
+            throw AiException.notFound("Personal AI connection not found.");
+        }
+        return found;
+    }
+
+    private StoredPersonalRow findDefaultPreviousForLegacy(UUID userId, String inputName) {
+        List<StoredPersonalRow> rows = listPersonalRows(userId);
+        if (rows.isEmpty()) return null;
+        UserPreferenceRow pref = loadPreference(userId);
+        if (pref != null && pref.activeConnectionId() != null) {
+            for (StoredPersonalRow r : rows) {
+                if (r.connectionId().equals(pref.activeConnectionId())) return r;
+            }
+        }
+        if (inputName != null && !inputName.isBlank()) {
+            String trimmed = inputName.strip();
+            for (StoredPersonalRow r : rows) {
+                if (r.name().equals(trimmed)) return r;
+            }
+        }
+        return rows.getFirst();
+    }
+
+    private UserPreferenceRow loadPreference(UUID userId) {
+        return jdbc.query("SELECT active_source, active_connection_id FROM user_ai_preferences WHERE user_id=?",
+                (rs, row) -> new UserPreferenceRow(
+                        rs.getString("active_source"),
+                        (UUID) rs.getObject("active_connection_id")
+                ), userId).stream().findFirst().orElse(null);
+    }
+
+    private void savePreference(UUID userId, String activeSource, UUID activeConnectionId) {
+        jdbc.update("""
+                INSERT INTO user_ai_preferences(user_id, active_source, active_connection_id, updated_at)
+                VALUES (?, ?, ?, now())
+                ON CONFLICT (user_id) DO UPDATE SET
+                    active_source = excluded.active_source,
+                    active_connection_id = excluded.active_connection_id,
+                    updated_at = now()
+                """, userId, activeSource, activeConnectionId);
     }
 
     private void invalidateSourceGrants(UUID userId) {

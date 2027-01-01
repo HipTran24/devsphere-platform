@@ -176,7 +176,8 @@ public class WorkspaceMembershipController {
                         m.displayName(),
                         m.role(),
                         m.status(),
-                        m.joinedAt()
+                        m.joinedAt(),
+                        m.avatarKey()
                 ))
                 .toList();
 

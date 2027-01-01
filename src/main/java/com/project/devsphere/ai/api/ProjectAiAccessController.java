@@ -24,11 +24,17 @@ import java.util.UUID;
 public class ProjectAiAccessController {
     public record Request(@NotNull ProjectAiAccess.Capability capability, @NotBlank @Size(max = 500) String reason) {}
     public record Resolution(@NotNull ProjectAiAccess.Decision decision, OffsetDateTime expiresAt) {}
+    public record Preference(@NotNull ProjectAiPreferences.Mode mode) {}
+    public record AccessLevelInput(@NotNull ProjectAiPreferences.AccessLevel accessLevel) {}
+    public record ChatAutoExpandInput(boolean enabled) {}
 
     private final ProjectAiAccess aiAccess;
-
     private final ProjectAiPreferences preferences;
-    public record Preference(@NotNull ProjectAiPreferences.Mode mode) {}
+
+    public ProjectAiAccessController(ProjectAiAccess aiAccess, ProjectAiPreferences preferences) {
+        this.preferences = preferences;
+        this.aiAccess = aiAccess;
+    }
 
     @PutMapping("/policy")
     public ResponseEntity<Void> changePolicy(@AuthenticationPrincipal SessionService.Principal actor,
@@ -37,9 +43,18 @@ public class ProjectAiAccessController {
         return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
     }
 
-    public ProjectAiAccessController(ProjectAiAccess aiAccess, ProjectAiPreferences preferences) {
-        this.preferences = preferences;
-        this.aiAccess = aiAccess;
+    @PutMapping("/level")
+    public ResponseEntity<ProjectAiAccess.AccessView> changeLevel(@AuthenticationPrincipal SessionService.Principal actor,
+            @PathVariable UUID workspaceId, @PathVariable UUID projectId, @Valid @RequestBody AccessLevelInput input) {
+        preferences.changeAccessLevel(actor, workspaceId, projectId, input.accessLevel());
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(aiAccess.list(actor, workspaceId, projectId));
+    }
+
+    @PutMapping("/chat-auto-expand")
+    public ResponseEntity<ProjectAiAccess.AccessView> changeChatAutoExpand(@AuthenticationPrincipal SessionService.Principal actor,
+            @PathVariable UUID workspaceId, @PathVariable UUID projectId, @RequestBody ChatAutoExpandInput input) {
+        preferences.changeChatAutoExpand(actor, workspaceId, projectId, input.enabled());
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(aiAccess.list(actor, workspaceId, projectId));
     }
 
     @GetMapping

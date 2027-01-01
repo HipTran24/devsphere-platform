@@ -1,127 +1,159 @@
 "use client";
 
 import { useState } from "react";
-import { Download, Paperclip, RefreshCw } from "lucide-react";
+import { Download, FileText, Paperclip, RefreshCw, X } from "lucide-react";
 import { useLocale } from "../../appearance/LocaleProvider";
-import { CHAT_FILE_ACCEPT, chatFileProblem, confirmChatFile, downloadChatFile, uploadChatFile } from "./chat-files.js";
+import {
+    directChatFileProblem,
+    downloadChatFileDirect,
+    uploadChatFileDirect,
+} from "./chat-files.js";
 import { ToolsActionError, ToolsResource, useToolsAction, useToolsResource } from "./tools-ui";
-import styles from "./Tools.module.css";
+import { FilePreviewButton } from "./FilePreview";
+import { saveReportDownload } from "./tools-api";
+import styles from "./ProjectChat.module.css";
 
-export default function ChatMessageFiles({ scope, messageId, canAttach, onClose }) {
+export default function ChatMessageFiles({ scope, messageId, canAttach, onClose, onUploaded, onPreview }) {
     const { t } = useLocale();
     const [file, setFile] = useState(null);
-    const [pendingId, setPendingId] = useState(null);
     const [fileInput, setFileInput] = useState(0);
     const [phase, setPhase] = useState("");
     const [notice, setNotice] = useState("");
     const action = useToolsAction();
     const files = useToolsResource(scope, `/attachments/chat-messages/${encodeURIComponent(messageId)}`);
-    const [, , , , workspaceId, , projectId] = scope.split("/");
-    const fileProblem = file ? chatFileProblem(file) : null;
+    const fileProblem = file ? directChatFileProblem(file) : null;
     const accessDenied = [401, 403, 404].includes(files.error?.status);
 
     function attach(event) {
         event.preventDefault();
-        if ((!file || fileProblem) && !pendingId) return;
+        if (!file || fileProblem) return;
         setNotice("");
-        action.run(async (signal) => {
-            const id = pendingId ?? await uploadChatFile({
-                scope, workspaceId, projectId, messageId, file, signal, onPhase: setPhase,
-            });
-            signal.throwIfAborted();
-            setPendingId(id);
-            setPhase("Confirming upload…");
-            const confirmed = await confirmChatFile(scope, id, signal);
-            if (confirmed?.id !== id || confirmed.scanStatus !== "CLEAN") {
-                throw new Error("The upload is still awaiting confirmation.");
-            }
-        }, () => {
-            setFile(null);
-            setPendingId(null);
-            setFileInput((value) => value + 1);
-            setNotice("File attached.");
-            files.refresh();
-        }, (error) => {
-            if (error.code === "ATTACHMENT_NOT_CLEAN") {
-                setNotice("This attachment was rejected. Choose another file.");
+        setPhase("Uploading file…");
+        action.run(
+            (signal) => uploadChatFileDirect({ scope, messageId, file, signal }),
+            () => {
+                setFile(null);
+                setFileInput((value) => value + 1);
+                setNotice("File attached.");
                 files.refresh();
-            }
-            if (error.code === "STORAGE_OBJECT_MISSING") {
-                setPendingId(null);
-                setNotice("Storage could not find the uploaded file. Upload the file again.");
-            }
-        });
+                onUploaded?.();
+            },
+            (error) => {
+                if (error.code === "ATTACHMENT_NOT_CLEAN") {
+                    setNotice("This attachment was rejected. Choose another file.");
+                    files.refresh();
+                }
+            },
+        );
     }
 
     function download(attachment) {
         setPhase("Preparing download…");
         setNotice("");
-        action.run((signal) => downloadChatFile({ scope, workspaceId, projectId, file: attachment, signal }), ({ blob, filename }) => {
-            const url = URL.createObjectURL(blob);
-            const link = document.createElement("a");
-            link.href = url;
-            link.download = filename;
-            link.referrerPolicy = "no-referrer";
-            document.body.append(link);
-            try {
-                link.click();
+        action.run(
+            (signal) => downloadChatFileDirect({ scope, file: attachment, signal }),
+            (download) => {
+                saveReportDownload(download);
                 setNotice("Download started.");
-            } finally {
-                link.remove();
-                window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-            }
-        });
+            },
+        );
     }
 
-    const retryableConfirmation = action.error?.code !== "ATTACHMENT_NOT_CLEAN" && ![401, 403, 404].includes(action.error?.status);
     return (
-        <section className={styles.chatFiles} aria-label={t("Message attachments")}>
-            <div className={styles.actions}>
-                <h3>{t("Message attachments")}</h3>
-                <button className={styles.iconButton} aria-label={t("Refresh message attachments")} type="button" disabled={action.pending} onClick={files.refresh}>
-                    <RefreshCw size={15} aria-hidden="true" />
-                </button>
-                <button type="button" disabled={action.pending} onClick={onClose}>{t("Close attachments")}</button>
+        <section className={styles.filesSheet} aria-label={t("Message attachments")}>
+            <div className={styles.filesSheetHead}>
+                <div className={styles.filesSheetTitle}>
+                    <Paperclip size={15} aria-hidden="true" />
+                    <h3>{t("Message attachments")}</h3>
+                </div>
+                <div className={styles.filesSheetActions}>
+                    <button
+                        className={styles.iconBtn}
+                        aria-label={t("Refresh message attachments")}
+                        type="button"
+                        disabled={action.pending}
+                        onClick={files.refresh}
+                    >
+                        <RefreshCw size={14} aria-hidden="true" />
+                    </button>
+                    <button
+                        className={styles.iconBtn}
+                        aria-label={t("Close attachments")}
+                        type="button"
+                        disabled={action.pending}
+                        onClick={onClose}
+                    >
+                        <X size={15} aria-hidden="true" />
+                    </button>
+                </div>
             </div>
+
             <ToolsResource resource={files} label="message attachments">
                 {(rows) => rows?.length ? (
-                    <ul className={styles.chatFileList}>{rows.map((attachment) => (
-                        <li key={attachment.id}>
-                            <span>{attachment.filename}</span>
-                            {attachment.scanStatus === "CLEAN" ? (
-                                <button type="button" disabled={action.pending} onClick={() => download(attachment)}>
-                                    <Download size={15} aria-hidden="true" /> {t("Download")}
-                                </button>
-                            ) : (
-                                <span>{t(attachment.scanStatus === "REJECTED" ? "Rejected" : "Awaiting confirmation")}</span>
-                            )}
-                        </li>
-                    ))}</ul>
-                ) : <p>{t("No files attached.")}</p>}
+                    <ul className={styles.filesSheetList}>
+                        {rows.map((attachment) => (
+                            <li key={attachment.id} className={styles.filesSheetItem}>
+                                <FilePreviewButton file={attachment} onPreview={onPreview} />
+                                {attachment.scanStatus === "CLEAN" ? (
+                                    <button
+                                        type="button"
+                                        className={styles.ghostBtn}
+                                        disabled={action.pending}
+                                        onClick={() => download(attachment)}
+                                    >
+                                        <Download size={14} aria-hidden="true" />
+                                        <span>{t("Download")}</span>
+                                    </button>
+                                ) : (
+                                    <span className={styles.fileStatusTag}>
+                                        {t(attachment.scanStatus === "REJECTED" ? "Rejected" : "Awaiting confirmation")}
+                                    </span>
+                                )}
+                            </li>
+                        ))}
+                    </ul>
+                ) : (
+                    <p className={styles.mutedLine}>
+                        <FileText size={14} aria-hidden="true" />
+                        <span>{t("No files attached.")}</span>
+                    </p>
+                )}
             </ToolsResource>
+
             {canAttach && files.data && !accessDenied && (
-                <form onSubmit={attach} className={styles.attachForm}>
-                    {!pendingId && <label>{t("Choose a file")}
-                        <input key={fileInput} type="file" disabled={action.pending} accept={CHAT_FILE_ACCEPT} onChange={(event) => {
-                            action.clear();
-                            setNotice("");
-                            setFile(event.target.files?.[0] ?? null);
-                        }} />
-                    </label>}
-                    {file && pendingId && <span className={styles.attachmentName}>{file.name}</span>}
-                    {fileProblem && <p className={styles.error} role="alert">{t(fileProblem)}</p>}
-                    <div className={styles.actions}>
-                        <button type="submit" disabled={action.pending || (pendingId ? !retryableConfirmation : !file || Boolean(fileProblem))}>
-                            <Paperclip size={15} aria-hidden="true" /> {t(pendingId ? "Retry confirmation" : "Attach file")}
-                        </button>
-                        {pendingId && !action.pending && <button type="button" onClick={() => { setPendingId(null); setFile(null); action.clear(); }}>{t("Choose another file")}</button>}
-                    </div>
+                <form onSubmit={attach} className={styles.filesUploadRow}>
+                    <label className={styles.filePickerLabel}>
+                        <span>{t("Choose a file")}</span>
+                        <input
+                            key={fileInput}
+                            type="file"
+                            disabled={action.pending}
+                            onChange={(event) => {
+                                action.clear();
+                                setNotice("");
+                                setFile(event.target.files?.[0] ?? null);
+                            }}
+                        />
+                    </label>
+                    <button
+                        type="submit"
+                        className={styles.primaryBtn}
+                        disabled={action.pending || !file || Boolean(fileProblem)}
+                    >
+                        <Paperclip size={14} aria-hidden="true" />
+                        <span>{t(action.pending ? "Uploading…" : "Attach file")}</span>
+                    </button>
                 </form>
             )}
-            <ToolsActionError error={action.error} fallback={pendingId
-                ? "The upload finished, but confirmation is unavailable. Retry confirmation."
-                : "The file transfer could not be completed. Check that file storage is configured and try again."} />
-            <p className={styles.notice} role="status">{t(action.pending ? phase : notice)}</p>
+
+            {fileProblem && <p className={styles.inlineAlert} role="alert">{t(fileProblem)}</p>}
+            <ToolsActionError
+                error={action.error}
+                fallback="The file transfer could not be completed. Try again."
+            />
+            {(action.pending ? phase : notice) && (
+                <p className={styles.statusText} role="status">{t(action.pending ? phase : notice)}</p>
+            )}
         </section>
     );
 }

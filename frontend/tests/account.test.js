@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { clearCsrfCache, clearAccessToken } from '../src/lib/api-client.js';
 import {
-    accountErrorMessage, disconnectGitHub, getNotifications, getProfile, getSessions,
+    accountErrorMessage, avatarFileProblem, deleteAvatar, disconnectGitHub, getNotifications, getProfile, getSessions,
     markAllNotificationsRead, markNotificationRead, notificationPageSize,
-    profileUpdatePayload, revokeSession, safeNotificationLink, updateProfile,
+    profileUpdatePayload, revokeSession, safeNotificationLink, updateProfile, uploadAvatar,
 } from '../src/features/account/account-api.js';
 
 test('profile updates use the loaded version and trim only the supported display-name field', () => {
@@ -66,4 +66,35 @@ test('account adapter exposes denied responses and never substitutes preview sta
     global.fetch = async () => Response.json({ detail: 'Denied', code: 'ACCESS_DENIED' }, { status: 403 });
     try { await assert.rejects(getProfile(), error => error.status === 403 && error.code === 'ACCESS_DENIED'); }
     finally { global.fetch = originalFetch; }
+});
+
+test('avatar validation and upload/delete endpoints enforce image types and 5 MB limit', async () => {
+    assert.equal(avatarFileProblem(new File(['img'], 'avatar.png', { type: 'image/png' })), null);
+    assert.equal(avatarFileProblem(new File(['img'], 'avatar.webp', { type: 'image/webp' })), null);
+    assert.match(avatarFileProblem(new File(['<svg/>'], 'avatar.svg', { type: 'image/svg+xml' })), /PNG, JPEG, WebP, or GIF/);
+    assert.match(avatarFileProblem({ name: 'big.png', type: 'image/png', size: 5 * 1024 * 1024 + 1 }), /5 MB/);
+
+    const originalFetch = global.fetch;
+    const calls = [];
+    clearCsrfCache(); clearAccessToken();
+    global.fetch = async (url, options) => {
+        const path = new URL(url, 'http://localhost').pathname;
+        if (path.endsWith('/auth/csrf')) return Response.json({ token: 'csrf-avt', headerName: 'X-CSRF-TOKEN' });
+        calls.push({ path, method: options.method, isFormData: options.body instanceof FormData });
+        return Response.json({ userId: 'u1', displayName: 'Test', avatarKey: options.method === 'POST' ? 'avatars/u1/abc.png' : null });
+    };
+    try {
+        const uploaded = await uploadAvatar(new File(['png'], 'me.png', { type: 'image/png' }));
+        assert.equal(uploaded.avatarKey, 'avatars/u1/abc.png');
+        assert.deepEqual(calls[0], { path: '/api/v1/users/me/avatar', method: 'POST', isFormData: true });
+
+        const removed = await deleteAvatar();
+        assert.equal(removed.avatarKey, null);
+        assert.equal(calls[1].path, '/api/v1/users/me/avatar');
+        assert.equal(calls[1].method, 'DELETE');
+    } finally {
+        global.fetch = originalFetch;
+        clearCsrfCache();
+        clearAccessToken();
+    }
 });

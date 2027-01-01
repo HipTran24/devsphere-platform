@@ -150,6 +150,7 @@ export async function loginAccount({ email, password, rememberMe = false }) {
                 displayName: userPrincipal.displayName || email.split('@')[0],
                 email: userPrincipal.email || email,
                 systemRole: userPrincipal.systemRole,
+                avatarKey: userPrincipal.avatarKey ?? null,
                 provider: 'backend',
             },
         };

@@ -87,7 +87,7 @@ test("Project creator chats in a dedicated private AI Assistant pane while share
     await page.getByRole("button", { name: "Clear chat" }).click();
     await page.getByRole("button", { name: "Confirm clear" }).click();
     expect(cleared).toBe(1);
-    await expect(page.getByText("Ask ProjectAI about your project")).toBeVisible();
+    await expect(page.getByText("Ask Mi about your project")).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
@@ -104,7 +104,7 @@ test("Project creator can recover a failed private AI question without losing a 
     await input.fill("Which tasks are overdue?");
     await page.getByRole("button", { name: "Send", exact: true }).click();
 
-    await expect(page.getByText("ProjectAI is unavailable. Check the AI connection selected for this project.")).toBeVisible();
+    await expect(page.getByText("Mi is unavailable. Check the AI connection selected for this project.")).toBeVisible();
     const restore = page.getByRole("button", { name: "Restore previous question" });
     await expect(restore).toBeVisible();
     await input.fill("Follow-up note");

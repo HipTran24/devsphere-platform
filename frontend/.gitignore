@@ -6,5 +6,6 @@ out/
 *.log
 .next-e2e/
 .next-ai-e2e/
+.next-chat-e2e/
 playwright-report/
 test-results/

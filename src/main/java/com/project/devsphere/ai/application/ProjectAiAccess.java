@@ -21,13 +21,20 @@ public class ProjectAiAccess {
     public enum Decision { APPROVE_ONCE, APPROVE_UNTIL, DENY, REVOKE }
     public record Request(UUID id, UUID requesterId, String requesterName, Capability capability, String reason,
                           String status, boolean oneRun, OffsetDateTime expiresAt, OffsetDateTime usedAt) {}
-    public record AccessView(boolean canDecide, UUID userId, ProjectAiPreferences.Mode mode, List<Request> requests) {}
+    public record AccessView(
+            boolean canDecide,
+            UUID userId,
+            ProjectAiPreferences.Mode mode,
+            ProjectAiPreferences.AccessLevel accessLevel,
+            boolean chatAutoExpand,
+            List<Request> requests
+    ) {}
 
     private final JdbcTemplate jdbc;
     private final AccessPolicy access;
     private final NotificationService notifications;
-
     private final ProjectAiPreferences preferences;
+
     public ProjectAiAccess(JdbcTemplate jdbc, AccessPolicy access, NotificationService notifications,
                            ProjectAiPreferences preferences) {
         this.preferences = preferences;
@@ -47,7 +54,8 @@ public class ProjectAiAccess {
             access.requireInternalProjectMember(principal, workspaceId, projectId);
             manager = false;
         }
-        return new AccessView(manager, principal.userId(), preferences.mode(principal.userId(), workspaceId, projectId), jdbc.query("""
+        ProjectAiPreferences.State pref = preferences.state(principal.userId(), workspaceId, projectId);
+        List<Request> requests = jdbc.query("""
                 SELECT a.id, a.requester_id, u.display_name, a.capability, a.reason,
                        CASE WHEN a.status='APPROVED' AND a.expires_at<=now() THEN 'EXPIRED' ELSE a.status END AS status,
                        a.one_run,
@@ -58,13 +66,16 @@ public class ProjectAiAccess {
                 """, (rs, row) -> new Request(rs.getObject("id", UUID.class), rs.getObject("requester_id", UUID.class),
                 rs.getString("display_name"), Capability.valueOf(rs.getString("capability")), rs.getString("reason"),
                 rs.getString("status"), rs.getBoolean("one_run"), rs.getObject("expires_at", OffsetDateTime.class),
-                rs.getObject("used_at", OffsetDateTime.class)), workspaceId, projectId, manager, principal.userId()));
+                rs.getObject("used_at", OffsetDateTime.class)), workspaceId, projectId, manager, principal.userId());
+        return new AccessView(manager, principal.userId(), pref.mode(), pref.accessLevel(), pref.chatAutoExpand(), requests);
     }
 
     @Transactional
     public UUID request(SessionService.Principal principal, UUID workspaceId, UUID projectId, Capability capability, String reason) {
         requireRole(principal, workspaceId, projectId, capability);
-        if (reason == null || reason.isBlank() || reason.strip().length() > 500) throw AiException.invalidInput("A request reason is required.");
+        if (reason == null || reason.isBlank() || reason.strip().length() > 500) {
+            throw AiException.invalidInput("A request reason is required.");
+        }
         UUID id = jdbc.queryForObject("""
                 INSERT INTO project_ai_access(workspace_id, project_id, requester_id, capability, reason)
                 VALUES (?, ?, ?, ?, ?)
@@ -83,7 +94,7 @@ public class ProjectAiAccess {
                 rs.getString("slug")), workspaceId, principal.userId(), projectId);
         for (var reviewer : reviewers) {
             notifications.createNotification(workspaceId, reviewer.id(), projectId, "AI_ACCESS_REQUEST", "ai-access:" + id,
-                    "ProjectAI access requested", "Review the requested permission in AI permissions.",
+                    "Mi access requested", "Review the requested permission in AI permissions.",
                     "/w/" + reviewer.slug() + "/projects?section=ai-policy");
         }
         return id;
@@ -115,21 +126,29 @@ public class ProjectAiAccess {
         if (count != 1) throw AiException.conflict("AI_ACCESS_STATE_CHANGED", "The request state changed. Refresh and try again.");
     }
 
-    /** Checks the grant before doing potentially costly reads. */
+    /** Checks the access level or active grant before doing potentially costly reads. */
     @Transactional(readOnly = true)
     public void check(SessionService.Principal principal, UUID workspaceId, UUID projectId, Capability capability) {
-        requireRole(principal, workspaceId, projectId, capability);
+        ProjectAiPreferences.State pref = requireRole(principal, workspaceId, projectId, capability);
+        if (isStandingAllowed(pref, capability)) {
+            return;
+        }
         if (!Boolean.TRUE.equals(jdbc.queryForObject("""
                 SELECT EXISTS (SELECT 1 FROM project_ai_access
                 WHERE workspace_id = ? AND project_id = ? AND requester_id = ? AND capability = ?
                   AND status = 'APPROVED' AND expires_at > clock_timestamp() AND (NOT one_run OR used_at IS NULL))
-                """, Boolean.class, workspaceId, projectId, principal.userId(), capability.name()))) throw missing(capability);
+                """, Boolean.class, workspaceId, projectId, principal.userId(), capability.name()))) {
+            throw missing(capability);
+        }
     }
 
-    /** Claim a single-use approval only when beginning the gated operation. */
+    /** Claim a single-use approval when in LIMITED_ASK mode, or return null when authorized by FULL_WORKSPACE policy. */
     @Transactional
     public UUID begin(SessionService.Principal principal, UUID workspaceId, UUID projectId, Capability capability) {
-        requireRole(principal, workspaceId, projectId, capability);
+        ProjectAiPreferences.State pref = requireRole(principal, workspaceId, projectId, capability);
+        if (isStandingAllowed(pref, capability)) {
+            return null;
+        }
         var grants = jdbc.queryForList("""
                 UPDATE project_ai_access SET used_at = clock_timestamp()
                 WHERE id = (
@@ -146,23 +165,38 @@ public class ProjectAiAccess {
     @Transactional(readOnly = true)
     public void requireStillValid(SessionService.Principal principal, UUID workspaceId, UUID projectId,
                                   Capability capability, UUID grantId) {
-        requireRole(principal, workspaceId, projectId, capability);
-        if (!Boolean.TRUE.equals(jdbc.queryForObject("""
+        ProjectAiPreferences.State pref = requireRole(principal, workspaceId, projectId, capability);
+        if (isStandingAllowed(pref, capability)) {
+            return;
+        }
+        if (grantId == null || !Boolean.TRUE.equals(jdbc.queryForObject("""
                 SELECT EXISTS (SELECT 1 FROM project_ai_access
                 WHERE id = ? AND workspace_id = ? AND project_id = ? AND requester_id = ? AND capability = ?
                   AND status = 'APPROVED' AND expires_at > clock_timestamp())
-                """, Boolean.class, grantId, workspaceId, projectId, principal.userId(), capability.name()))) throw missing(capability);
+                """, Boolean.class, grantId, workspaceId, projectId, principal.userId(), capability.name()))) {
+            throw missing(capability);
+        }
     }
 
-    private void requireRole(SessionService.Principal principal, UUID workspaceId, UUID projectId, Capability capability) {
+    private static boolean isStandingAllowed(ProjectAiPreferences.State pref, Capability capability) {
+        if (pref.accessLevel() == ProjectAiPreferences.AccessLevel.FULL_WORKSPACE) {
+            return true;
+        }
+        return pref.accessLevel() == ProjectAiPreferences.AccessLevel.LIMITED_ASK
+                && capability == Capability.REPOSITORY_CONTEXT
+                && pref.chatAutoExpand();
+    }
+
+    private ProjectAiPreferences.State requireRole(SessionService.Principal principal, UUID workspaceId, UUID projectId, Capability capability) {
         preferences.requireEnabled(principal.userId(), workspaceId, projectId);
         access.requireAnyProjectRole(principal, workspaceId, projectId, capability == Capability.FULL_ACCESS
                 ? Set.of(ProjectRole.PM) : Set.of(ProjectRole.PM, ProjectRole.DEVELOPER));
+        return preferences.state(principal.userId(), workspaceId, projectId);
     }
 
     private static AiException missing(Capability capability) {
         return new AiException(HttpStatus.FORBIDDEN, "AI_ACCESS_REQUIRED",
-                capability == Capability.FULL_ACCESS ? "Request Full Access before applying an AI plan."
-                        : "Request repository access before scanning and sharing source context with the AI provider.");
+                capability == Capability.FULL_ACCESS ? "Enable Full workspace access in AI permissions to apply an AI plan."
+                        : "Allow repository access or switch to Full workspace access in AI permissions to scan source code.");
     }
 }

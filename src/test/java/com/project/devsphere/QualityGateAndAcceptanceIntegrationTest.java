@@ -450,6 +450,16 @@ public class QualityGateAndAcceptanceIntegrationTest {
             JsonNode node = json.readTree(res.getResponse().getContentAsString());
             assertThat(node.get("status").asText()).isEqualTo("PASSED");
             assertThat(node.get("passed").asBoolean()).isTrue();
+
+            // A newly queued run on this head invalidates the earlier success.
+            jdbc.update("""
+                    INSERT INTO ci_runs(project_id,repository_id,work_item_id,github_run_id,head_sha,pr_number,status)
+                    VALUES (?,?,?,905,?,204,'QUEUED')
+                    """,projectId,repoId,taskId,headSha);
+            mvc.perform(get("/api/v1/workspaces/"+workspaceId+"/projects/"+projectId+"/work-items/"+taskId+"/quality-gate")
+                            .header(HttpHeaders.AUTHORIZATION,"Bearer "+pmToken))
+                    .andExpect(status().isOk())
+                    .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.passed").value(false));
         }
     }
 

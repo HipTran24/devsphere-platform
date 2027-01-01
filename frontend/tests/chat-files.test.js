@@ -2,9 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import {
-    chatFileProblem, confirmChatFile, downloadChatFile, uploadChatFile, validateChatStorageUrl,
+    chatFileProblem, confirmChatFile, directChatFileProblem, downloadChatFile, downloadChatFileDirect,
+    fetchInlineChatImageUrl, fileExtensionLabel, formatFileSize, isInlinePreviewImage,
+    uploadChatFile, uploadChatFileDirect, validateChatStorageUrl,
 } from "../src/features/project/tools/chat-files.js";
 import { clearAccessToken, clearCsrfCache, setAccessToken } from "../src/lib/api-client.js";
+import { previewType, readPreview } from "../src/features/project/tools/file-preview.js";
 import { projectToolsPath } from "../src/features/project/tools/tools-api.js";
 
 const workspaceId = "906ae7ed-f27e-43f7-a0ca-9143aa64ac1f";
@@ -122,4 +125,92 @@ test("download enforces credential isolation, media type, size, and safe filenam
     await assert.rejects(downloadChatFile(options), /unexpected response/);
     await assert.rejects(downloadChatFile({ ...options, file: { ...metadata, scanStatus: "PENDING" } }), /unavailable/);
     assert.equal(fetch.mock.callCount(), 6);
+});
+
+test("direct chat file helpers accept any file type up to 20 MiB and classify raster previews safely", () => {
+    assert.equal(directChatFileProblem(new File(["data"], "report.docx", { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" })), null);
+    assert.equal(directChatFileProblem(new File(["bin"], "archive.tar.gz", { type: "" })), null);
+    assert.equal(directChatFileProblem(new File(["<html>"], "snippet.html", { type: "text/html" })), null);
+    assert.match(directChatFileProblem({ name: "huge.mp4", type: "video/mp4", size: 20 * 1024 * 1024 + 1 }), /20 MiB/);
+    assert.match(directChatFileProblem({ name: "a".repeat(256), type: "text/plain", size: 10 }), /255/);
+
+    assert.equal(isInlinePreviewImage("image/png"), true);
+    assert.equal(isInlinePreviewImage("image/webp; charset=utf-8"), true);
+    assert.equal(isInlinePreviewImage("image/svg+xml"), false);
+    assert.equal(isInlinePreviewImage("application/pdf"), false);
+
+    assert.equal(formatFileSize(512), "512 B");
+    assert.equal(formatFileSize(2048), "2.0 KB");
+    assert.equal(formatFileSize(2 * 1024 * 1024), "2.0 MB");
+    assert.equal(fileExtensionLabel("design.fig"), "FIG");
+    assert.equal(fileExtensionLabel("README"), "FILE");
+});
+
+test("direct chat upload and content download use authenticated backend endpoints and sanitize filenames", async (t) => {
+    const calls = [];
+    const signal = new AbortController().signal;
+    t.mock.method(globalThis, "fetch", async (url, opts) => {
+        if (url.endsWith("/auth/csrf")) return Response.json({ token: "csrf" });
+        if (url.endsWith(`/attachments/chat-messages/${messageId}/upload`)) {
+            calls.push({ kind: "upload", method: opts.method, auth: opts.headers.get("Authorization"), bodyIsFormData: opts.body instanceof FormData });
+            return Response.json({ id: attachmentId, filename: "slides.pptx", contentType: "application/octet-stream", fileSize: 12, scanStatus: "CLEAN" }, { status: 201 });
+        }
+        if (url.endsWith(`/attachments/${attachmentId}/content`)) {
+            calls.push({ kind: "download", auth: opts.headers.get("Authorization") });
+            return new Response("binary-bytes", { headers: { "Content-Type": "application/octet-stream" } });
+        }
+        if (url.endsWith(`/attachments/${attachmentId}/content?inline=1`)) {
+            return new Response("not-an-image", { headers: { "Content-Type": "application/octet-stream" } });
+        }
+        throw new Error(`Unexpected URL: ${url}`);
+    });
+    setAccessToken("direct-token");
+    try {
+        const uploaded = await uploadChatFileDirect({
+            scope,
+            messageId,
+            file: new File(["binary-bytes"], "slides.pptx", { type: "application/vnd.ms-powerpoint" }),
+            signal,
+        });
+        assert.equal(uploaded.id, attachmentId);
+        assert.equal(calls[0].method, "POST");
+        assert.equal(calls[0].bodyIsFormData, true);
+        assert.equal(calls[0].auth, "Bearer direct-token");
+
+        const downloaded = await downloadChatFileDirect({
+            scope,
+            file: { id: attachmentId, filename: "../evil\nfile.pptx", scanStatus: "CLEAN" },
+            signal,
+        });
+        assert.equal(downloaded.filename, "evilfile.pptx");
+        assert.equal(await downloaded.blob.text(), "binary-bytes");
+
+        // Inline image helper refuses non-image server response even if metadata claimed image/png
+        const refusedInline = await fetchInlineChatImageUrl({
+            scope,
+            file: { id: attachmentId, contentType: "image/png", scanStatus: "CLEAN" },
+            signal,
+        });
+        assert.equal(refusedInline, null);
+    } finally {
+        clearAccessToken();
+        clearCsrfCache();
+    }
+});
+
+test("preview treats active documents as text, restricts binary files and bounds UTF-8 rendering", async () => {
+    const file = { filename: "notes.MD", contentType: "application/octet-stream", scanStatus: "CLEAN" };
+    assert.equal(previewType(file), "text/markdown");
+    assert.equal(previewType({ ...file, scanStatus: "PENDING" }), null);
+    assert.equal(previewType({ ...file, filename: "file.zip" }), null);
+    assert.equal(previewType({ ...file, filename: "page.html", contentType: "text/html" }), "text/plain");
+    assert.equal(previewType({ ...file, filename: "image.svg", contentType: "image/svg+xml" }), null);
+    assert.equal(formatFileSize(2048, "vi"), "2,0 KB");
+    assert.equal((await readPreview(new Blob([]), "text/plain")).message, "This file is empty.");
+    assert.ok((await readPreview(new Blob(["a\0b"]), "text/plain")).message);
+    const prefix = "a".repeat(256 * 1024 - 1);
+    const result = await readPreview(new Blob([prefix, "ồ"]), "text/markdown");
+    assert.equal(result.truncated, true);
+    assert.equal(result.markdown, false);
+    assert.equal(result.text, prefix);
 });

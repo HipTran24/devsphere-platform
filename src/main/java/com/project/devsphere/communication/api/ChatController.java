@@ -70,6 +70,17 @@ public class ChatController {
                 .body(channels.stream().map(ChatChannelResponse::from).toList());
     }
 
+    @GetMapping("/{channelId}/members")
+    public ResponseEntity<List<ChatChannelMemberDetailsResponse>> listMembers(
+            @AuthenticationPrincipal SessionService.Principal principal,
+            @PathVariable("workspaceId") UUID workspaceId,
+            @PathVariable("projectId") UUID projectId,
+            @PathVariable("channelId") UUID channelId) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(chatService.listChannelMembers(principal, workspaceId, projectId, channelId));
+    }
+
     @PostMapping("/{channelId}/members")
     public ResponseEntity<ChatChannelMemberResponse> addMember(
             @AuthenticationPrincipal SessionService.Principal principal,
@@ -88,6 +99,33 @@ public class ChatController {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .cacheControl(CacheControl.noStore())
                 .body(ChatChannelMemberResponse.from(member));
+    }
+
+    @DeleteMapping("/{channelId}/members/{userId}")
+    public ResponseEntity<Void> removeMember(
+            @AuthenticationPrincipal SessionService.Principal principal,
+            @PathVariable("workspaceId") UUID workspaceId,
+            @PathVariable("projectId") UUID projectId,
+            @PathVariable("channelId") UUID channelId,
+            @PathVariable("userId") UUID userId) {
+
+        chatService.removeMember(principal, workspaceId, projectId, channelId, userId);
+        return ResponseEntity.noContent()
+                .cacheControl(CacheControl.noStore())
+                .build();
+    }
+
+    @DeleteMapping("/{channelId}")
+    public ResponseEntity<Void> deleteChannel(
+            @AuthenticationPrincipal SessionService.Principal principal,
+            @PathVariable("workspaceId") UUID workspaceId,
+            @PathVariable("projectId") UUID projectId,
+            @PathVariable("channelId") UUID channelId) {
+
+        chatService.deleteChannel(principal, workspaceId, projectId, channelId);
+        return ResponseEntity.noContent()
+                .cacheControl(CacheControl.noStore())
+                .build();
     }
 
     @PostMapping("/{channelId}/messages")
@@ -109,7 +147,21 @@ public class ChatController {
         );
         return ResponseEntity.status(HttpStatus.CREATED)
                 .cacheControl(CacheControl.noStore())
-                .body(chatService.toMessageResponse(projectId, message));
+                .body(chatService.toMessageResponse(projectId, message, principal.userId()));
+    }
+
+    @DeleteMapping("/{channelId}/messages/{messageId}")
+    public ResponseEntity<ChatMessageResponse> deleteMessage(
+            @AuthenticationPrincipal SessionService.Principal principal,
+            @PathVariable("workspaceId") UUID workspaceId,
+            @PathVariable("projectId") UUID projectId,
+            @PathVariable("channelId") UUID channelId,
+            @PathVariable("messageId") UUID messageId) {
+
+        ChatMessage deleted = chatService.deleteMessage(principal, workspaceId, projectId, channelId, messageId);
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(chatService.toMessageResponse(projectId, deleted, principal.userId()));
     }
 
     @GetMapping("/{channelId}/messages")
@@ -129,7 +181,7 @@ public class ChatController {
         );
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
-                .body(chatService.toMessageResponses(projectId, messages.getContent()));
+                .body(chatService.toMessageResponses(projectId, messages.getContent(), principal.userId()));
     }
 
     @ExceptionHandler(ChatException.class)

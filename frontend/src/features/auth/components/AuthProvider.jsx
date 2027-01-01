@@ -81,6 +81,7 @@ export default function AuthProvider({ children }) {
                                 displayName: me.displayName || 'DevSphere User',
                                 email: me.email,
                                 systemRole: me.systemRole,
+                                avatarKey: me.avatarKey ?? null,
                             },
                             token: confirmed.accessToken,
                             accessToken: confirmed.accessToken,
@@ -246,6 +247,11 @@ export default function AuthProvider({ children }) {
         return result;
     }, []);
 
+    const updateSessionUser = useCallback((patch) => {
+        if (!patch || typeof patch !== 'object') return;
+        setSession((prev) => (prev ? { ...prev, user: { ...prev.user, ...patch } } : prev));
+    }, []);
+
     const value = useMemo(() => ({
         session,
         ready,
@@ -253,8 +259,9 @@ export default function AuthProvider({ children }) {
         setNotice,
         signIn,
         signInGoogle,
+        updateSessionUser,
         logout: handleSignOut,
-    }), [session, ready, notice, signIn, signInGoogle, handleSignOut]);
+    }), [session, ready, notice, signIn, signInGoogle, updateSessionUser, handleSignOut]);
 
     return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

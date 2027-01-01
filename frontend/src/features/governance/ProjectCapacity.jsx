@@ -362,8 +362,11 @@ export default function ProjectCapacity({ workspaceId, projectId, userId, roles,
                     <ResourceState resource={calendar} empty={calendar.data?.days?.length === 0} emptyTitle="No days found">
                         <ul className={styles.calendarGrid}>
                             {calendar.data?.days?.map((day) => {
-                                const mins = Number(day.availableMinutes || 0);
-                                const pct = Math.min(100, Math.round((mins / 480) * 100));
+                                const rawMins = Number(day.rawAvailableMinutes ?? day.availableMinutes ?? 0);
+                                const budgetMins = Number(day.dailyBudgetMinutes ?? rawMins);
+                                const mins = rawMins > 0 ? Math.min(rawMins, budgetMins > 0 ? budgetMins : rawMins) : 0;
+                                const barBase = Math.max(480, budgetMins);
+                                const pct = mins > 0 ? Math.min(100, Math.round((mins / barBase) * 100)) : 0;
                                 return <li key={day.date} className={styles.calendarDay} data-off={mins === 0}>
                                     <strong>{displayDate(day.date, locale)}</strong>
                                     <span>{t("{minutes} minutes available", { minutes: formatNumber(mins) })}</span>

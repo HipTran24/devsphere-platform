@@ -49,7 +49,7 @@ public class RepositoryScanService {
         access.check(actor, workspace, project, REPOSITORY_CONTEXT);
         var repo = source.select(workspace, project);
         UUID grant = access.begin(actor, workspace, project, REPOSITORY_CONTEXT);
-        if (automatic && Boolean.TRUE.equals(jdbc.queryForObject(
+        if (automatic && grant != null && Boolean.TRUE.equals(jdbc.queryForObject(
                 "SELECT one_run FROM project_ai_access WHERE id=?", Boolean.class, grant))) {
             throw AiException.conflict("SOURCE_TIMED_ACCESS", "Auto-refresh needs time-limited access.");
         }

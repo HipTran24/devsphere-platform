@@ -27,6 +27,8 @@ import { applyCriterionAction, applyDefinitionOfDone, applyTaskReviewAction, boa
 import { applyTaskGitHubChange, canEditTaskGitHub, usesGitHubDemo } from "./task-github";
 import TaskGitHubPanel from "./TaskGitHubPanel";
 import ProjectBoard from "./ProjectBoard";
+import BoardRules from "./BoardRules";
+import useResource from "../../governance/useResource";
 import QuickCreate from "./QuickCreate";
 import { migrateWorkItemAssignees, workItemAssignees, workItemAssignmentEntry } from "./work-item-assignees";
 import { workItemIcons as icons, workItemTypes as types } from "./work-item-types";
@@ -1370,6 +1372,8 @@ export default function ProjectBacklog({
         () => (live ? createLiveBacklogApi(workspaceId, projectId) : null),
         [live, workspaceId, projectId],
     );
+    const boardPath = liveApi && (isBoard || isLivePm) ? liveApi.scope + "/board-workflow" : null;
+    const workflow = useResource(boardPath);
     const [liveRevision, setLiveRevision] = useState(0);
     const [criteriaByItemId, setCriteriaByItemId] = useState(() => new Map());
     const [gatesByItemId, setGatesByItemId] = useState(() => new Map());
@@ -1774,6 +1778,8 @@ export default function ProjectBacklog({
         if (live) {
             return {
                 isManager: isLivePm && editable,
+                doneRestricted: !workflow.data || (workflow.data.doneLocked
+                    && (!workflow.data.owner || !item.acceptanceCriteria?.length)),
                 canReopen: isLivePm && editable,
                 isAssignedDeveloper: editable && (isLivePm || isAssignedDeveloper(item)),
                 hasUnfinishedDependencies: hasUnfinishedDependencies(item, currentItems, currentDeletedItems),
@@ -1870,6 +1876,10 @@ export default function ProjectBacklog({
             const item = items.find(({ id }) => id === itemId);
             if (!item) return "This task is no longer available.";
             try {
+                if (action === "approve" && reviewPermissions(item).doneRestricted) {
+                    workflow.reload();
+                    return t("Check the Done lock and acceptance criteria before approval.");
+                }
                 await liveApi.runReviewAction(item, action, values);
                 bumpLive();
                 return "";
@@ -2030,8 +2040,15 @@ export default function ProjectBacklog({
                 });
                 return;
             }
+            if (target === "Done" && (!workflow.data || (workflow.data.doneLocked
+                    && (!workflow.data.owner || item.status !== "In review")))) {
+                setBoardDropNotice({ title, tone: "warning", detail: t(!workflow.data
+                    ? "Cannot load board rules." : "Only the workspace owner with the PM role can approve a card from In review.") });
+                workflow.reload();
+                return;
+            }
             const nextBackendStatus = toBackendWorkStatus(target);
-            setLiveStatusOverrides((prev) => {
+            if (target !== "Done") setLiveStatusOverrides((prev) => {
                 const next = new Map(prev);
                 next.set(item.id, { status: nextBackendStatus });
                 return next;
@@ -2055,9 +2072,12 @@ export default function ProjectBacklog({
                     next.delete(item.id);
                     return next;
                 });
+                if (target === "Done") workflow.reload();
                 setBoardDropNotice({
                     title,
-                    detail: err?.message || t("Couldn’t save this change."),
+                    detail: err?.code === "QUALITY_GATE_EVIDENCE_MISSING"
+                        ? t("Check acceptance criteria, dependencies and quality checks before approval.")
+                        : err?.message || t("Couldn’t save this change."),
                     tone: "error",
                 });
             }
@@ -2837,6 +2857,7 @@ export default function ProjectBacklog({
                     {canEdit && !isBoard && (
                         <button type="button" className={`devsphere-button ${styles.sprintAction}`} aria-haspopup="dialog" onClick={(event) => openItem(event, null, "sprint")}><Plus size={16} aria-hidden="true" /> Create sprint</button>
                     )}
+                    {isBoard && boardPath && <BoardRules key={boardPath} path={boardPath} resource={workflow} />}
                     {isBoard && activeSprint && <BoardSprintPopover sprint={activeSprint} canEdit={canEdit} onManage={openSprintAction} />}
                 </div>
         </div>
@@ -2889,7 +2910,7 @@ export default function ProjectBacklog({
             {(!live || !liveResource.loading) && linkedTaskId && !linkedWorkItem && (
                 <p role="status">This work item is no longer available.</p>
             )}
-            {isBoard ? <ProjectBoard live={live} sprint={activeSprint}
+            {isBoard ? <ProjectBoard live={live} sprint={activeSprint} rules={workflow.data}
                 onCreateItem={canEdit ? createBoardItem : undefined} createTypes={movableTypes}
                 items={visibleBoardItems} sprintItems={boardWork} sprintNames={openSprintNames} today={today}
                 keyFor={keyFor} personForItem={personForItem} permissionsFor={reviewPermissions} toolbar={toolbar} message={boardMessage}

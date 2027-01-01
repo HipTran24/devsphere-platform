@@ -17,6 +17,7 @@ import {
 import { apiFetch } from "../../../lib/api-client.js";
 import { useLocale } from "../../appearance/LocaleProvider";
 import ProjectAIAction from "../ai/ProjectAIAction";
+import { useActiveAiName } from "../../ai/active-ai";
 import ProjectToast from "../ProjectToast";
 import { enumLabel, projectToolsAccess, projectToolsPath, reportTitle, toolsPost } from "../tools/tools-api.js";
 import { ToolsActionError, ToolsDenied, useToolsAction } from "../tools/tools-ui";
@@ -600,6 +601,7 @@ export default function ProjectReports(props) {
 
 function ReportsWorkspace({ live, scope, access, project, slug }) {
     const { locale, formatNumber, t } = useLocale();
+    const { name: aiName } = useActiveAiName();
     const [demoSample] = useState(() => (!live ? createReportsSample(project?.projectKey || "DEMO") : null));
     const timezone = demoSample?.timezone || project?.timezone || "UTC";
     const projectBaseHref = slug ? `/w/${encodeURIComponent(slug)}/projects` : null;
@@ -1067,7 +1069,7 @@ function ReportsWorkspace({ live, scope, access, project, slug }) {
                                         )}
                                     />
                                     {!validPeriod && (
-                                        <p className={styles.muted}>{t("Select a reporting period to use ProjectAI.")}</p>
+                                        <p className={styles.muted}>{t("Select a reporting period to use {name}.", { name: aiName })}</p>
                                     )}
                                 </div>
                             )}

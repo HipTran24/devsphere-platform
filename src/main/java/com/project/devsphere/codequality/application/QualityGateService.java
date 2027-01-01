@@ -46,6 +46,22 @@ public class QualityGateService {
 
         accessPolicy.requireAnyProjectRole(principal, workspaceId, projectId, ProjectRole.INTERNAL);
 
+        return evaluateEvidence(projectId, workItemId);
+    }
+
+    // Background checks use a standing, scoped delegation instead of borrowing a browser session.
+    public QualityGateResponse evaluateDelegated(UUID projectId, UUID workItemId, UUID owner) {
+        if (!Boolean.TRUE.equals(jdbcTemplate.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM board_workflows b JOIN workspaces w ON w.id=b.workspace_id
+                    WHERE b.project_id=? AND b.enabled_by=? AND b.enabled_by=w.owner_id
+                      AND b.done_locked AND b.granted_by IS NOT NULL AND ds_has_project_role(b.project_id,b.enabled_by,'PM'))
+                """, Boolean.class, projectId, owner))) {
+            throw new org.springframework.security.access.AccessDeniedException("No board delegation");
+        }
+        return evaluateEvidence(projectId, workItemId);
+    }
+
+    private QualityGateResponse evaluateEvidence(UUID projectId, UUID workItemId) {
         List<Map<String, Object>> items = jdbcTemplate.queryForList(
                 "SELECT id, project_id, type, status, work_kind FROM work_items WHERE id = ? AND project_id = ?",
                 workItemId, projectId
@@ -108,9 +124,9 @@ public class QualityGateService {
 
         // 1. Linked PR activity
         List<Map<String, Object>> prActivities = jdbcTemplate.queryForList(
-                "SELECT pr_number, pr_head_sha, actor_login, state FROM github_activities " +
+                "SELECT repository_id, pr_number, pr_head_sha, actor_login, state FROM github_activities " +
                         "WHERE work_item_id = ? AND project_id = ? AND kind = 'PULL_REQUEST' " +
-                        "ORDER BY happened_at DESC LIMIT 1",
+                        "ORDER BY happened_at DESC, synced_at DESC, id DESC LIMIT 1",
                 workItemId, projectId
         );
 
@@ -131,6 +147,7 @@ public class QualityGateService {
         }
 
         Map<String, Object> prActivity = prActivities.get(0);
+        UUID repositoryId = (UUID) prActivity.get("repository_id");
         Integer prNumber = (Integer) prActivity.get("pr_number");
         String prHeadSha = (String) prActivity.get("pr_head_sha");
         String prState = (String) prActivity.get("state");
@@ -172,9 +189,9 @@ public class QualityGateService {
         // 2. Latest CI run evaluation
         List<Map<String, Object>> ciRuns = jdbcTemplate.queryForList(
                 "SELECT status, conclusion FROM ci_runs " +
-                        "WHERE project_id = ? AND head_sha = ? " +
-                        "ORDER BY completed_at DESC NULLS LAST, created_at DESC LIMIT 1",
-                projectId, normalizedHeadSha
+                        "WHERE project_id = ? AND repository_id = ? AND head_sha = ? AND (pr_number IS NULL OR pr_number = ?) " +
+                        "ORDER BY created_at DESC, completed_at DESC NULLS FIRST, id DESC LIMIT 1",
+                projectId, repositoryId, normalizedHeadSha, prNumber
         );
 
         boolean ciPassed = false;
@@ -214,9 +231,9 @@ public class QualityGateService {
 
         List<Map<String, Object>> reviews = jdbcTemplate.queryForList(
                 "SELECT status, context_version, reviewer_kind, reviewer_id FROM code_reviews " +
-                        "WHERE project_id = ? AND head_sha = ? AND pr_number = ? AND scope = 'PR' " +
-                        "ORDER BY completed_at DESC NULLS LAST, created_at DESC LIMIT 1",
-                projectId, normalizedHeadSha, prNumber
+                        "WHERE project_id = ? AND repository_id = ? AND head_sha = ? AND pr_number = ? AND scope = 'PR' AND reviewer_kind = 'HUMAN' " +
+                        "ORDER BY created_at DESC, completed_at DESC NULLS FIRST, id DESC LIMIT 1",
+                projectId, repositoryId, normalizedHeadSha, prNumber
         );
 
         boolean reviewPassed = false;
@@ -235,7 +252,7 @@ public class QualityGateService {
             if ("FAIL".equalsIgnoreCase(reviewStatus) || "REQUIRES_CHANGES".equalsIgnoreCase(reviewStatus)) {
                 reviewFailed = true;
                 blockers.add("Latest code review has status: " + reviewStatus);
-            } else if (contextVersion < projectVersion) {
+            } else if (!contextVersion.equals(projectVersion)) {
                 reviewStale = true;
                 blockers.add("Code review is stale: project version is " + projectVersion + ", review was stamped at " + contextVersion);
             } else if ("PASS".equalsIgnoreCase(reviewStatus)) {

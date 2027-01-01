@@ -22,11 +22,16 @@ export function chatEventKey(frame, target) {
     try {
         const event = JSON.parse(frame.body);
         const message = event.payload;
-        if (event.eventType !== 'CHAT_MESSAGE_CREATED' || event.workspaceId !== target.workspaceId
-            || event.projectId !== target.projectId || message?.workspaceId !== target.workspaceId
+        if (event.workspaceId !== target.workspaceId || event.projectId !== target.projectId) return null;
+        if (event.eventType === 'CHAT_CHANNEL_UPDATED') {
+            if (message?.channelId !== target.channelId) return null;
+            return `channel:${target.channelId}:${event.occurredAt || ''}:${message.attachmentId || message.removedUserId || ''}`;
+        }
+        if ((event.eventType !== 'CHAT_MESSAGE_CREATED' && event.eventType !== 'CHAT_MESSAGE_DELETED')
+            || message?.workspaceId !== target.workspaceId
             || message?.projectId !== target.projectId || message?.channelId !== target.channelId
             || !UUID.test(message?.id) || !Number.isSafeInteger(message.version) || message.version < 0) return null;
-        return `${message.id}:${message.version}`;
+        return `${event.eventType === 'CHAT_MESSAGE_DELETED' ? 'del:' : ''}${message.id}:${message.version}`;
     } catch { return null; }
 }
 

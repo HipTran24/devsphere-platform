@@ -21,6 +21,7 @@ export async function projectFixture(page, role = "PM") {
         [ws + "/members", [{ userId, displayName: "Project Tester", status: "ACTIVE" }]],
         [scope + "/members", [{ userId, status: "ACTIVE", roles }]],
         [scope, project],
+        [scope + "/board-workflow", { doneLocked: false, aiGranted: false, automatic: false, version: 0, owner: true, manager: roles.includes("PM"), fullAccess: true }],
         [scope + "/work-items", []],
         [scope + "/requirements", []],
         [scope + "/sprints", []],

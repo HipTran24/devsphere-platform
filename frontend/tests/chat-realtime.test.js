@@ -58,6 +58,20 @@ test('realtime destinations require full UUID scope and keep bearer data out of 
 
 test('events require the exact topic, project, channel and supported message version', () => {
     assert.equal(chatEventKey(frame(), target), `${messageId}:0`);
+    assert.equal(
+        chatEventKey(frame({ ...event, eventType: 'CHAT_MESSAGE_DELETED', payload: { ...event.payload, version: 1 } }), target),
+        `del:${messageId}:1`,
+    );
+    assert.equal(
+        chatEventKey(frame({
+            eventType: 'CHAT_CHANNEL_UPDATED',
+            workspaceId,
+            projectId,
+            occurredAt: '2026-12-30T10:00:00Z',
+            payload: { channelId, attachmentId: 'att-1' },
+        }), target),
+        `channel:${channelId}:2026-12-30T10:00:00Z:att-1`,
+    );
     for (const body of [{ ...event, projectId: workspaceId }, { ...event, eventType: 'OTHER' },
         { ...event, payload: { ...event.payload, channelId: projectId } }, { ...event, payload: { ...event.payload, version: null } }]) {
         assert.equal(chatEventKey(frame(body), target), null);

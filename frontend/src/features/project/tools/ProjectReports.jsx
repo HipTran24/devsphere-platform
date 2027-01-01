@@ -1,6 +1,7 @@
 "use client";
 
 import ProjectAIAction from "../ai/ProjectAIAction";
+import { useActiveAiName } from "../../ai/active-ai";
 
 import { useState } from "react";
 import { Download, FileText, Plus } from "lucide-react";
@@ -123,6 +124,7 @@ function Reports({ scope, access }) {
 
 function ReportForm({ canSummarize, scope, onSuccess, onCancel }) {
     const { t } = useLocale();
+    const { name: aiName } = useActiveAiName();
     const action = useToolsAction();
     const [periodStart, setPeriodStart] = useState("");
 
@@ -171,7 +173,7 @@ function ReportForm({ canSummarize, scope, onSuccess, onCancel }) {
                                 close();
                             }}>{t("Add to internal summary")}</button>
                         )} />
-                    {!validPeriod && <p className={styles.notice}>{t("Select a reporting period to use ProjectAI.")}</p>}
+                    {!validPeriod && <p className={styles.notice}>{t("Select a reporting period to use {name}.", { name: aiName })}</p>}
                 </div>}
                 <label className={styles.wide}>{t("Client summary")} <span>({t("visible when shared")})</span><textarea name="clientSummary" rows={3} maxLength={4000} /></label>
             </div>

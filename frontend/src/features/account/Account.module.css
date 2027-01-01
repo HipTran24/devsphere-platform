@@ -60,9 +60,20 @@
 .main h2 { font-size: 17px; font-weight: 600; line-height: 1.5; margin: 0; }
 .main h3 { font-size: 15px; font-weight: 600; margin: 0 0 8px; }
 .panel p, .note p { line-height: 1.7; }
-.identity { display: flex; gap: 16px; align-items: center; padding-bottom: 26px; border-bottom: 1px solid var(--account-border); margin-bottom: 26px; }
+.identity { display: flex; gap: 20px; align-items: flex-start; padding-bottom: 26px; border-bottom: 1px solid var(--account-border); margin-bottom: 26px; flex-wrap: wrap; }
 .identity p { color: var(--account-muted); margin: 4px 0 0; overflow-wrap: anywhere; }
 .portrait { height: 60px; width: 60px; border-radius: 50%; background: var(--account-selected); color: var(--account-accent); display: grid; place-items: center; flex-shrink: 0; }
+.avatarUploader { position: relative; flex-shrink: 0; width: 76px; height: 76px; }
+.portraitAvatar { border: 2px solid color-mix(in srgb, var(--account-accent) 40%, var(--account-border)); }
+.avatarTrigger { position: absolute; right: -2px; bottom: -2px; width: 28px; height: 28px; min-height: 28px !important; padding: 0 !important; border-radius: 50% !important; background: var(--account-panel) !important; color: var(--account-text) !important; border: 1px solid var(--account-border) !important; display: grid; place-items: center; }
+.avatarTrigger:hover:not(:disabled) { border-color: var(--account-accent) !important; color: var(--account-accent) !important; }
+.srOnlyInput { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.identityBody { flex: 1; min-width: 220px; display: grid; gap: 4px; }
+.avatarActions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.avatarButton { min-height: 34px !important; padding: 6px 12px !important; font-size: 13px !important; font-weight: 550; }
+.avatarHint { font-size: 12.5px; color: var(--account-muted); margin-top: 6px !important; }
+.avatarError { font-size: 13px; color: var(--account-danger) !important; margin-top: 4px !important; }
+.avatarSuccess { font-size: 13px; color: var(--account-success) !important; margin-top: 4px !important; }
 .form { max-width: 520px; display: flex; flex-direction: column; }
 .form label { margin-bottom: 9px; font-weight: 600; }
 .form input { height: 46px; border-radius: 8px; padding: 10px 13px; border: 1px solid var(--account-border); color: var(--account-text); background: var(--account-canvas); font: inherit; width: 100%; }

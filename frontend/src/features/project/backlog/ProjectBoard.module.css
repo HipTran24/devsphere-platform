@@ -579,3 +579,116 @@
     align-items: center;
     gap: 8px;
 }
+
+.page:has(.scroller,.empty) { --project-work-max-width: 95rem; }
+.page .liveBoardHeader {
+    flex: none;
+    box-sizing: border-box;
+    width: min(100% - 32px,var(--project-work-max-width));
+    margin-inline: auto;
+    margin-block: 0 14px;
+    padding: 12px 16px;
+}
+.column[data-status="Done"] h2 svg { color: var(--column-accent); }
+.ruleButton, .rulesDialog header, .rulesDialog header button, .rulesDialog footer,
+.ruleRow, .ruleNote, .workflowSteps, .workflowSteps span {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+}
+.ruleButton {
+    min-height: 38px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--color-text);
+    background: var(--color-card);
+    padding: 7px 12px;
+    border: 1px solid var(--requirement-border);
+    border-radius: 8px;
+    cursor: pointer;
+}
+.ruleButton:hover, .ruleButton[data-locked=true] {
+    color: light-dark(#066e61, #5ce7cf);
+    background: color-mix(in srgb, currentColor 9%, var(--color-card));
+    border-color: color-mix(in srgb, currentColor 34%, transparent);
+}
+dialog.rulesDialog {
+    --rule-accent: light-dark(#087565, #52ddca);
+    --rule-line: light-dark(#dce4e2,#363738);
+    background: var(--color-card);
+    color: var(--color-text);
+    border-radius: 16px;
+    border: 1px solid var(--rule-line);
+    margin: auto;
+    padding: 0;
+    width: min(510px, 100vw - 24px);
+    max-height: calc(100dvh - 32px);
+    overflow: auto;
+    overscroll-behavior: contain;
+    box-shadow: 0 24px 75px #0004;
+}
+.rulesDialog::backdrop { background: #04080799; }
+.rulesDialog form, .rulesDialog header { padding: 20px 22px; }
+.rulesDialog header { border-bottom: 1px solid var(--rule-line); justify-content: space-between; padding-block: 14px; }
+.rulesDialog header button { padding: 6px; background: transparent; color: inherit; border: 0; cursor: pointer; }
+.rulesDialog header h2 { font-size: 18px; margin: 0; }
+.rulesDialog form { display: grid; gap: 15px; }
+.rulesDialog footer { justify-content: flex-end; border-top: 1px solid var(--rule-line); padding-top: 15px; }
+.rulesDialog footer button:disabled { opacity: .55; cursor: default; }
+.ruleRow { align-items: start; gap: 12px; }
+.ruleRow > span { flex: 1; }
+.ruleRow strong { display: block; margin-bottom: 5px; font-size: .93rem; }
+.ruleRow svg, .ruleNote svg { flex: none; color: var(--rule-accent); margin-top: 1px; }
+.ruleRow small, .ruleNote, .rulesDialog p { display: block; color: var(--color-text-secondary); font-size: .82rem; line-height: 1.55; }
+.rulesDialog p { margin: 0; }
+.rulesDialog > p { padding: 20px; }
+.ruleNote { display: flex; align-items: start; padding: 11px 13px; border-radius: 9px; background: color-mix(in srgb, var(--rule-accent) 7%,var(--color-card)); }
+.rulesDialog p[role=alert] { color: light-dark(#9f2538, #ffadae); }
+.ruleRow input[role=switch] {
+    appearance: none;
+    flex: none;
+    width: 38px;
+    height: 22px;
+    min-height: 0;
+    padding: 3px;
+    margin: 0;
+    border: none;
+    border-radius: 99px;
+    background: light-dark(#737b80, #606569);
+    cursor: pointer;
+}
+.ruleRow input[role=switch]::before {
+    content: "";
+    display: block;
+    width: 16px;
+    height: 16px;
+    background: white;
+    border-radius: 50%;
+}
+.ruleRow input[role=switch]:checked { background: var(--rule-accent); }
+.ruleRow input[role=switch]:checked::before { transform: translateX(16px); background: light-dark(white,#083a33); }
+.ruleRow input[role=switch]:disabled { opacity: .55; cursor: not-allowed; }
+@media (prefers-reduced-motion: no-preference) {
+    .ruleRow input[role=switch]::before { transition: transform .16s ease; }
+}
+.workflowSteps { gap: 4px; }
+.workflowSteps span {
+    flex: 1;
+    justify-content: center;
+    padding: 8px 4px;
+    gap: 4px;
+    font-size: .75rem;
+    font-weight: 600;
+    text-align: center;
+    align-self: stretch;
+    background: color-mix(in srgb,var(--color-text) 6%,transparent);
+    border-radius: 6px;
+}
+.workflowSteps span:last-child { background: color-mix(in srgb,var(--rule-accent) 12%,transparent); color: var(--rule-accent); }
+@media (max-width: 640px) {
+    .page .toolbarActions { justify-content: start; gap: 6px; row-gap: 10px; }
+    .page .toolbar { flex-wrap: wrap; }
+    .rulesDialog form, .rulesDialog header { padding-inline: 15px; }
+    .workflowSteps span { font-size: 11px; flex-wrap: wrap; }
+    .ruleButton { padding-inline: 9px; }
+}

@@ -4,7 +4,7 @@ import { useLocale } from "../appearance/LocaleProvider";
 import {
     ArrowUpRight, Bell, Bot, BriefcaseBusiness, ChartNoAxesColumn, Check, ChevronDown, ChevronLeft,
     CircuitBoard, ClipboardList, Flag, GitFork, House, LayoutDashboard, ListTodo, Menu, MessageSquare, RadioTower,
-    Search, Settings, Sparkles, SquareKanban, UsersRound, X,
+    Settings, Sparkles, SquareKanban, UsersRound, X,
 } from "lucide-react";
 import Link from "next/link";
 import BrandMark from "../../components/ui/BrandMark";
@@ -12,6 +12,7 @@ import { useEffect, useRef, useState } from "react";
 import { useAuth } from "../auth/components/AuthProvider";
 import useFocusTrap from "../../hooks/useFocusTrap";
 import WorkspaceAccountDropdown from "../workspace-home/components/WorkspaceAccountDropdown";
+import NavbarSearch from "./components/NavbarSearch";
 import styles from "./ProjectNavigation.module.css";
 
 
@@ -69,8 +70,6 @@ export default function ProjectNavigation({ workspace, project, workspaces, sect
     const notificationsHref = session?.isReal ? "/notifications" : "/workspace-home#notifications";
     const [sidebarOpen, setSidebarOpen] = useState(false);
     const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-    const [search, setSearch] = useState("");
-    const searchDialog = useRef(null);
     const pickerRef = useRef(null);
     const menuButtonRef = useRef(null);
     const sidebarRef = useRef(null);
@@ -88,9 +87,8 @@ export default function ProjectNavigation({ workspace, project, workspaces, sect
         ...(canViewControlTower ? { "Control Tower": `${overviewHref}?section=control-tower` } : {}),
     };
     const activeGroup = navigationGroups.find(({ items }) => items.some(([name]) => name === section));
-    const searchTerm = search.trim().toLocaleLowerCase();
-    const matchingSections = Object.entries(sectionLinks).filter(([name]) =>
-        [name, t(name)].some((label) => label.toLocaleLowerCase().includes(searchTerm)));
+    const sectionMeta = navigationGroups.flatMap(({ label, items }) =>
+        items.map(([name, Icon]) => ({ name, group: label, Icon })));
     const availableWorkspaces = workspaces.filter((item) => item.slug && (releasedLinks || item.status === "ACTIVE"));
 
     useEffect(() => {
@@ -220,22 +218,15 @@ export default function ProjectNavigation({ workspace, project, workspaces, sect
                 </nav>
 
                 <div className={styles.actions}>
-                    <button className={styles.iconButton} type="button" disabled={!releasedLinks}
-                        aria-label={t(releasedLinks ? "Find a project section" : "Search (not available yet)")}
-                        onClick={() => { setSearch(""); searchDialog.current.showModal(); }}>
-                        <Search size={18} aria-hidden="true" />
-                    </button>
-                    {releasedLinks && <dialog className={styles.searchDialog} ref={searchDialog} aria-labelledby="project-search-title">
-                        <div className={styles.searchHeading}>
-                            <h2 id="project-search-title">{t("Find a project section")}</h2>
-                            <button type="button" className="devsphere-button" onClick={() => searchDialog.current.close()}>{t("Close")}</button>
-                        </div>
-                        <input type="search" aria-label={t("Filter project sections")} autoFocus value={search}
-                            onChange={(event) => setSearch(event.target.value)} />
-                        <ul>{matchingSections.map(([sectionName, href]) => <li key={sectionName}><Link href={href}
-                                onClick={() => searchDialog.current.close()}>{t(sectionName)}</Link></li>)}</ul>
-                        {matchingSections.length === 0 && <p>{t("No sections match.")}</p>}
-                    </dialog>}
+                    <NavbarSearch
+                        workspace={workspace}
+                        project={project}
+                        workspaces={availableWorkspaces}
+                        section={section}
+                        sectionLinks={sectionLinks}
+                        sectionMeta={sectionMeta}
+                        releasedLinks={Boolean(releasedLinks)}
+                    />
                     <Link className={styles.iconButton} href={notificationsHref} aria-label={t("Notifications")}>
                         <Bell size={18} aria-hidden="true" />
                     </Link>

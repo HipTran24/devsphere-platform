@@ -15,49 +15,86 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * Resolves {@code (workspaceId, jobType)} to an active AI connection while enforcing
- * workspace {@link AiPrivacyPolicy}. Under {@code SELF_HOST_ONLY}, any cloud ({@code OPENAI})
- * route or fallback is strictly rejected with {@code 503 AI_UNAVAILABLE} prior to HTTP I/O.
+ * Resolves {@code (actor, workspaceId, projectId, jobType)} to an active AI connection:
+ * <ul>
+ *   <li>{@code WORKSPACE} mode: workspace-configured connection.</li>
+ *   <li>{@code AUTO} mode: active personal connection if selected, otherwise active System AI
+ *       (enforcing daily + 30-day quota), falling back to workspace connection if no System AI is active.</li>
+ *   <li>Under {@code SELF_HOST_ONLY}, cloud connections are strictly rejected prior to HTTP I/O.</li>
+ * </ul>
  */
 @Component
 public class AiTaskRouter {
+
+    public enum AiRouteSource { SYSTEM, PERSONAL, WORKSPACE }
 
     private static final String DEFAULT_CONNECTION_PLACEHOLDER = "default-ai-connection";
 
     private final AiConnectionConfigService configService;
     private final AiEndpointValidator endpointValidator;
     private final AiSecretCipher secretCipher;
-
     private final AiProviderSettings settings;
     private final ProjectAiPreferences preferences;
+    private final SystemAiService systemAiService;
+
+    public AiTaskRouter(AiConnectionConfigService configService, AiEndpointValidator endpointValidator,
+                        AiSecretCipher secretCipher, AiProviderSettings settings, ProjectAiPreferences preferences) {
+        this(configService, endpointValidator, secretCipher, settings, preferences, null);
+    }
 
     @Autowired
     public AiTaskRouter(AiConnectionConfigService configService, AiEndpointValidator endpointValidator,
-                        AiSecretCipher secretCipher, AiProviderSettings settings, ProjectAiPreferences preferences) {
+                        AiSecretCipher secretCipher, AiProviderSettings settings, ProjectAiPreferences preferences,
+                        SystemAiService systemAiService) {
         this.settings = settings;
         this.preferences = preferences;
         this.configService = configService;
         this.endpointValidator = endpointValidator;
         this.secretCipher = secretCipher;
+        this.systemAiService = systemAiService;
     }
 
     public ResolvedAiRoute resolveFor(UUID actor, UUID workspaceId, UUID projectId, AiJob.JobType jobType,
                                       String requestedConnectionId) {
         var mode = preferences.requireEnabled(actor, workspaceId, projectId);
         var config = configService.loadConfigRecord(workspaceId, false);
-        var personal = mode == ProjectAiPreferences.Mode.AUTO ? settings.personal(actor) : null;
-        if (personal == null) return resolveFromConfig(config, jobType, requestedConnectionId);
-        // Under self-host-only, users may only supply their own key for a workspace-approved destination.
-        if (config.privacyPolicy() == AiPrivacyPolicy.SELF_HOST_ONLY && (personal.provider().isCloud()
-                || config.connections().stream().noneMatch(c -> c.enabled() && !c.provider().isCloud()
-                        && c.baseUrl().equals(personal.baseUrl())))) {
-            throw new AiException(org.springframework.http.HttpStatus.FORBIDDEN, "AI_LOCAL_REQUIRED",
-                "Select the workspace provider in your project policy for self-hosted access.");
+        if (mode == ProjectAiPreferences.Mode.WORKSPACE) {
+            return resolveFromConfig(config, jobType, requestedConnectionId);
         }
-        var uri = endpointValidator.validatePersonal(personal.baseUrl(), personal.provider());
-        configService.requireAllowed(personal.provider(), uri.toString());
-        return new ResolvedAiRoute("personal", personal.provider(), uri.toString(), personal.model(),
-                secretCipher.decrypt(personal.encryptedCredential()), config.privacyPolicy(), true);
+
+        // AUTO mode: honor user's active personal connection if selected, otherwise default to System AI
+        var activePersonal = settings.activePersonal(actor);
+        if (activePersonal != null) {
+            var personal = activePersonal.connection();
+            // Under self-host-only, users may only supply their own key for a workspace-approved destination.
+            if (config.privacyPolicy() == AiPrivacyPolicy.SELF_HOST_ONLY && (personal.provider().isCloud()
+                    || config.connections().stream().noneMatch(c -> c.enabled() && !c.provider().isCloud()
+                            && c.baseUrl().equals(personal.baseUrl())))) {
+                throw new AiException(org.springframework.http.HttpStatus.FORBIDDEN, "AI_LOCAL_REQUIRED",
+                        "Select the workspace provider in your project policy for self-hosted access.");
+            }
+            var uri = endpointValidator.validatePersonal(personal.baseUrl(), personal.provider());
+            configService.requireAllowed(personal.provider(), uri.toString());
+            return new ResolvedAiRoute("personal", personal.provider(), uri.toString(), personal.model(),
+                    secretCipher.decrypt(personal.encryptedCredential()), config.privacyPolicy(), true,
+                    AiRouteSource.PERSONAL, activePersonal.connectionId(), personal.id());
+        }
+
+        // Default to platform System AI when Admin has an active provider configured
+        var systemProvider = systemAiService != null ? systemAiService.activeProvider() : null;
+        if (systemProvider != null) {
+            if (config.privacyPolicy() == AiPrivacyPolicy.SELF_HOST_ONLY && systemProvider.provider().isCloud()) {
+                return resolveFromConfig(config, jobType, requestedConnectionId);
+            }
+            systemAiService.requireQuotaAvailable(actor);
+            URI uri = endpointValidator.validate(systemProvider.baseUrl(), systemProvider.provider());
+            String decryptedKey = secretCipher.decrypt(systemProvider.encryptedCredential());
+            return new ResolvedAiRoute("system", systemProvider.provider(), uri.toString(), systemProvider.model(),
+                    decryptedKey, config.privacyPolicy(), false,
+                    AiRouteSource.SYSTEM, systemProvider.id(), systemProvider.name());
+        }
+
+        return resolveFromConfig(config, jobType, requestedConnectionId);
     }
 
     void requireUnchanged(ResolvedAiRoute route, UUID actor, UUID workspaceId, UUID projectId, AiJob.JobType type) {
@@ -115,7 +152,11 @@ public class AiTaskRouter {
                 validatedUri.toString(),
                 selected.model(),
                 decryptedApiKey,
-                policy, false
+                policy,
+                false,
+                AiRouteSource.WORKSPACE,
+                null,
+                selected.id()
         );
     }
 
@@ -129,8 +170,7 @@ public class AiTaskRouter {
 
         String routedId = routes != null ? routes.get(jobType.name()) : null;
         if (routedId != null && !routedId.isBlank()) {
-            StoredAiConnection routed = requireEligibleConnection(byId.get(routedId.trim()), routedId.trim(), policy);
-            return routed;
+            return requireEligibleConnection(byId.get(routedId.trim()), routedId.trim(), policy);
         }
 
         if (requestedConnectionId != null
@@ -178,11 +218,33 @@ public class AiTaskRouter {
             String baseUrl,
             String model,
             String apiKey,
-            AiPrivacyPolicy privacyPolicy, boolean personal
+            AiPrivacyPolicy privacyPolicy,
+            boolean personal,
+            AiRouteSource sourceType,
+            UUID sourceConnectionId,
+            String sourceName
     ) {
+        public ResolvedAiRoute(
+                String connectionId,
+                AiProviderType provider,
+                String baseUrl,
+                String model,
+                String apiKey,
+                AiPrivacyPolicy privacyPolicy,
+                boolean personal) {
+            this(connectionId, provider, baseUrl, model, apiKey, privacyPolicy, personal,
+                    personal ? AiRouteSource.PERSONAL : AiRouteSource.WORKSPACE, null, connectionId);
+        }
+
+        public boolean isSystem() {
+            return sourceType == AiRouteSource.SYSTEM;
+        }
+
         @Override
         public String toString() {
             return "ResolvedAiRoute[connectionId=" + connectionId
+                    + ", sourceType=" + sourceType
+                    + ", sourceName=" + sourceName
                     + ", provider=" + provider
                     + ", baseUrl=" + baseUrl
                     + ", model=" + model

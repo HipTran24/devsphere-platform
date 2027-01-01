@@ -51,7 +51,7 @@ public class AiJobController {
             @PathVariable UUID projectId,
             @Valid @RequestBody RunProjectAiRequest request) {
         var service = aiExecutionService == null ? null : aiExecutionService.getIfAvailable();
-        if (service == null) throw AiException.unavailable("Project AI is unavailable");
+        if (service == null) throw AiException.unavailable("Mi is unavailable");
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .body(service.runProjectAction(principal, workspaceId, projectId, request));
     }

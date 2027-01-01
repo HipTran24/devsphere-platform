@@ -15,9 +15,12 @@ import { apiFetch } from "../../lib/api-client";
 import useRefreshableResource from "../../hooks/useRefreshableResource";
 import { saveReportDownload } from "../project/tools/tools-api";
 import AdministrationAiProviders from "./AdministrationAiProviders";
+import AdministrationAiUsageLogs from "./AdministrationAiUsageLogs";
 import AdministrationOperations from "./AdministrationOperations";
 import AdministrationResources from "./AdministrationResources";
+import FileRetention from "./FileRetention";
 import AdministrationOverview from "./AdministrationOverview";
+import AdministrationSystemAi from "./AdministrationSystemAi";
 import DailyAuditChart from "./DailyAuditChart";
 import {
     DonutBreakdownChart,
@@ -312,6 +315,7 @@ function AiUsageSummaryView() {
 
     return (
         <div className={styles.stack}>
+            <AdministrationSystemAi />
             <AdministrationAiProviders />
             <ResourceState resource={data}>
                 {record && (
@@ -439,6 +443,7 @@ function AiUsageSummaryView() {
                     </>
                 )}
             </ResourceState>
+            <AdministrationAiUsageLogs />
         </div>
     );
 }
@@ -1142,7 +1147,7 @@ export default function Administration() {
                 </div>
 
                 {view === "Overview" ? <AdministrationOverview onNavigate={navigate} />
-                    : view === "Resources" ? <AdministrationResources />
+                    : view === "Resources" ? <div className={styles.stack}><FileRetention /><AdministrationResources /></div>
                     : view === "Users" || view === "Audit" ? <RecordList key={view} audit={view === "Audit"} userId={user.id} />
                     : view === "Operations" ? <OperationsSummaryView />
                     : view === "Webhooks" ? <WebhooksSummaryView />

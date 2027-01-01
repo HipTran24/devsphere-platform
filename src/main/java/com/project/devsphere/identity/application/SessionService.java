@@ -92,9 +92,14 @@ public class SessionService {
             UUID sessionId,
             String displayName,
             String systemRole,
-            String email) {
+            String email,
+            String avatarKey) {
         public Principal(UUID userId, UUID sessionId, String displayName, String systemRole) {
-            this(userId, sessionId, displayName, systemRole, null);
+            this(userId, sessionId, displayName, systemRole, null, null);
+        }
+
+        public Principal(UUID userId, UUID sessionId, String displayName, String systemRole, String email) {
+            this(userId, sessionId, displayName, systemRole, email, null);
         }
     }
 
@@ -457,7 +462,7 @@ public class SessionService {
 
         try {
             Principal principal = jdbcTemplate.queryForObject(
-                    "SELECT u.id AS user_id, s.id AS session_id, u.display_name, u.system_role, u.email " +
+                    "SELECT u.id AS user_id, s.id AS session_id, u.display_name, u.system_role, u.email, u.avatar_key " +
                             "FROM auth_sessions s " +
                             "JOIN users u ON u.id = s.user_id " +
                             "WHERE s.id = ? AND s.user_id = ? AND s.revoked_at IS NULL " +
@@ -467,7 +472,8 @@ public class SessionService {
                             UUID.fromString(rs.getString("session_id")),
                             rs.getString("display_name"),
                             rs.getString("system_role"),
-                            rs.getString("email")
+                            rs.getString("email"),
+                            rs.getString("avatar_key")
                     ),
                     sessionId,
                     userId,

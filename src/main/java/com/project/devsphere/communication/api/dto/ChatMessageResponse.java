@@ -1,6 +1,7 @@
 package com.project.devsphere.communication.api.dto;
 
 import com.project.devsphere.communication.domain.ChatMessage;
+import com.project.devsphere.storage.api.dto.ChatAttachmentMetadata;
 
 import java.time.Instant;
 import java.util.Arrays;
@@ -24,13 +25,25 @@ public record ChatMessageResponse(
         Long version,
         String senderDisplayName,
         String senderRole,
-        String senderPosition
+        String senderPosition,
+        String senderAvatarKey,
+        List<ChatAttachmentMetadata> attachments
 ) {
     public static ChatMessageResponse from(ChatMessage m) {
-        return from(m, null, null, null);
+        return from(m, null, null, null, null, List.of());
     }
 
     public static ChatMessageResponse from(ChatMessage m, String senderDisplayName, String senderRole, String senderPosition) {
+        return from(m, senderDisplayName, senderRole, senderPosition, null, List.of());
+    }
+
+    public static ChatMessageResponse from(
+            ChatMessage m,
+            String senderDisplayName,
+            String senderRole,
+            String senderPosition,
+            String senderAvatarKey,
+            List<ChatAttachmentMetadata> attachments) {
         return new ChatMessageResponse(
                 m.getId(),
                 m.getWorkspaceId(),
@@ -39,7 +52,7 @@ public record ChatMessageResponse(
                 m.getSenderId(),
                 m.getSenderKind(),
                 m.getReplyToId(),
-                m.getBody(),
+                m.getDeletedAt() != null ? "" : m.getBody(),
                 m.getMentions() != null ? Arrays.asList(m.getMentions()) : List.of(),
                 m.getSentAt(),
                 m.getEditedAt(),
@@ -48,7 +61,9 @@ public record ChatMessageResponse(
                 m.getVersion(),
                 senderDisplayName,
                 senderRole,
-                senderPosition
+                senderPosition,
+                senderAvatarKey,
+                m.getDeletedAt() != null || attachments == null ? List.of() : attachments
         );
     }
 }

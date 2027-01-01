@@ -96,7 +96,8 @@ function RealProjectPage({ slug, section, user, projectSelection, linkedTaskId, 
     if (isProjectCreator && project && section === "AI Assistant" && (!roles.length || isClientOnly)) {
         return <div className={workspaceStyles.workspaceHome}>
             <WorkspaceHomeNavbar onSetupPage />
-            <ProjectAIAssistant workspaceId={workspace.id} projectId={project.id} project={project} currentUserName={user.displayName} />
+            <ProjectAIAssistant workspaceId={workspace.id} projectId={project.id} project={project}
+                userId={user.id} currentUserName={user.displayName} currentUserAvatarKey={user.avatarKey} />
         </div>;
     }
     if (isOwner && section === "Workspace members" && (!project || !roles.length || isClientOnly)) {
@@ -121,6 +122,7 @@ function RealProjectPage({ slug, section, user, projectSelection, linkedTaskId, 
         ...member,
         displayName: profiles.get(member.userId)?.displayName ?? member.displayName,
         email: profiles.get(member.userId)?.email ?? member.email,
+        avatarKey: profiles.get(member.userId)?.avatarKey ?? member.avatarKey ?? null,
     }));
     const tools = { workspaceId: workspace.id, projectId: project.id, workspace,
         userId: user.id, roles, project, members, slug };
@@ -147,6 +149,7 @@ function RealProjectPage({ slug, section, user, projectSelection, linkedTaskId, 
                             projectId={project.id}
                             userId={user.id}
                             currentUserName={user.displayName}
+                            currentUserAvatarKey={user.avatarKey}
                             roles={roles}
                             requestedChannel={projectSelection?.channel}
                         />
@@ -215,10 +218,11 @@ function RealProjectPage({ slug, section, user, projectSelection, linkedTaskId, 
                 <ProjectReports {...tools} />
             ) : section === "AI Assistant" && isProjectCreator ? (
                 <ProjectAIAssistant workspaceId={workspace.id} projectId={project.id} project={project}
-                    currentUserName={user.displayName} sectionLinks={sectionLinks} />
+                    userId={user.id} currentUserName={user.displayName} currentUserAvatarKey={user.avatarKey}
+                    sectionLinks={sectionLinks} />
             ) : section === "Chat" ? (
-                <ProjectChat {...tools} currentUserName={user.displayName} currentPosition={currentPosition}
-                    onSpecialtyChange={retry} requestedChannel={projectSelection?.channel}
+                <ProjectChat {...tools} currentUserName={user.displayName} currentUserAvatarKey={user.avatarKey}
+                    currentPosition={currentPosition} onSpecialtyChange={retry} requestedChannel={projectSelection?.channel}
                     aiAssistantHref={sectionLinks["AI Assistant"]} />
             ) : section === "Client portal" && sectionLinks[section] ? (
                 <ClientPortal {...tools} chatHref={sectionLinks.Chat} projectHref={projectHref} />

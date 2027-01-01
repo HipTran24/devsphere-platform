@@ -146,7 +146,7 @@ public class AiJobService {
                 .orElseThrow(() -> AiException.notFound("AI Job not found: " + jobId));
 
         if (!ProjectAiAction.readable(job, scope)) throw AiException.notFound("AI job not found");
-        return AiJobResponse.from(job);
+        return AiJobResponse.from(job, principal.userId());
     }
 
     @Transactional(readOnly = true)
@@ -161,7 +161,7 @@ public class AiJobService {
         return aiJobRepository.findAllByProjectId(projectId, PageRequest.of(0, 100, Sort.by(Sort.Direction.DESC, "createdAt")))
                 .stream()
                 .filter(job -> ProjectAiAction.readable(job, scope))
-                .map(AiJobResponse::from)
+                .map(job -> AiJobResponse.from(job, principal.userId()))
                 .toList();
     }
 

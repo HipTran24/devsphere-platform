@@ -8,6 +8,7 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -19,11 +20,17 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
 
+import java.io.IOException;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -71,6 +78,30 @@ public class UserProfileController {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(userProfileService.updateMyProfile(principal, command));
+    }
+
+    @PostMapping(path = "/avatar", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<UserProfileService.UserProfileResponse> uploadAvatar(
+            @AuthenticationPrincipal SessionService.Principal principal,
+            @RequestParam("file") MultipartFile file) {
+        if (file == null || file.isEmpty()) {
+            throw OAuthException.validationFailed("Choose an image file to upload.");
+        }
+        try {
+            return ResponseEntity.ok()
+                    .cacheControl(CacheControl.noStore())
+                    .body(userProfileService.uploadMyAvatar(principal, file.getBytes()));
+        } catch (IOException ex) {
+            throw OAuthException.validationFailed("Could not read uploaded avatar image.");
+        }
+    }
+
+    @DeleteMapping("/avatar")
+    public ResponseEntity<UserProfileService.UserProfileResponse> deleteAvatar(
+            @AuthenticationPrincipal SessionService.Principal principal) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(userProfileService.deleteMyAvatar(principal));
     }
 
     @GetMapping("/sessions")
@@ -130,13 +161,24 @@ public class UserProfileController {
     @ExceptionHandler({
             MethodArgumentNotValidException.class,
             HttpMessageNotReadableException.class,
-            MethodArgumentTypeMismatchException.class
+            MethodArgumentTypeMismatchException.class,
+            MissingServletRequestPartException.class
     })
     public ResponseEntity<ProblemDetail> handleValidationExceptions() {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "Invalid request.");
         problem.setTitle(HttpStatus.BAD_REQUEST.getReasonPhrase());
         problem.setProperty("code", "VALIDATION_FAILED");
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .cacheControl(CacheControl.noStore())
+                .body(problem);
+    }
+
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<ProblemDetail> handleMaxUploadSize() {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.PAYLOAD_TOO_LARGE, "Avatar image must be 5 MB or smaller.");
+        problem.setTitle("Payload Too Large");
+        problem.setProperty("code", "FILE_TOO_LARGE");
+        return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE)
                 .cacheControl(CacheControl.noStore())
                 .body(problem);
     }

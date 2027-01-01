@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Production PostgreSQL automated restore and integrity verification script.
 # Decrypts an AES-256 encrypted dump, verifies SHA-256 integrity, creates an isolated
-# temporary database, performs full restore, and verifies the V010 through V022 schema,
+# temporary database, performs full restore, and verifies the V010 through V027 schema,
 # measures Recovery Time Objective (RTO), and cleans up all temporary resources.
 #
 # Usage:
@@ -136,13 +136,13 @@ fi
 # Integrity Checks
 log "Running schema and data integrity checks on ${VERIFY_DB}..."
 
-SCHEMA_QUERY="SELECT count(*) || ':' || count(*) FILTER (WHERE table_name = 'project_invitations') || ':' || count(*) FILTER (WHERE table_name IN ('project_ai_access', 'project_ai_roadmaps', 'project_ai_roadmap_proposals')) || ':' || count(*) FILTER (WHERE table_name IN ('ai_provider_policy','user_ai_connections','project_ai_preferences')) || ':' || count(*) FILTER (WHERE table_name IN ('ai_source_scans','ai_source_heads','ai_source_graphs')) FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name <> 'flyway_schema_history';"
+SCHEMA_QUERY="SELECT count(*) || ':' || count(*) FILTER (WHERE table_name = 'project_invitations') || ':' || count(*) FILTER (WHERE table_name IN ('project_ai_access', 'project_ai_roadmaps', 'project_ai_roadmap_proposals')) || ':' || count(*) FILTER (WHERE table_name IN ('ai_provider_policy','user_ai_connections','project_ai_preferences')) || ':' || count(*) FILTER (WHERE table_name IN ('ai_source_scans','ai_source_heads','ai_source_graphs')) || ':' || count(*) FILTER (WHERE table_name IN ('system_ai_providers','system_ai_quota_config','user_system_ai_quotas','user_ai_preferences')) || ':' || count(*) FILTER (WHERE table_name IN ('user_avatars','attachment_blobs')) || ':' || count(*) FILTER (WHERE table_name IN ('board_workflows','board_ai_checks')) || ':' || count(*) FILTER (WHERE table_name='project_file_retention') FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name <> 'flyway_schema_history';"
 if [[ "${PG_MODE}" == "local" ]]; then
   SCHEMA_STATUS="$(PGPASSWORD="${PGPASSWORD}" psql -h "${PGHOST}" -p "${PGPORT}" -U "${DB_USER}" -d "${VERIFY_DB}" -t -A -c "${SCHEMA_QUERY}")"
 else
   SCHEMA_STATUS="$(docker exec -i -e PGPASSWORD "${PG_CONTAINER}" psql -U "${DB_USER}" -d "${VERIFY_DB}" -t -A -c "${SCHEMA_QUERY}")"
 fi
-IFS=':' read -r TABLE_COUNT INVITATION_TABLE_COUNT AI_TABLE_COUNT PROVIDER_TABLE_COUNT INDEX_TABLE_COUNT <<< "${SCHEMA_STATUS}"
+IFS=':' read -r TABLE_COUNT INVITATION_TABLE_COUNT AI_TABLE_COUNT PROVIDER_TABLE_COUNT INDEX_TABLE_COUNT SYSTEM_AI_TABLE_COUNT CHAT_AVATAR_TABLE_COUNT BOARD_TABLE_COUNT RETENTION_COUNT <<< "${SCHEMA_STATUS}"
 log "Restored base tables in public schema (excluding Flyway history): ${TABLE_COUNT}"
 
 FLYWAY_QUERY="SELECT version || ':' || success FROM flyway_schema_history ORDER BY installed_rank DESC LIMIT 1;"
@@ -190,8 +190,28 @@ case "${FLYWAY_STATUS}" in
     [[ "${INVITATION_TABLE_COUNT}" == "1" && "${AI_TABLE_COUNT}" == "3" && "${PROVIDER_TABLE_COUNT}" == "3" ]] || die "Restore verification FAILED: missing project invitations or AI tables"
     log "Verified public.project_invitations and all three project AI tables plus AI provider controls and all three repository index tables"
     ;;
+  023:t|023:true|23:t|23:true)
+    [[ "${TABLE_COUNT}" == "50" && "${SYSTEM_AI_TABLE_COUNT}" == "4" ]] || die "Restore verification FAILED: V023 requires 50 tables including all four System AI and dual-connection tables"
+    [[ "${INVITATION_TABLE_COUNT}" == "1" && "${AI_TABLE_COUNT}" == "3" && "${PROVIDER_TABLE_COUNT}" == "3" && "${INDEX_TABLE_COUNT}" == "3" ]] || die "Restore verification FAILED: missing project invitations, AI, or repository index tables"
+    log "Verified public.project_invitations and all three project AI tables plus AI provider controls, all three repository index tables, and all four System AI tables"
+    ;;
+  024:t|024:true|24:t|24:true|025:t|025:true|25:t|25:true)
+    [[ "${TABLE_COUNT}" == "52" && "${CHAT_AVATAR_TABLE_COUNT}" == "2" ]] || die "Restore verification FAILED: V024/V025 requires 52 tables including user_avatars and attachment_blobs"
+    [[ "${INVITATION_TABLE_COUNT}" == "1" && "${AI_TABLE_COUNT}" == "3" && "${PROVIDER_TABLE_COUNT}" == "3" && "${INDEX_TABLE_COUNT}" == "3" && "${SYSTEM_AI_TABLE_COUNT}" == "4" ]] || die "Restore verification FAILED: missing project invitations, AI, repository index, or System AI tables"
+    log "Verified public.project_invitations and all three project AI tables plus AI provider controls, all three repository index tables, all four System AI tables, and user_avatars/attachment_blobs"
+    ;;
+  026:t|026:true|26:t|26:true)
+    [[ "${TABLE_COUNT}" == "54" && "${BOARD_TABLE_COUNT}" == "2" && "${CHAT_AVATAR_TABLE_COUNT}" == "2" ]] || die "Restore verification FAILED: V026 requires 54 tables including board_workflows, board_ai_checks, user_avatars and attachment_blobs"
+    [[ "${INVITATION_TABLE_COUNT}" == "1" && "${AI_TABLE_COUNT}" == "3" && "${PROVIDER_TABLE_COUNT}" == "3" && "${INDEX_TABLE_COUNT}" == "3" && "${SYSTEM_AI_TABLE_COUNT}" == "4" ]] || die "Restore verification FAILED: missing project invitations, AI, repository index, or System AI tables"
+    log "Verified public.project_invitations and all three project AI tables plus AI provider controls, all three repository index tables, all four System AI tables, and user_avatars/attachment_blobs"
+    ;;
+  027:t|027:true|27:t|27:true)
+    [[ "${TABLE_COUNT}" == "55" && "${RETENTION_COUNT}" == "1" && "${BOARD_TABLE_COUNT}" == "2" && "${CHAT_AVATAR_TABLE_COUNT}" == "2" ]] || die "Restore verification FAILED: V027 requires 55 tables including board_workflows, board_ai_checks, user_avatars and attachment_blobs"
+    [[ "${INVITATION_TABLE_COUNT}" == "1" && "${AI_TABLE_COUNT}" == "3" && "${PROVIDER_TABLE_COUNT}" == "3" && "${INDEX_TABLE_COUNT}" == "3" && "${SYSTEM_AI_TABLE_COUNT}" == "4" ]] || die "Restore verification FAILED: missing project invitations, AI, repository index, or System AI tables"
+    log "Verified public.project_invitations and all three project AI tables plus AI provider controls, all three repository index tables, all four System AI tables, and user_avatars/attachment_blobs"
+    ;;
   *)
-    die "Restore verification FAILED: Expected successful Flyway V010 through V022 (found ${FLYWAY_STATUS})"
+    die "Restore verification FAILED: Expected successful Flyway V010 through V027 (found ${FLYWAY_STATUS})"
     ;;
 esac
 

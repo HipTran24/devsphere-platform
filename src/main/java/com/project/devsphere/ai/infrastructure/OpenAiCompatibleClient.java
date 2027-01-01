@@ -268,7 +268,12 @@ public class OpenAiCompatibleClient {
             switch (request.provider()) {
                 case GEMINI -> post.setHeader("x-goog-api-key", key);
                 case CLAUDE -> post.setHeader("x-api-key", key);
-                default -> post.setHeader("Authorization", "Bearer " + key);
+                default -> {
+                    post.setHeader("Authorization", "Bearer " + key);
+                    if (isOllamaChatEndpoint(base, request.provider())) {
+                        post.setHeader("x-api-key", key);
+                    }
+                }
             }
         }
         try {
@@ -281,6 +286,9 @@ public class OpenAiCompatibleClient {
     }
 
     private static URI buildEndpoint(URI base, CompletionRequest request) {
+        if (isOllamaChatEndpoint(base, request.provider())) {
+            return base;
+        }
         String path = base.getRawPath();
         String suffix = switch (request.provider()) {
             case CODEX -> "/responses";
@@ -291,6 +299,14 @@ public class OpenAiCompatibleClient {
             case DEEPSEEK, OPENAI, VLLM_SELF_HOST -> path.endsWith("/v1") ? "/chat/completions" : "/v1/chat/completions";
         };
         return URI.create(base + suffix);
+    }
+
+    private static boolean isOllamaChatEndpoint(URI base, AiProviderType provider) {
+        if (provider != AiProviderType.VLLM_SELF_HOST && provider != AiProviderType.CUSTOM) {
+            return false;
+        }
+        String path = base.getRawPath();
+        return path != null && path.endsWith("/api/chat");
     }
 
     private static String geminiModelId(String model) {
@@ -329,12 +345,19 @@ public class OpenAiCompatibleClient {
             }
             case DEEPSEEK, OPENAI, VLLM_SELF_HOST, CUSTOM -> {
                 body.put("messages", chatMessages(request.messages()));
-                body.put("response_format", Map.of("type", "json_object"));
-                if (request.provider() == AiProviderType.DEEPSEEK
-                        || ("api.deepseek.com".equalsIgnoreCase(base.getHost()) && "deepseek-flash".equals(request.model()))) {
-                    body.put("thinking", Map.of("type", "disabled"));
+                if (isOllamaChatEndpoint(base, request.provider())) {
+                    body.put("stream", false);
+                    body.put("think", false);
+                    body.put("format", "json");
+                    body.put("options", Map.of("temperature", temperature));
+                } else {
+                    body.put("response_format", Map.of("type", "json_object"));
+                    if (request.provider() == AiProviderType.DEEPSEEK
+                            || ("api.deepseek.com".equalsIgnoreCase(base.getHost()) && "deepseek-flash".equals(request.model()))) {
+                        body.put("thinking", Map.of("type", "disabled"));
+                    }
+                    body.put("temperature", temperature);
                 }
-                body.put("temperature", temperature);
             }
         }
         return body;
@@ -438,8 +461,20 @@ public class OpenAiCompatibleClient {
                     tokenCount(usage, "input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"),
                     parseNonNegativeInt(usage.path("output_tokens")));
             case DEEPSEEK, OPENAI, VLLM_SELF_HOST, CUSTOM -> {
-                JsonNode message = root.path("choices").path(0).path("message");
-                yield new ProviderResponse(message.path("content").asText(""),
+                JsonNode choices = root.path("choices");
+                if (choices.isArray() && !choices.isEmpty()) {
+                    JsonNode message = choices.path(0).path("message");
+                    yield new ProviderResponse(message.path("content").asText(""),
+                            parseNonNegativeInt(usage.path("prompt_tokens")), parseNonNegativeInt(usage.path("completion_tokens")));
+                }
+                JsonNode ollamaMessage = root.path("message");
+                if ((provider == AiProviderType.VLLM_SELF_HOST || provider == AiProviderType.CUSTOM)
+                        && ollamaMessage.isObject()) {
+                    yield new ProviderResponse(ollamaMessage.path("content").asText(""),
+                            parseNonNegativeInt(root.path("prompt_eval_count")),
+                            parseNonNegativeInt(root.path("eval_count")));
+                }
+                yield new ProviderResponse("",
                         parseNonNegativeInt(usage.path("prompt_tokens")), parseNonNegativeInt(usage.path("completion_tokens")));
             }
         };

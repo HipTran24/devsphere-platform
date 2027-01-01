@@ -43,6 +43,13 @@ public record AiJobResponse(
     }
 
     public static AiJobResponse from(AiJob job) {
+        return from(job, null);
+    }
+
+    public static AiJobResponse from(AiJob job, UUID viewer) {
+        var route = job.getRouteSnapshot();
+        boolean personal = viewer != null && viewer.equals(job.getRequestedBy())
+                && route != null && "PERSONAL".equals(route.get("sourceType"));
         return new AiJobResponse(
                 job.getId(),
                 job.getWorkspaceId(),
@@ -50,9 +57,9 @@ public record AiJobResponse(
                 job.getRequestedBy(),
                 job.getJobType() != null ? job.getJobType().name() : null,
                 job.getStatus() != null ? job.getStatus().name() : null,
-                job.getModelName(),
-                job.getConnectionId(),
-                job.getRouteSnapshot(),
+                personal ? job.getModelName() : null,
+                personal ? job.getConnectionId() : null,
+                personal ? route : Map.of("schemaVersion", 1),
                 job.getPromptVersion(),
                 job.getOutputSchemaVersion(),
                 job.getInputRefs(),
@@ -60,7 +67,7 @@ public record AiJobResponse(
                 job.getValidationStatus() != null ? job.getValidationStatus().name() : null,
                 job.getValidationReport(),
                 job.getValidationAttempts() != null ? job.getValidationAttempts().intValue() : 0,
-                job.getValidatedByModel(),
+                personal ? job.getValidatedByModel() : null,
                 job.getTokensIn(),
                 job.getTokensOut(),
                 job.getErrorCode(),

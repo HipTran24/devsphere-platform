@@ -1,6 +1,7 @@
 package com.project.devsphere.communication.application;
 
 import com.project.devsphere.ai.application.AiExecutionService;
+import com.project.devsphere.communication.api.dto.ChatChannelMemberDetailsResponse;
 import com.project.devsphere.communication.api.dto.ChatMessageResponse;
 import com.project.devsphere.communication.domain.ChatChannel;
 import com.project.devsphere.communication.domain.ChatChannelMember;
@@ -14,6 +15,8 @@ import com.project.devsphere.identity.application.SessionService;
 import com.project.devsphere.identity.domain.ProjectRole;
 import com.project.devsphere.notification.application.NotificationService;
 import com.project.devsphere.realtime.application.RealtimeEventPublisher;
+import com.project.devsphere.storage.api.dto.ChatAttachmentMetadata;
+import com.project.devsphere.storage.domain.Attachment;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -27,7 +30,9 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -281,6 +286,186 @@ public class ChatService {
         return chatChannelMemberRepository.save(member);
     }
 
+    @Transactional(readOnly = true)
+    public List<ChatChannelMemberDetailsResponse> listChannelMembers(
+            SessionService.Principal principal,
+            UUID workspaceId,
+            UUID projectId,
+            UUID channelId) {
+
+        ProjectScope scope = accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+        ChatChannel channel = chatChannelRepository.findByIdAndWorkspaceIdAndProjectId(channelId, workspaceId, projectId)
+                .orElseThrow(() -> ChatException.channelNotFound("Chat channel not found: " + channelId));
+        requireChannelAccess(scope, channel.getType(), false);
+
+        boolean isCallerMember = chatChannelMemberRepository.existsByChannelIdAndUserId(channelId, principal.userId());
+        if (!scope.hasRole(ProjectRole.PM) && !isCallerMember) {
+            throw ChatException.notChannelMember("Caller is not an active channel member");
+        }
+
+        List<ChatChannelMember> channelMembers = chatChannelMemberRepository.findByChannelIdOrderByJoinedAtAsc(channelId);
+        if (channelMembers.isEmpty()) {
+            return List.of();
+        }
+        List<UUID> memberUserIds = channelMembers.stream().map(ChatChannelMember::getUserId).distinct().toList();
+        Map<UUID, SenderProfile> profiles = resolveSenderProfiles(projectId, memberUserIds);
+
+        return channelMembers.stream()
+                .map(cm -> {
+                    SenderProfile profile = profiles.get(cm.getUserId());
+                    return new ChatChannelMemberDetailsResponse(
+                            cm.getUserId(),
+                            profile == null ? null : profile.displayName(),
+                            profile == null ? null : profile.email(),
+                            profile == null ? null : profile.avatarKey(),
+                            profile == null ? null : profile.role(),
+                            profile == null ? null : profile.position(),
+                            cm.getJoinedAt(),
+                            Objects.equals(channel.getCreatedBy(), cm.getUserId())
+                    );
+                })
+                .toList();
+    }
+
+    @Transactional
+    public void removeMember(
+            SessionService.Principal principal,
+            UUID workspaceId,
+            UUID projectId,
+            UUID channelId,
+            UUID targetUserId) {
+
+        if (targetUserId == null) {
+            throw ChatException.validationFailed("userId must not be null");
+        }
+
+        ProjectScope scope = accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+        ChatChannel channel = chatChannelRepository.findByIdAndWorkspaceIdAndProjectId(channelId, workspaceId, projectId)
+                .orElseThrow(() -> ChatException.channelNotFound("Chat channel not found: " + channelId));
+        requireChannelAccess(scope, channel.getType(), true);
+        requireClientChannelManager(scope, channel.getType());
+
+        boolean isSelf = principal.userId().equals(targetUserId);
+        boolean isPm = scope.hasRole(ProjectRole.PM);
+        boolean isCreator = Objects.equals(channel.getCreatedBy(), principal.userId());
+        boolean isCallerMember = chatChannelMemberRepository.existsByChannelIdAndUserId(channelId, principal.userId());
+
+        if (!isPm && !isSelf && !(isCreator && isCallerMember)) {
+            throw ChatException.accessDenied("Only the project manager, channel creator, or the member themselves can remove a member.");
+        }
+
+        ChatChannelMember targetMember = chatChannelMemberRepository.findByChannelIdAndUserId(channelId, targetUserId)
+                .orElseThrow(() -> ChatException.notChannelMember("Target user is not a member of this channel: " + targetUserId));
+
+        List<ChatChannelMember> currentMembers = chatChannelMemberRepository.findByChannelIdOrderByJoinedAtAsc(channelId);
+        if (currentMembers.size() <= 1) {
+            throw ChatException.validationFailed("Cannot remove the last member of a channel. Delete the channel instead.");
+        }
+
+        jdbcTemplate.queryForObject("SELECT set_config('devsphere.actor_id', ?, true)", String.class, principal.userId().toString());
+        jdbcTemplate.update(
+                "DELETE FROM chat_channel_members WHERE id = ? AND channel_id = ? AND workspace_id = ?",
+                targetMember.getId(), channelId, workspaceId);
+
+        RealtimeEventPublisher publisher = realtimeEventPublisher == null ? null : realtimeEventPublisher.getIfAvailable();
+        if (publisher != null) {
+            publisher.publishChatEvent(workspaceId, projectId, channelId,
+                    RealtimeEventPublisher.EVENT_CHAT_CHANNEL_UPDATED,
+                    Map.of("channelId", channelId, "removedUserId", targetUserId));
+        }
+    }
+
+    @Transactional
+    public void deleteChannel(
+            SessionService.Principal principal,
+            UUID workspaceId,
+            UUID projectId,
+            UUID channelId) {
+
+        ProjectScope scope = accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+        ChatChannel channel = chatChannelRepository.findByIdAndWorkspaceIdAndProjectId(channelId, workspaceId, projectId)
+                .orElseThrow(() -> ChatException.channelNotFound("Chat channel not found: " + channelId));
+        requireChannelAccess(scope, channel.getType(), true);
+        requireClientChannelManager(scope, channel.getType());
+
+        boolean isPm = scope.hasRole(ProjectRole.PM);
+        boolean isCreator = Objects.equals(channel.getCreatedBy(), principal.userId());
+        boolean isCallerMember = chatChannelMemberRepository.existsByChannelIdAndUserId(channelId, principal.userId());
+        if (!isPm && !(isCreator && isCallerMember)) {
+            throw ChatException.accessDenied("Only the project manager or channel creator can delete this channel.");
+        }
+
+        jdbcTemplate.queryForObject("SELECT set_config('devsphere.actor_id', ?, true)", String.class, principal.userId().toString());
+        // Clear self-referencing replies first, then cascade attachments -> messages -> members -> channel
+        jdbcTemplate.update("UPDATE chat_messages SET reply_to_id = NULL WHERE channel_id = ? AND reply_to_id IS NOT NULL", channelId);
+        jdbcTemplate.update("""
+                DELETE FROM attachments
+                WHERE workspace_id = ? AND project_id = ?
+                  AND chat_message_id IN (SELECT id FROM chat_messages WHERE channel_id = ?)
+                """, workspaceId, projectId, channelId);
+        jdbcTemplate.update("DELETE FROM chat_messages WHERE channel_id = ?", channelId);
+        jdbcTemplate.update("DELETE FROM chat_channel_members WHERE channel_id = ?", channelId);
+        jdbcTemplate.update("DELETE FROM chat_channels WHERE id = ? AND workspace_id = ? AND project_id = ?",
+                channelId, workspaceId, projectId);
+    }
+
+    @Transactional
+    public ChatMessage deleteMessage(
+            SessionService.Principal principal,
+            UUID workspaceId,
+            UUID projectId,
+            UUID channelId,
+            UUID messageId) {
+
+        ProjectScope scope = accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+        ChatChannel channel = chatChannelRepository.findByIdAndWorkspaceIdAndProjectId(channelId, workspaceId, projectId)
+                .orElseThrow(() -> ChatException.channelNotFound("Chat channel not found: " + channelId));
+        requireChannelAccess(scope, channel.getType(), true);
+
+        boolean isPm = scope.hasRole(ProjectRole.PM);
+        boolean isCallerMember = chatChannelMemberRepository.existsByChannelIdAndUserId(channelId, principal.userId());
+        if (!isPm && !isCallerMember) {
+            throw ChatException.notChannelMember("Caller is not an active channel member");
+        }
+
+        ChatMessage message = chatMessageRepository.findByIdAndChannelId(messageId, channelId)
+                .filter(m -> Objects.equals(workspaceId, m.getWorkspaceId()) && Objects.equals(projectId, m.getProjectId()))
+                .orElseThrow(() -> ChatException.messageNotFound("Chat message not found: " + messageId));
+
+        boolean isAuthor = message.getSenderKind() == ChatMessage.SenderKind.USER
+                && Objects.equals(message.getSenderId(), principal.userId());
+        boolean isCreator = Objects.equals(channel.getCreatedBy(), principal.userId());
+        if (!isAuthor && !isPm && !isCreator) {
+            throw ChatException.accessDenied("Only the message author, channel creator, or project manager can delete this message.");
+        }
+
+        if (message.getDeletedAt() == null) {
+            jdbcTemplate.queryForObject("SELECT set_config('devsphere.actor_id', ?, true)", String.class, principal.userId().toString());
+            message.setDeletedAt(Instant.now());
+            message = chatMessageRepository.save(message);
+            jdbcTemplate.update("""
+                    DELETE FROM attachment_blobs
+                    WHERE attachment_id IN (
+                        SELECT id FROM attachments
+                        WHERE workspace_id = ? AND project_id = ? AND chat_message_id = ? AND kind = 'CHAT_FILE'
+                    )
+                    """, workspaceId, projectId, messageId);
+            jdbcTemplate.update("""
+                    UPDATE attachments SET deleted_at = now()
+                    WHERE workspace_id = ? AND project_id = ? AND chat_message_id = ?
+                      AND kind = 'CHAT_FILE' AND deleted_at IS NULL
+                    """, workspaceId, projectId, messageId);
+
+            RealtimeEventPublisher publisher = realtimeEventPublisher == null ? null : realtimeEventPublisher.getIfAvailable();
+            if (publisher != null) {
+                publisher.publishChatEvent(workspaceId, projectId, channelId,
+                        RealtimeEventPublisher.EVENT_CHAT_MESSAGE_DELETED,
+                        toMessageResponse(projectId, message, principal.userId()));
+            }
+        }
+        return message;
+    }
+
     public ChatMessage sendMessage(
             SessionService.Principal principal,
             UUID workspaceId,
@@ -444,21 +629,37 @@ public class ChatService {
         return chatMessageRepository.findByChannelIdOrderBySentAtAsc(channelId, pageable);
     }
 
-    private record SenderProfile(String displayName, String role, String position) {}
+    private record SenderProfile(String displayName, String email, String avatarKey, String role, String position) {}
 
     public ChatMessageResponse toMessageResponse(UUID projectId, ChatMessage message) {
+        return toMessageResponse(projectId, message, null);
+    }
+
+    public ChatMessageResponse toMessageResponse(UUID projectId, ChatMessage message, UUID viewerUserId) {
         if (message == null) return null;
-        return toMessageResponses(projectId, List.of(message)).get(0);
+        return toMessageResponses(projectId, List.of(message), viewerUserId).get(0);
     }
 
     public List<ChatMessageResponse> toMessageResponses(UUID projectId, List<ChatMessage> messages) {
+        return toMessageResponses(projectId, messages, null);
+    }
+
+    public List<ChatMessageResponse> toMessageResponses(UUID projectId, List<ChatMessage> messages, UUID viewerUserId) {
         if (messages == null || messages.isEmpty()) return List.of();
         List<UUID> senderIds = messages.stream()
                 .map(ChatMessage::getSenderId)
                 .filter(Objects::nonNull)
                 .distinct()
                 .toList();
+        List<UUID> liveMessageIds = messages.stream()
+                .filter(m -> m.getDeletedAt() == null && m.getId() != null)
+                .map(ChatMessage::getId)
+                .distinct()
+                .toList();
+        UUID workspaceId = messages.get(0).getWorkspaceId();
         Map<UUID, SenderProfile> profiles = resolveSenderProfiles(projectId, senderIds);
+        Map<UUID, List<ChatAttachmentMetadata>> attachmentsByMessage =
+                loadMessageAttachments(workspaceId, projectId, liveMessageIds, viewerUserId);
         return messages.stream()
                 .map(m -> {
                     SenderProfile profile = m.getSenderId() == null ? null : profiles.get(m.getSenderId());
@@ -466,10 +667,54 @@ public class ChatService {
                             m,
                             profile == null ? null : profile.displayName(),
                             profile == null ? null : profile.role(),
-                            profile == null ? null : profile.position()
+                            profile == null ? null : profile.position(),
+                            profile == null ? null : profile.avatarKey(),
+                            m.getId() == null ? List.of() : attachmentsByMessage.getOrDefault(m.getId(), List.of())
                     );
                 })
                 .toList();
+    }
+
+    private Map<UUID, List<ChatAttachmentMetadata>> loadMessageAttachments(
+            UUID workspaceId, UUID projectId, List<UUID> messageIds, UUID viewerUserId) {
+        if (workspaceId == null || projectId == null || messageIds == null || messageIds.isEmpty() || jdbcTemplate == null) {
+            return Map.of();
+        }
+        String placeholders = messageIds.stream().map(id -> "?").collect(Collectors.joining(","));
+        String visibilityFilter = viewerUserId != null
+                ? "AND (scan_status = 'CLEAN' OR uploaded_by = ?)"
+                : "AND scan_status = 'CLEAN'";
+        String sql = """
+                SELECT id, chat_message_id, filename, content_type, file_size, scan_status
+                FROM attachments
+                WHERE workspace_id = ? AND project_id = ? AND chat_message_id IN (%s)
+                  AND kind = 'CHAT_FILE' AND deleted_at IS NULL
+                  %s
+                ORDER BY created_at ASC, id ASC
+                """.formatted(placeholders, visibilityFilter);
+        Object[] params = new Object[(viewerUserId != null ? 3 : 2) + messageIds.size()];
+        params[0] = workspaceId;
+        params[1] = projectId;
+        for (int i = 0; i < messageIds.size(); i++) {
+            params[2 + i] = messageIds.get(i);
+        }
+        if (viewerUserId != null) {
+            params[2 + messageIds.size()] = viewerUserId;
+        }
+
+        Map<UUID, List<ChatAttachmentMetadata>> result = new LinkedHashMap<>();
+        jdbcTemplate.query(sql, rs -> {
+            UUID msgId = rs.getObject("chat_message_id", UUID.class);
+            ChatAttachmentMetadata meta = new ChatAttachmentMetadata(
+                    rs.getObject("id", UUID.class),
+                    rs.getString("filename"),
+                    rs.getString("content_type"),
+                    rs.getLong("file_size"),
+                    Attachment.ScanStatus.valueOf(rs.getString("scan_status"))
+            );
+            result.computeIfAbsent(msgId, ignored -> new ArrayList<>()).add(meta);
+        }, params);
+        return result;
     }
 
     private Map<UUID, SenderProfile> resolveSenderProfiles(UUID projectId, List<UUID> senderIds) {
@@ -478,7 +723,7 @@ public class ChatService {
         }
         String placeholders = senderIds.stream().map(id -> "?").collect(Collectors.joining(","));
         String sql = """
-                SELECT u.id AS user_id, u.display_name, pr.role, pr.position_name
+                SELECT u.id AS user_id, u.display_name, u.email::text AS email, u.avatar_key, pr.role, pr.position_name
                 FROM users u
                 LEFT JOIN project_members pm ON pm.user_id = u.id AND pm.project_id = ? AND pm.status = 'ACTIVE'
                 LEFT JOIN project_member_roles pr ON pr.project_member_id = pm.id
@@ -504,13 +749,15 @@ public class ChatService {
         jdbcTemplate.query(sql, rs -> {
             UUID uid = UUID.fromString(rs.getString("user_id"));
             String displayName = rs.getString("display_name");
+            String email = rs.getString("email");
+            String avatarKey = rs.getString("avatar_key");
             String role = rs.getString("role");
             String position = rs.getString("position_name");
             SenderProfile existing = resolved.get(uid);
             if (existing == null) {
-                resolved.put(uid, new SenderProfile(displayName, role, position));
+                resolved.put(uid, new SenderProfile(displayName, email, avatarKey, role, position));
             } else if (existing.position() == null && position != null && !"PM".equals(existing.role())) {
-                resolved.put(uid, new SenderProfile(displayName, role, position));
+                resolved.put(uid, new SenderProfile(displayName, email, avatarKey, role, position));
             }
         }, params);
         return resolved;

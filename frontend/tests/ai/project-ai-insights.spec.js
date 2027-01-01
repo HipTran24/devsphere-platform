@@ -186,7 +186,7 @@ test("PM drafts a report summary with ProjectAI and submits validated aiJobId pr
     await page.getByRole("button", { name: "Create report" }).click();
     const draftButton = page.getByRole("button", { name: "Draft summary" });
     await expect(draftButton).toBeDisabled();
-    await expect(page.getByText("Select a reporting period to use ProjectAI.")).toBeVisible();
+    await expect(page.getByText("Select a reporting period to use Mi.")).toBeVisible();
 
     await page.getByLabel("Period start").fill("2026-12-01");
     await page.getByLabel("Period end").fill("2026-12-07");

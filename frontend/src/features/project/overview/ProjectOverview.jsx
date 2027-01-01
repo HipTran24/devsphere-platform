@@ -53,7 +53,7 @@ const ALERT_STATUS_LABELS = {
 };
 
 function resolveSenderName(message, members, t) {
-    if (message.senderKind === "AI") return "ProjectAI";
+    if (message.senderKind === "AI") return "Mi";
     if (message.senderKind === "SYSTEM") return t("System");
     if (message.senderDisplayName || message.senderName) {
         return message.senderDisplayName || message.senderName;

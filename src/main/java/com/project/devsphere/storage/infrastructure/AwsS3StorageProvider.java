@@ -154,6 +154,15 @@ public class AwsS3StorageProvider implements StorageProvider {
 
     @Override
     public String generatePresignedHeadUrl(String storageKey, long expiresInSeconds) {
+        return signObject(storageKey, expiresInSeconds, SdkHttpMethod.HEAD);
+    }
+
+    @Override
+    public String generatePresignedDeleteUrl(String key, long ttl) {
+        return signObject(key, ttl, SdkHttpMethod.DELETE);
+    }
+
+    private String signObject(String storageKey, long expiresInSeconds, SdkHttpMethod method) {
         String key = StorageKeyValidator.requireValidKey(storageKey);
         long ttl = StorageKeyValidator.requireValidTtl(expiresInSeconds);
         URI objectUri = buildObjectUri(key);
@@ -161,7 +170,7 @@ public class AwsS3StorageProvider implements StorageProvider {
                 ? objectUri.getHost() + ":" + objectUri.getPort()
                 : objectUri.getHost();
         SdkHttpFullRequest requestToSign = SdkHttpFullRequest.builder()
-                .method(SdkHttpMethod.HEAD)
+                .method(method)
                 .uri(objectUri)
                 .putHeader("Host", hostHeader)
                 .build();

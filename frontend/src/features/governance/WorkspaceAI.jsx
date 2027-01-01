@@ -49,6 +49,7 @@ export default function WorkspaceAI({ path, embedded = false, onChanged }) {
 
 function WorkspaceProviders({ initial, url, embedded, onChanged }) {
     const { t, formatNumber } = useLocale();
+    const ProviderHeading = embedded ? "h3" : "h2";
     const [config, setConfig] = useState(initial);
     const [pending, setPending] = useState(false);
     const [failed, setFailed] = useState(false);
@@ -101,9 +102,9 @@ function WorkspaceProviders({ initial, url, embedded, onChanged }) {
     return <div className={styles.layout} data-embedded={embedded}>
         <section className={styles.panel} aria-labelledby="ai-connection">
             <div className={styles.identity}>
-                <span className={styles.mark}><CircuitBoard aria-hidden="true" size={26} /></span>
+                {!embedded && <span className={styles.mark}><CircuitBoard aria-hidden="true" size={26} /></span>}
                 <div className={styles.identityText}>
-                    <h2 id="ai-connection">{t("Workspace provider")}</h2>
+                    <ProviderHeading id="ai-connection">{t("Workspace provider")}</ProviderHeading>
                     <p>{t("Saving assigns all eight tasks to this connection.")}</p>
                 </div>
             </div>

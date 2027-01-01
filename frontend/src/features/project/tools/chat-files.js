@@ -1,3 +1,4 @@
+import { apiFetch } from "../../../lib/api-client.js";
 import { toolsPost, toolsRead } from "./tools-api.js";
 
 const FILE_TYPES = Object.freeze({
@@ -166,4 +167,82 @@ export async function downloadChatFile({ scope, workspaceId, projectId, file, si
     }
     if (bytes !== file.fileSize) throw new Error("Downloaded file does not match the declared size.");
     return { blob: new Blob(chunks, { type }), filename: downloadName(file) };
+}
+
+const INLINE_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
+
+export function isInlinePreviewImage(contentType) {
+    return INLINE_IMAGE_TYPES.has((contentType || "").split(";")[0].trim().toLowerCase());
+}
+
+export function directChatFileProblem(file) {
+    if (!file || !file.name || file.name.length > 255) return "Choose a file with a name of 255 characters or fewer.";
+    if (!Number.isSafeInteger(file.size) || file.size < 0 || file.size > MAX_FILE_SIZE) {
+        return "Choose a file no larger than 20 MiB.";
+    }
+    return null;
+}
+
+export function formatFileSize(bytes, locale = "en") {
+    if (!Number.isFinite(bytes) || bytes < 0) return "";
+    if (bytes < 1024) return `${bytes} B`;
+    const megabytes = bytes >= 1024 * 1024;
+    const digits = megabytes || bytes < 10 * 1024 ? 1 : 0;
+    const size = bytes / (megabytes ? 1024 * 1024 : 1024);
+    const value = size.toLocaleString(locale, { minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: false });
+    return value + (megabytes ? " MB" : " KB");
+}
+
+export function fileExtensionLabel(filename = "") {
+    const clean = filename.split(/[\\/]/).at(-1) || "";
+    const dot = clean.lastIndexOf(".");
+    if (dot <= 0 || dot === clean.length - 1) return "FILE";
+    return clean.slice(dot + 1, dot + 7).toUpperCase();
+}
+
+export async function uploadChatFileDirect({ scope, messageId, file, signal }) {
+    const problem = directChatFileProblem(file);
+    if (problem) throw new Error(problem);
+    const form = new FormData();
+    form.append("file", file, file.name);
+    return apiFetch(`${scope}/attachments/chat-messages/${encodeURIComponent(messageId)}/upload`, {
+        method: "POST",
+        body: form,
+        signal,
+        cache: "no-store",
+        redirect: "error",
+    });
+}
+
+export async function downloadChatFileDirect({ scope, file, signal }) {
+    if (!file?.id || file.scanStatus !== "CLEAN") {
+        throw new Error("This file is unavailable for download.");
+    }
+    const response = await apiFetch(`${scope}/attachments/${encodeURIComponent(file.id)}/content`, {
+        responseType: "response",
+        headers: { Accept: "*/*" },
+        signal,
+        cache: "no-store",
+        redirect: "error",
+    });
+    const blob = await response.blob();
+    const safeName = (file.filename || "attachment").split(/[\\/]/).at(-1).replace(/[\r\n\t\x00-\x1f\x7f]/g, "") || "attachment";
+    return { blob, filename: safeName };
+}
+
+export async function fetchInlineChatImageUrl({ scope, file, signal }) {
+    if (!file?.id || file.scanStatus !== "CLEAN" || !isInlinePreviewImage(file.contentType)) {
+        return null;
+    }
+    const response = await apiFetch(`${scope}/attachments/${encodeURIComponent(file.id)}/content?inline=1`, {
+        responseType: "response",
+        headers: { Accept: "image/*" },
+        signal,
+        cache: "no-store",
+        redirect: "error",
+    });
+    const contentType = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() || "";
+    if (!INLINE_IMAGE_TYPES.has(contentType)) return null;
+    const blob = await response.blob();
+    return URL.createObjectURL(blob);
 }

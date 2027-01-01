@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import { isKeyboardListKey, nextKeyboardIndex } from "../../../hooks/useKeyboardList";
 import { avatarStyle } from "../../../lib/avatar";
+import UserAvatar from "../../../components/ui/UserAvatar";
 import { useAuth } from "../../auth/components/AuthProvider";
 import { useLocale } from "../../appearance/LocaleProvider";
 import styles from "../styles/WorkspaceHomeNavbar.module.css";
@@ -138,10 +139,21 @@ export default function WorkspaceAccountDropdown({ notificationsHref = "#notific
                     }
                 }}
             >
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                    <circle cx="12" cy="7" r="4" />
-                    <path d="M4 21v-2a8 6 0 0 1 16 0v2z" />
-                </svg>
+                {user.avatarKey ? (
+                    <UserAvatar
+                        userId={user.id}
+                        displayName={user.displayName || user.email}
+                        email={user.email}
+                        avatarKey={user.avatarKey}
+                        avatarColor={user.avatarColor}
+                        size={32}
+                    />
+                ) : (
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                        <circle cx="12" cy="7" r="4" />
+                        <path d="M4 21v-2a8 6 0 0 1 16 0v2z" />
+                    </svg>
+                )}
             </button>
 
             <div
@@ -153,7 +165,18 @@ export default function WorkspaceAccountDropdown({ notificationsHref = "#notific
             >
                 <div className={styles.accountIdentity}>
                     <div className={styles.accountPortrait} aria-hidden="true">
-                        <UserRound size={18} />
+                        {user.avatarKey ? (
+                            <UserAvatar
+                                userId={user.id}
+                                displayName={user.displayName || user.email}
+                                email={user.email}
+                                avatarKey={user.avatarKey}
+                                avatarColor={user.avatarColor}
+                                size={36}
+                            />
+                        ) : (
+                            <UserRound size={18} />
+                        )}
                     </div>
                     <div className={styles.accountDetails}>
                         <strong>{user.displayName || user.email}</strong>

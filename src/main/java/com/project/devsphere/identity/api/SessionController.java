@@ -84,8 +84,13 @@ public class SessionController {
             UUID sessionId,
             String displayName,
             String systemRole,
-            String email
-    ) {}
+            String email,
+            String avatarKey
+    ) {
+        public UserPrincipalResponse(UUID userId, UUID sessionId, String displayName, String systemRole, String email) {
+            this(userId, sessionId, displayName, systemRole, email, null);
+        }
+    }
 
     public record CsrfResponse(
             String headerName,
@@ -253,7 +258,8 @@ public class SessionController {
                 principal.sessionId(),
                 principal.displayName(),
                 principal.systemRole(),
-                principal.email()
+                principal.email(),
+                principal.avatarKey()
         );
 
         return ResponseEntity.ok()

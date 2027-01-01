@@ -4,6 +4,7 @@ import com.project.devsphere.identity.application.AccessPolicy;
 import com.project.devsphere.identity.application.ProjectScope;
 import com.project.devsphere.identity.application.SessionService;
 import com.project.devsphere.identity.domain.ProjectRole;
+import com.project.devsphere.realtime.application.RealtimeEventPublisher;
 import com.project.devsphere.storage.api.dto.ChatAttachmentMetadata;
 import com.project.devsphere.storage.api.dto.DownloadAttachmentResponse;
 import com.project.devsphere.storage.api.dto.RegisteredReportExport;
@@ -13,6 +14,8 @@ import com.project.devsphere.storage.domain.Attachment;
 import com.project.devsphere.storage.infrastructure.S3StorageProperties;
 import com.project.devsphere.storage.infrastructure.StorageKeyValidator;
 import com.project.devsphere.storage.infrastructure.persistence.AttachmentRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -34,8 +37,11 @@ import java.util.regex.Pattern;
 @Service
 public class AttachmentService {
 
+    private static final Logger log = LoggerFactory.getLogger(AttachmentService.class);
     private static final long MAX_FILE_SIZE = 20971520L; // 20MB
     private static final Pattern SHA256_PATTERN = Pattern.compile("^[0-9a-f]{64}$");
+    private static final Pattern SAFE_CONTENT_TYPE_PATTERN = Pattern.compile("^[a-z0-9][a-z0-9!#$&^_.+-]{0,58}/[a-z0-9][a-z0-9!#$&^_.+-]{0,58}$");
+    private static final Set<String> INLINE_SAFE_IMAGE_TYPES = Set.of("image/png", "image/jpeg", "image/gif", "image/webp");
     private static final long PRESIGNED_EXPIRY_SECONDS = 300L; // 5 minutes, the storage adapters' maximum
 
     private static final Set<ProjectRole> CHAT_WRITERS = Set.of(
@@ -64,6 +70,16 @@ public class AttachmentService {
     private final S3StorageProperties s3StorageProperties;
     private final TransactionTemplate readTxTemplate;
     private final TransactionTemplate writeTxTemplate;
+    private final RealtimeEventPublisher realtimeEventPublisher;
+
+    public record AttachmentBinary(
+            UUID attachmentId,
+            String filename,
+            String contentType,
+            long fileSize,
+            byte[] data,
+            boolean inlineSafe) {
+    }
 
     public AttachmentService(
             AttachmentRepository attachmentRepository,
@@ -71,7 +87,7 @@ public class AttachmentService {
             StorageProvider storageProvider,
             JdbcTemplate jdbcTemplate) {
         this(attachmentRepository, accessPolicy, storageProvider, jdbcTemplate,
-                (StorageObjectClient) null, null, null, null);
+                (StorageObjectClient) null, null, null, null, null);
     }
 
     public AttachmentService(
@@ -83,7 +99,22 @@ public class AttachmentService {
             S3StorageProperties s3StorageProperties,
             TransactionTemplate transactionTemplate,
             AttachmentScanner scanner) {
+        this(attachmentRepository, accessPolicy, storageProvider, jdbcTemplate,
+                storageObjectClient, s3StorageProperties, transactionTemplate, scanner, null);
+    }
+
+    public AttachmentService(
+            AttachmentRepository attachmentRepository,
+            AccessPolicy accessPolicy,
+            StorageProvider storageProvider,
+            JdbcTemplate jdbcTemplate,
+            StorageObjectClient storageObjectClient,
+            S3StorageProperties s3StorageProperties,
+            TransactionTemplate transactionTemplate,
+            AttachmentScanner scanner,
+            RealtimeEventPublisher realtimeEventPublisher) {
         this.scanner = scanner;
+        this.realtimeEventPublisher = realtimeEventPublisher;
         this.attachmentRepository = Objects.requireNonNull(attachmentRepository, "attachmentRepository must not be null");
         this.accessPolicy = Objects.requireNonNull(accessPolicy, "accessPolicy must not be null");
         this.storageProvider = Objects.requireNonNull(storageProvider, "storageProvider must not be null");
@@ -110,7 +141,8 @@ public class AttachmentService {
             ObjectProvider<StorageObjectClient> storageObjectClientProvider,
             ObjectProvider<S3StorageProperties> s3StoragePropertiesProvider,
             ObjectProvider<TransactionTemplate> transactionTemplateProvider,
-            AttachmentScanner scanner) {
+            AttachmentScanner scanner,
+            ObjectProvider<RealtimeEventPublisher> realtimeEventPublisherProvider) {
         this(
                 attachmentRepository,
                 accessPolicy,
@@ -118,7 +150,9 @@ public class AttachmentService {
                 jdbcTemplate,
                 storageObjectClientProvider != null ? storageObjectClientProvider.getIfAvailable() : null,
                 s3StoragePropertiesProvider != null ? s3StoragePropertiesProvider.getIfAvailable() : null,
-                transactionTemplateProvider != null ? transactionTemplateProvider.getIfAvailable() : null, scanner
+                transactionTemplateProvider != null ? transactionTemplateProvider.getIfAvailable() : null,
+                scanner,
+                realtimeEventPublisherProvider != null ? realtimeEventPublisherProvider.getIfAvailable() : null
         );
     }
 
@@ -313,6 +347,7 @@ public class AttachmentService {
                     attachment.setScanStatus(Attachment.ScanStatus.REJECTED);
                     return attachmentRepository.save(attachment);
                 }
+                if (!attachment.getStorageKey().equals(verifiedKey)) attachment.setStagingKey(attachment.getStorageKey());
                 attachment.setStorageKey(verifiedKey);
                 attachment.setScanStatus(Attachment.ScanStatus.CLEAN);
             }
@@ -456,6 +491,182 @@ public class AttachmentService {
                         result.getLong("file_size"),
                         Attachment.ScanStatus.valueOf(result.getString("scan_status"))
                 ), workspaceId, projectId, messageId, scope.userId());
+    }
+
+    /**
+     * Direct authenticated multipart upload for chat files supporting all file types up to 20 MiB.
+     * Bytes are scanned when ClamAV is reachable (fail-closed in aws/prod mode) and stored in
+     * {@code attachment_blobs} so downloads and inline image previews work consistently across
+     * local development and cloud deployments.
+     */
+    public ChatAttachmentMetadata uploadChatAttachmentDirect(
+            SessionService.Principal principal,
+            UUID workspaceId,
+            UUID projectId,
+            UUID messageId,
+            String originalFilename,
+            String rawContentType,
+            byte[] bytes) {
+
+        if (bytes == null || bytes.length > MAX_FILE_SIZE) {
+            throw StorageException.invalidFileSize("File size must be between 0 and 20971520 bytes (20MB)");
+        }
+        String displayFilename = sanitizeDisplayFilename(originalFilename);
+        String contentType = normalizeAnyContentType(rawContentType);
+        String digest = sha256(bytes);
+
+        // Verify authorization before scanning or persisting
+        UUID channelId = inReadTx(() -> {
+            ProjectScope scope = accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+            requireChatMessage(scope, messageId, true);
+            return jdbcTemplate.queryForObject(
+                    "SELECT channel_id FROM chat_messages WHERE id = ? AND workspace_id = ? AND project_id = ?",
+                    UUID.class, messageId, workspaceId, projectId);
+        });
+
+        boolean clean = scanDirectUpload(bytes);
+        String sanitizedKeyPart = displayFilename.replaceAll("[^a-zA-Z0-9._-]", "_").replaceAll("\\.{2,}", ".");
+        if (sanitizedKeyPart.isBlank() || ".".equals(sanitizedKeyPart) || "..".equals(sanitizedKeyPart)) {
+            sanitizedKeyPart = "attachment";
+        }
+        String storageKey = String.format("workspaces/%s/projects/%s/attachments/%s/%s",
+                workspaceId, projectId, UUID.randomUUID(), sanitizedKeyPart);
+
+        Attachment saved = inWriteTx(() -> {
+            ProjectScope scope = accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+            requireChatMessage(scope, messageId, true);
+            jdbcTemplate.queryForObject("SELECT set_config('devsphere.actor_id', ?, true)", String.class, principal.userId().toString());
+
+            Attachment attachment = new Attachment();
+            attachment.setWorkspaceId(workspaceId);
+            attachment.setProjectId(projectId);
+            attachment.setChatMessageId(messageId);
+            attachment.setUploadedBy(principal.userId());
+            attachment.setKind(Attachment.Kind.CHAT_FILE);
+            attachment.setStorageKey(storageKey);
+            attachment.setFilename(displayFilename);
+            attachment.setContentType(contentType);
+            attachment.setFileSize((long) bytes.length);
+            attachment.setSha256(digest);
+            attachment.setVisibility(Attachment.Visibility.INTERNAL);
+            attachment.setScanStatus(clean ? Attachment.ScanStatus.CLEAN : Attachment.ScanStatus.REJECTED);
+            attachment.setVersion(0L);
+
+            Attachment persisted = attachmentRepository.save(attachment);
+            attachmentRepository.flush();
+            if (clean) {
+                jdbcTemplate.update(
+                        "INSERT INTO attachment_blobs (attachment_id, data, created_at) VALUES (?, ?, now())",
+                        persisted.getId(), bytes);
+            }
+            return persisted;
+        });
+
+        if (!clean) {
+            throw StorageException.attachmentNotClean("Attachment rejected by security scanner");
+        }
+        if (realtimeEventPublisher != null && channelId != null) {
+            realtimeEventPublisher.publishChatEvent(workspaceId, projectId, channelId,
+                    RealtimeEventPublisher.EVENT_CHAT_CHANNEL_UPDATED,
+                    java.util.Map.of("channelId", channelId, "messageId", messageId, "attachmentId", saved.getId()));
+        }
+        return new ChatAttachmentMetadata(
+                saved.getId(),
+                saved.getFilename(),
+                saved.getContentType(),
+                saved.getFileSize(),
+                saved.getScanStatus()
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public AttachmentBinary downloadAttachmentContent(
+            SessionService.Principal principal,
+            UUID workspaceId,
+            UUID projectId,
+            UUID attachmentId) {
+
+        ProjectScope scope = accessPolicy.requireProjectMember(principal, workspaceId, projectId);
+        Attachment attachment = attachmentRepository.findByIdAndWorkspaceIdAndProjectId(attachmentId, workspaceId, projectId)
+                .filter(a -> a.getDeletedAt() == null)
+                .orElseThrow(() -> StorageException.attachmentNotFound("Attachment not found: " + attachmentId));
+
+        if (attachment.getKind() == Attachment.Kind.CHAT_FILE) {
+            requireChatMessage(scope, attachment.getChatMessageId(), false);
+        } else {
+            requireDownloadVisibility(scope, attachment);
+        }
+        if (attachment.getScanStatus() != Attachment.ScanStatus.CLEAN) {
+            throw StorageException.attachmentNotClean("Attachment security scan is not CLEAN");
+        }
+
+        List<byte[]> blobRows = jdbcTemplate.query(
+                "SELECT data FROM attachment_blobs WHERE attachment_id = ?",
+                (rs, rowNum) -> rs.getBytes("data"),
+                attachmentId);
+        byte[] data;
+        if (!blobRows.isEmpty()) {
+            data = blobRows.get(0);
+        } else if (storageObjectClient != null) {
+            String url = storageProvider.generatePresignedDownloadUrl(attachment.getStorageKey(), PRESIGNED_EXPIRY_SECONDS);
+            data = storageObjectClient.readObject(url, Math.toIntExact(attachment.getFileSize()));
+        } else {
+            throw StorageException.storageObjectMissing("Attachment content is unavailable");
+        }
+
+        String normalizedType = normalizeAnyContentType(attachment.getContentType());
+        boolean inlineSafe = INLINE_SAFE_IMAGE_TYPES.contains(normalizedType);
+        return new AttachmentBinary(
+                attachment.getId(),
+                sanitizeDisplayFilename(attachment.getFilename()),
+                normalizedType,
+                data.length,
+                data,
+                inlineSafe
+        );
+    }
+
+    private boolean scanDirectUpload(byte[] bytes) {
+        if (scanner == null) {
+            return true;
+        }
+        try {
+            return scanner.isClean(bytes);
+        } catch (StorageException ex) {
+            if ("aws".equalsIgnoreCase(storageProvider.mode())) {
+                throw ex;
+            }
+            log.warn("Local attachment scanner unavailable in {} mode; allowing direct chat file upload: {}",
+                    storageProvider.mode(), ex.getMessage());
+            return true;
+        }
+    }
+
+    private static String sanitizeDisplayFilename(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "attachment";
+        }
+        String name = raw.replace('\\', '/');
+        int slash = name.lastIndexOf('/');
+        if (slash >= 0) {
+            name = name.substring(slash + 1);
+        }
+        name = name.replaceAll("[\\r\\n\\t\\x00-\\x1F\\x7F]", "").strip();
+        if (name.isEmpty() || ".".equals(name) || "..".equals(name)) {
+            return "attachment";
+        }
+        return name.length() > 255 ? name.substring(0, 255) : name;
+    }
+
+    private static String normalizeAnyContentType(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "application/octet-stream";
+        }
+        String base = raw.split(";")[0].strip().toLowerCase(Locale.ROOT);
+        if (base.length() > 120 || !SAFE_CONTENT_TYPE_PATTERN.matcher(base).matches()) {
+            return "application/octet-stream";
+        }
+        return base;
     }
 
     private void requireConfirmation(Attachment attachment, ProjectScope scope, Attachment.Visibility targetVisibility) {

@@ -320,6 +320,55 @@ public class AttachmentSecurityIntegrationTest {
             });
         }
 
+        @Autowired com.project.devsphere.storage.application.ProjectFiles files;
+
+        @Test
+        void fileLibraryAndRetentionRespectScopeOwnershipAndProjectEnd() throws Exception {
+            var f = fixture();
+            var owner = bearer(f.author());
+            var reader = bearer(f.viewer());
+            var admin = bearer(createUser("files-admin@example.test","Admin","ACTIVE","ADMIN"));
+            String base=f.path().replace("/attachments","/files");
+            String config="/api/v1/admin/project-file-retention";
+            UUID id=jdbc.queryForObject("""
+                    INSERT INTO attachments(workspace_id,project_id,chat_message_id,uploaded_by,kind,storage_key,
+                        filename,content_type,file_size,sha256,scan_status)
+                    VALUES (?,?,?,?,'CHAT_FILE','safe/test.txt','test.txt','text/plain',1,?,'CLEAN') RETURNING id
+                    """,UUID.class,f.workspace(),f.project(),f.message(),f.author(),VALID_SHA256);
+            jdbc.update("INSERT INTO attachment_blobs(attachment_id,data) VALUES (?,?)",id,new byte[]{65});
+            mvc.perform(get(base+"?mine=true&q=test").header(HttpHeaders.AUTHORIZATION,owner))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.files[0].mine").value(true))
+                    .andExpect(jsonPath("$.days").value(15)).andExpect(jsonPath("$.files[0].storageKey").doesNotExist());
+            mvc.perform(get(base).header(HttpHeaders.AUTHORIZATION,bearer(f.outsider())))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.files.length()").value(0));
+            mvc.perform(get(base).header(HttpHeaders.AUTHORIZATION,bearer(f.client()))).andExpect(status().isForbidden());
+            mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete(base+"/"+id)
+                    .header(HttpHeaders.AUTHORIZATION,reader)).andExpect(status().isNotFound());
+            mvc.perform(get(config).header(HttpHeaders.AUTHORIZATION,owner)).andExpect(status().isForbidden());
+            jdbc.update("UPDATE projects SET status='COMPLETED' WHERE id=?",f.project());
+            jdbc.update("UPDATE projects SET files_closed_at=now()-interval '14 days' WHERE id=?",f.project());
+            jdbc.update("UPDATE projects SET status='ARCHIVED' WHERE id=?",f.project());
+            files.purgeExpired();
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM attachment_blobs WHERE attachment_id=?",Integer.class,id)).isOne();
+            setPolicy(admin,"{\"forever\":true,\"version\":0}");
+            jdbc.update("UPDATE projects SET files_closed_at=now()-interval '16 days' WHERE id=?",f.project());
+            files.purgeExpired();
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM attachments WHERE id=?",Integer.class,id)).isOne();
+            setPolicy(admin,"{\"forever\":false,\"days\":15,\"version\":1}");
+            files.purgeExpired();
+            files.purgeExpired();
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM attachment_blobs WHERE attachment_id=?",Integer.class,id)).isZero();
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM attachments WHERE id=?",Integer.class,id)).isZero();
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM audit_logs WHERE action='PROJECT_FILE_EXPIRED'",Integer.class)).isOne();
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM chat_messages WHERE id=?",Integer.class,f.message())).isOne();
+        }
+
+        private void setPolicy(String token,String json) throws Exception {
+            mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch("/api/v1/admin/project-file-retention")
+                    .header(HttpHeaders.AUTHORIZATION,token).contentType(MediaType.APPLICATION_JSON).content(json))
+                    .andExpect(status().isOk());
+        }
+
         private String bearer(UUID user) {
             UUID session = jdbc.queryForObject("""
                     INSERT INTO auth_sessions (user_id, refresh_hash, expires_at, session_family_id)

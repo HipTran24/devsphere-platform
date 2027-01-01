@@ -9,6 +9,10 @@ public record WorkspaceMemberDetails(
         String displayName,
         String role,
         String status,
-        Instant joinedAt
+        Instant joinedAt,
+        String avatarKey
 ) {
+    public WorkspaceMemberDetails(UUID userId, String email, String displayName, String role, String status, Instant joinedAt) {
+        this(userId, email, displayName, role, status, joinedAt, null);
+    }
 }

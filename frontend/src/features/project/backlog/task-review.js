@@ -41,7 +41,7 @@ export function usesTaskReview(item) {
     return ["Task", "Subtask", "Bug"].includes(item.type);
 }
 
-export function taskReviewActions(item, { isManager, isAssignedDeveloper, hasUnfinishedDependencies, canReopen }) {
+export function taskReviewActions(item, { isManager, isAssignedDeveloper, hasUnfinishedDependencies, canReopen, doneRestricted }) {
     if (!usesTaskReview(item)) return [];
     if (item.status === "Done") return isManager && canReopen ? ["reopen"] : [];
     const actions = [];
@@ -52,7 +52,7 @@ export function taskReviewActions(item, { isManager, isAssignedDeveloper, hasUnf
     }
     if (isManager && item.status === "In review") {
         actions.push("requestChanges");
-        if (!item.blockedReason && !hasUnfinishedDependencies && hasSubmissionEvidence(item)
+        if (!doneRestricted && !item.blockedReason && !hasUnfinishedDependencies && hasSubmissionEvidence(item)
             && (item.acceptanceCriteria ?? []).every((criterion) => criterionStatus(criterion) === "Verified")) {
             actions.push("approve");
         }

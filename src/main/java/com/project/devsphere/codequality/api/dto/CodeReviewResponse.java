@@ -46,7 +46,7 @@ public record CodeReviewResponse(
                 review.getStatus(),
                 review.getGateSnapshot(),
                 review.getReviewerId(),
-                review.getModelName(),
+                null,
                 review.getCompletedAt(),
                 review.getCreatedAt(),
                 review.getUpdatedAt(),

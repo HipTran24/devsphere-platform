@@ -22,6 +22,8 @@ public class RealtimeEventPublisher {
     private static final Logger log = LoggerFactory.getLogger(RealtimeEventPublisher.class);
 
     public static final String EVENT_CHAT_MESSAGE_CREATED = "CHAT_MESSAGE_CREATED";
+    public static final String EVENT_CHAT_MESSAGE_DELETED = "CHAT_MESSAGE_DELETED";
+    public static final String EVENT_CHAT_CHANNEL_UPDATED = "CHAT_CHANNEL_UPDATED";
     public static final String EVENT_NOTIFICATION_CREATED = "NOTIFICATION_CREATED";
     public static final String EVENT_ALERT_UPSERTED = "ALERT_UPSERTED";
     public static final String EVENT_ALERT_UPDATED = "ALERT_UPDATED";
@@ -33,11 +35,15 @@ public class RealtimeEventPublisher {
     }
 
     public void publishChatMessage(UUID workspaceId, UUID projectId, UUID channelId, Object payload) {
-        if (workspaceId == null || projectId == null || channelId == null) {
+        publishChatEvent(workspaceId, projectId, channelId, EVENT_CHAT_MESSAGE_CREATED, payload);
+    }
+
+    public void publishChatEvent(UUID workspaceId, UUID projectId, UUID channelId, String eventType, Object payload) {
+        if (workspaceId == null || projectId == null || channelId == null || eventType == null || eventType.isBlank()) {
             return;
         }
         String destination = "/topic/workspaces/" + workspaceId + "/projects/" + projectId + "/chat/" + channelId;
-        publishToTopic(destination, EVENT_CHAT_MESSAGE_CREATED, workspaceId, projectId, payload);
+        publishToTopic(destination, eventType, workspaceId, projectId, payload);
     }
 
     public void publishNotification(UUID userId, UUID workspaceId, UUID projectId, Object payload) {

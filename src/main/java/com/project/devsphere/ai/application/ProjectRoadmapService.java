@@ -331,7 +331,10 @@ public class ProjectRoadmapService {
         payload.put("epics", epics);
         payload.put("dependencies", dependencies);
         payload.put("previousDependencies", previousDependencies);
-        payload.put("requirementRevisions", currentRevisions);
+        // sameRevisions already checked this snapshot against the live requirements.
+        // Keep its JSON number types: JDBC bigint vs JSON int otherwise makes Hibernate
+        // dirty the new draft and increment its version before the solver is queued.
+        payload.put("requirementRevisions", roadmap.content().get("requirementRevisions"));
         UUID aiJobId = jdbc.queryForObject("""
                 SELECT ai_job_id FROM project_ai_roadmaps WHERE project_id=? AND id=?
                 """, UUID.class, projectId, roadmapId);
@@ -448,7 +451,7 @@ public class ProjectRoadmapService {
     }
 
     private static AiException invalid() {
-        return AiException.unprocessable("ROADMAP_INVALID", "ProjectAI returned an incomplete roadmap. Try again.");
+        return AiException.unprocessable("ROADMAP_INVALID", "Mi returned an incomplete roadmap. Try again.");
     }
 
     private static List<Map<String, Object>> revisions(List<Map<String, Object>> rows) {

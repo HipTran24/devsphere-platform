@@ -2,50 +2,95 @@
 
 import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
-import { Cable, CircuitBoard, LockKeyhole, ShieldCheck, SlidersHorizontal, UserRound, UsersRound } from "lucide-react";
+import {
+    ArrowDown,
+    CircuitBoard,
+    Globe2,
+    LockKeyhole,
+    ShieldAlert,
+    ShieldCheck,
+    ShieldOff,
+    SlidersHorizontal,
+    UserRound,
+    UsersRound,
+} from "lucide-react";
 import { apiFetch } from "../../../lib/api-client";
 import { useLocale } from "../../appearance/LocaleProvider";
+import { useActiveAiName } from "../../ai/active-ai";
 import useResource from "../../governance/useResource";
 import styles from "./ProjectAiWorkspace.module.css";
 
 const PersonalProviderSettings = dynamic(() => import("../../ai/PersonalProviderSettings"));
+const UserAiUsagePanel = dynamic(() => import("../../ai/UserAiUsagePanel"));
 const WorkspaceAI = dynamic(() => import("../../governance/WorkspaceAI"));
 
 export const policyErrors = {
     AI_PROJECT_DISABLED: "AI is off for this project. Choose Auto or Workspace in AI settings.",
+    AI_ACCESS_NONE: "AI data access is disabled in AI permissions. Choose Limited or Full workspace access to use Mi.",
     AI_PROVIDER_BLOCKED: "The administrator disabled this provider. Choose another provider in AI settings.",
     AI_LOCAL_REQUIRED: "This workspace requires an approved self-hosted connection. Select Workspace in AI settings.",
     AI_ROUTE_CHANGED: "The AI connection changed. Please try again.",
+    AI_SYSTEM_DAILY_QUOTA_EXCEEDED: "You reached your daily System AI token limit. It resets tomorrow (UTC), or switch to a personal AI key.",
+    AI_SYSTEM_TOTAL_QUOTA_EXCEEDED: "Your 30-day System AI token quota is exhausted. Switch to a personal AI key or contact an administrator.",
+    AI_SYSTEM_QUOTA_EXPIRED: "Your 30-day System AI quota window has expired. Switch to a personal AI key or contact an administrator.",
 };
+
+export const AI_ACCESS_LEVELS = [
+    {
+        value: "NONE",
+        label: "No data access",
+        help: "AI cannot access project data, workspace data, or connected repository source.",
+        Icon: ShieldOff,
+    },
+    {
+        value: "LIMITED_ASK",
+        label: "Limited access — ask when more data is needed",
+        help: "AI reads basic project summary data only. If a question needs broader workspace data or repository code, AI asks you in chat (allow once, allow without asking again, or stay limited).",
+        Icon: ShieldAlert,
+    },
+    {
+        value: "FULL_WORKSPACE",
+        label: "Full workspace & repository access (Default)",
+        help: "AI can automatically scan the connected repository and search all data strictly inside this workspace.",
+        Icon: Globe2,
+    },
+];
 
 export function RequestAiPermission({ scope, capability, statusUpdate }) {
     const { t } = useLocale();
+    const [pending, setPending] = useState(false);
     const [status, setStatus] = useState("");
-    async function request() {
-        setStatus("Sending access request…");
+    const [error, setError] = useState("");
+
+    async function enableFullAccess() {
+        setPending(true);
+        setError("");
+        setStatus("Updating AI permissions…");
         try {
-            await apiFetch(scope + "/ai/access", {
-                method: "POST",
-                body: {
-                    capability,
-                    reason: capability === "FULL_ACCESS"
-                        ? "Apply the approved AI schedule and assignments."
-                        : "Scan the connected repository and share relevant source excerpts for the requested analysis.",
-                },
+            await apiFetch(scope + "/ai/access/level", {
+                method: "PUT",
+                body: { accessLevel: "FULL_WORKSPACE" },
             });
-            setStatus("Access requested. A workspace owner or PM can approve it in AI permissions.");
+            setStatus("Full workspace access enabled. You can run this action now.");
             statusUpdate?.();
         } catch {
-            setStatus("Could not request AI access.");
+            setStatus("");
+            setError("Could not update AI permissions. Refresh and try again.");
+        } finally {
+            setPending(false);
         }
     }
+
     return (
         <div className={styles.permissionRequest}>
-            <button type="button" onClick={request} disabled={status === "Sending access request…"}>
+            <button type="button" onClick={enableFullAccess} disabled={pending}>
                 <LockKeyhole size={14} aria-hidden="true" />
-                {t(capability === "FULL_ACCESS" ? "Request Full Access" : "Request repository access")}
+                {t(capability === "FULL_ACCESS"
+                    ? "Enable full workspace access"
+                    : "Allow workspace & repository access")}
             </button>
             {status && <p role="status">{t(status)}</p>}
+            {error && <p role="alert">{t(error)}</p>}
         </div>
     );
 }
@@ -56,6 +101,7 @@ function PolicyForm({ mode, scope, reload }) {
     const [selection, setSelection] = useState(null);
     const choice = selection ?? mode;
     const [message, setMessage] = useState(null);
+
     async function save(event) {
         event.preventDefault();
         setPending(true);
@@ -70,6 +116,7 @@ function PolicyForm({ mode, scope, reload }) {
             setPending(false);
         }
     }
+
     return (
         <form className={styles.policy} onSubmit={save}>
             <h2><SlidersHorizontal size={19} aria-hidden="true" />{t("Project AI connection")}</h2>
@@ -77,7 +124,7 @@ function PolicyForm({ mode, scope, reload }) {
                 {[
                     ["AUTO", "Auto", "Use my personal provider if configured. Otherwise use the workspace connection."],
                     ["WORKSPACE", "Workspace", "Always use the provider selected by the workspace owner."],
-                    ["OFF", "Off", "Stop my AI requests and revoke my project AI permissions."],
+                    ["OFF", "Off", "Stop my AI requests in this project."],
                 ].map(([value, label, help]) => (
                     <label key={value}>
                         <input
@@ -94,9 +141,6 @@ function PolicyForm({ mode, scope, reload }) {
                     </label>
                 ))}
             </fieldset>
-            {choice !== mode && (
-                <p>{t("Changing the connection revokes your repository access. Request access again before sharing source.")}</p>
-            )}
             <div className={styles.actions}>
                 <button type="submit" disabled={pending || choice === mode}>{t("Save AI policy")}</button>
                 {message && <p role={message.error ? "alert" : "status"}>{t(message.text)}</p>}
@@ -105,102 +149,116 @@ function PolicyForm({ mode, scope, reload }) {
     );
 }
 
-function PermissionsList({ scope, roles = [], access, showRequestsToolbar = false }) {
-    const { t, formatDateTime } = useLocale();
+function AccessLevelForm({ scope, access }) {
+    const { t } = useLocale();
+    const { name: aiName } = useActiveAiName();
+    const currentLevel = access.data?.accessLevel || "FULL_WORKSPACE";
+    const chatAutoExpand = Boolean(access.data?.chatAutoExpand);
+    const [selection, setSelection] = useState(null);
+    const [pending, setPending] = useState(false);
+    const [togglingAuto, setTogglingAuto] = useState(false);
     const [message, setMessage] = useState(null);
-    const [active, setActive] = useState(null);
+    const choice = selection ?? currentLevel;
 
-    async function decide(id, decision, date) {
-        setActive(id);
+    async function saveLevel(event) {
+        event.preventDefault();
+        setPending(true);
         setMessage(null);
         try {
-            const expiresAt = date ? new Date(date).toISOString() : undefined;
-            await apiFetch(scope + "/ai/access/" + id + "/decision", { method: "POST", body: { decision, expiresAt } });
+            await apiFetch(scope + "/ai/access/level", {
+                method: "PUT",
+                body: { accessLevel: choice },
+            });
+            setSelection(null);
+            setMessage({ text: "AI permissions saved." });
             access.reload();
-            setMessage({ text: "AI access decision saved." });
         } catch {
-            setMessage({ error: true, text: "Could not update AI access. Refresh and try again." });
+            setMessage({ error: true, text: "Could not update AI permissions. Refresh and try again." });
         } finally {
-            setActive(null);
+            setPending(false);
         }
     }
 
-    const requests = access.data?.requests || [];
-    const canRequest = (capability) => access.data?.mode !== "OFF"
-        && !requests.some((item) => item.requesterId === access.data.userId && item.capability === capability
-            && (item.status === "PENDING" || (item.status === "APPROVED" && !(item.oneRun && item.usedAt))));
+    async function resetChatAutoExpand() {
+        setTogglingAuto(true);
+        setMessage(null);
+        try {
+            await apiFetch(scope + "/ai/access/chat-auto-expand", {
+                method: "PUT",
+                body: { enabled: false },
+            });
+            setMessage({ text: "AI will ask again before expanding data in chat." });
+            access.reload();
+        } catch {
+            setMessage({ error: true, text: "Could not update AI permissions. Refresh and try again." });
+        } finally {
+            setTogglingAuto(false);
+        }
+    }
+
+    if (access.pending && !access.data) {
+        return <p role="status">{t("Loading…")}</p>;
+    }
+
+    if (access.error && !access.data) {
+        return (
+            <div className={styles.actions}>
+                <p role="alert">{t("Could not load AI permissions.")}</p>
+                <button type="button" onClick={access.reload}>{t("Retry")}</button>
+            </div>
+        );
+    }
 
     return (
-        <div className={styles.body}>
-            <p>{t("Review repository access and permission to apply approved AI plans.")}</p>
-            {showRequestsToolbar && access.data?.mode === "OFF" && (
-                <p>{t("AI is off for this project. Choose Auto or Workspace in AI settings.")}</p>
-            )}
-            {showRequestsToolbar && access.data && (
-                <div className={styles.requests}>
-                    {roles.some((role) => role === "PM" || role === "DEVELOPER") && canRequest("REPOSITORY_CONTEXT")
-                        && <RequestAiPermission scope={scope} capability="REPOSITORY_CONTEXT" statusUpdate={access.reload} />}
-                    {roles.includes("PM") && canRequest("FULL_ACCESS")
-                        && <RequestAiPermission scope={scope} capability="FULL_ACCESS" statusUpdate={access.reload} />}
-                </div>
-            )}
-            {access.pending && <p role="status">{t("Loading…")}</p>}
-            {access.error && (
-                <div className={styles.actions}>
-                    <p role="alert">{t("Could not load AI permissions.")}</p>
-                    <button type="button" onClick={access.reload}>{t("Retry")}</button>
-                </div>
-            )}
-            {message && <p role={message.error ? "alert" : "status"}>{t(message.text)}</p>}
-            {access.data && !requests.length && <p>{t("No AI access requests.")}</p>}
-            {requests.map((item) => (
-                <article key={item.id} className={styles.entry}>
-                    <header>
-                        <strong>{t(item.capability === "FULL_ACCESS" ? "Full Access" : "Repository source access")}</strong>
-                        <small data-status={item.oneRun && item.usedAt ? "USED" : item.status}>
-                            {t(item.status === "APPROVED" && item.oneRun && item.usedAt ? "Used" : item.status)}
-                        </small>
-                    </header>
-                    <p>
-                        {item.requesterName} · {[
-                            "Apply the approved AI schedule and assignments.",
-                            "Scan the connected repository and share relevant source excerpts for the requested analysis.",
-                        ].includes(item.reason)
-                            ? t(item.reason)
-                            : item.reason}
-                    </p>
-                    {item.oneRun && <p>{t("One run")}</p>}
-                    {item.expiresAt && <p>{t("Expires {date}", { date: formatDateTime(item.expiresAt) })}</p>}
-                    {access.data.canDecide && item.status === "PENDING" && (
-                        <form
-                            className={styles.actions}
-                            onSubmit={(event) => {
-                                event.preventDefault();
-                                const date = new FormData(event.currentTarget).get("expiresAt");
-                                void decide(item.id, "APPROVE_UNTIL", date);
+        <form className={styles.levelForm} onSubmit={saveLevel}>
+            <p className={styles.levelIntro}>
+                {t("Choose how much workspace and repository data {name} can access for you in this project.", { name: aiName })}
+            </p>
+            <fieldset disabled={pending} aria-label={t("AI permissions")}>
+                {AI_ACCESS_LEVELS.map(({ value, label, help, Icon }) => (
+                    <label key={value} className={styles.levelOption}>
+                        <input
+                            type="radio"
+                            name="accessLevel"
+                            value={value}
+                            checked={choice === value}
+                            onChange={() => {
+                                setSelection(value);
+                                setMessage(null);
                             }}
-                        >
-                            <button type="button" disabled={Boolean(active)} onClick={() => decide(item.id, "APPROVE_ONCE")}>
-                                {t("Approve one run")}
-                            </button>
-                            <label>{t("Expires at")}<input type="datetime-local" name="expiresAt" required /></label>
-                            <button type="submit" disabled={Boolean(active)}>{t("Approve until then")}</button>
-                            <button type="button" disabled={Boolean(active)} onClick={() => decide(item.id, "DENY")}>
-                                {t("Deny")}
-                            </button>
-                        </form>
-                    )}
-                    {(access.data.canDecide || item.requesterId === access.data.userId)
-                        && item.status === "APPROVED" && !(item.oneRun && item.usedAt) && (
-                            <div className={styles.actions}>
-                                <button type="button" disabled={Boolean(active)} onClick={() => decide(item.id, "REVOKE")}>
-                                    {t("Revoke AI access")}
-                                </button>
-                            </div>
-                        )}
-                </article>
-            ))}
-        </div>
+                        />
+                        <span className={styles.levelText}>
+                            <strong className={styles.levelTitle}>
+                                <Icon size={15} aria-hidden="true" />
+                                {t(label)}
+                            </strong>
+                            <span>{t(help)}</span>
+                        </span>
+                    </label>
+                ))}
+            </fieldset>
+
+            {currentLevel === "LIMITED_ASK" && chatAutoExpand && (
+                <div className={styles.autoExpandNotice}>
+                    <span>{t("Auto-search workspace in AI chat is currently on (don't ask again).")}</span>
+                    <button
+                        type="button"
+                        className={styles.secondaryInlineBtn}
+                        disabled={togglingAuto || pending}
+                        onClick={resetChatAutoExpand}
+                    >
+                        {t("Ask again in chat")}
+                    </button>
+                </div>
+            )}
+
+            <div className={styles.actions}>
+                <button type="submit" className={styles.saveLevelBtn} disabled={pending || choice === currentLevel}>
+                    {t(pending ? "Saving…" : "Save AI permissions")}
+                </button>
+                {message && <p role={message.error ? "alert" : "status"}>{t(message.text)}</p>}
+            </div>
+        </form>
     );
 }
 
@@ -211,7 +269,7 @@ export function ProjectAiSettings({
     isOwner = false,
     initialTab = "connections",
 }) {
-    const { t, formatNumber } = useLocale();
+    const { t } = useLocale();
     const workspacePath = isOwner && workspace?.id
         ? "/api/v1/workspaces/" + encodeURIComponent(workspace.id)
         : null;
@@ -221,9 +279,8 @@ export function ProjectAiSettings({
     const hasInternalRole = roles.some((role) => role !== "CLIENT");
     const canViewPolicyTab = Boolean(projectScope && (isOwner || hasInternalRole));
     const [activeTab, setActiveTab] = useState(
-        canViewPolicyTab && initialTab === "policy" ? "policy" : "connections"
+        canViewPolicyTab && initialTab === "policy" ? "policy" : "connections",
     );
-    const [connectionScope, setConnectionScope] = useState(workspacePath ? "workspace" : "personal");
     const connectionsTabRef = useRef(null);
     const policyTabRef = useRef(null);
 
@@ -232,7 +289,6 @@ export function ProjectAiSettings({
     }, [canViewPolicyTab, initialTab]);
 
     const access = useResource(canViewPolicyTab ? projectScope + "/ai/access" : null);
-    const pendingCount = (access.data?.requests || []).filter((item) => item.status === "PENDING").length;
 
     function handleTabKeyDown(event) {
         if (!canViewPolicyTab) return;
@@ -294,9 +350,6 @@ export function ProjectAiSettings({
                     >
                         <ShieldCheck size={16} aria-hidden="true" />
                         <span>{t("Policy & permissions")}</span>
-                        {pendingCount > 0 && (
-                            <span className={styles.tabBadge}>{formatNumber(pendingCount)}</span>
-                        )}
                     </button>
                 </div>
             )}
@@ -308,40 +361,46 @@ export function ProjectAiSettings({
                 hidden={canViewPolicyTab && activeTab !== "connections"}
                 className={styles.tabPanel}
             >
-                {workspacePath && (
-                    <div className={styles.scopeBar}>
-                        <div className={styles.switcher} role="group" aria-label={t("Connection scope")}>
-                            <button
-                                type="button"
-                                aria-pressed={connectionScope === "workspace"}
-                                onClick={() => setConnectionScope("workspace")}
-                            >
-                                <UsersRound size={16} aria-hidden="true" />
-                                {t("Workspace")}
-                            </button>
-                            <button
-                                type="button"
-                                aria-pressed={connectionScope === "personal"}
-                                onClick={() => setConnectionScope("personal")}
-                            >
-                                <UserRound size={16} aria-hidden="true" />
-                                {t("Personal")}
-                            </button>
+                <div className={styles.connectionSections}>
+                    <section className={styles.connection} aria-labelledby="personal-ai-heading">
+                        <header className={styles.connectionHeader}>
+                            <span className={styles.connectionIcon}><UserRound size={19} aria-hidden="true" /></span>
+                            <div className={styles.connectionTitle}>
+                                <h2 id="personal-ai-heading">{t("Personal AI settings")}</h2>
+                                <p>{t("Manage your AI source, personal keys and usage.")}</p>
+                            </div>
+                            {workspacePath && (
+                                <a className={styles.workspaceJump} href="#workspace-ai-settings">
+                                    {t("Workspace AI settings")}
+                                    <ArrowDown size={15} aria-hidden="true" />
+                                </a>
+                            )}
+                        </header>
+                        <div className={styles.connectionBody}>
+                            <PersonalProviderSettings onChanged={access.reload} />
+                            <UserAiUsagePanel />
                         </div>
-                    </div>
-                )}
-
-                {workspacePath && connectionScope === "workspace" ? (
-                    <WorkspaceAI path={workspacePath} onChanged={access.reload} />
-                ) : (
-                    <section className={styles.connection} aria-labelledby="configuration-title">
-                        <h2 id="configuration-title">
-                            <Cable size={20} aria-hidden="true" />
-                            {t("AI configuration")}
-                        </h2>
-                        <PersonalProviderSettings onChanged={access.reload} />
                     </section>
-                )}
+                    {workspacePath && (
+                        <section
+                            id="workspace-ai-settings"
+                            tabIndex={-1}
+                            className={styles.connection}
+                            aria-labelledby="workspace-ai-heading"
+                        >
+                            <header className={styles.connectionHeader}>
+                                <span className={styles.connectionIcon}><UsersRound size={19} aria-hidden="true" /></span>
+                                <div className={styles.connectionTitle}>
+                                    <h2 id="workspace-ai-heading">{t("Workspace AI settings")}</h2>
+                                    <p>{t("Manage the shared provider, task routing and privacy for this workspace.")}</p>
+                                </div>
+                            </header>
+                            <div className={styles.connectionBody}>
+                                <WorkspaceAI path={workspacePath} embedded onChanged={access.reload} />
+                            </div>
+                        </section>
+                    )}
+                </div>
             </div>
 
             {canViewPolicyTab && (
@@ -365,12 +424,7 @@ export function ProjectAiSettings({
                                 <ShieldCheck size={19} aria-hidden="true" />
                                 {t("AI permissions")}
                             </h2>
-                            <PermissionsList
-                                scope={projectScope}
-                                roles={roles}
-                                access={access}
-                                showRequestsToolbar={hasInternalRole}
-                            />
+                            <AccessLevelForm scope={projectScope} access={access} />
                         </section>
                     </div>
                 </div>
@@ -379,7 +433,7 @@ export function ProjectAiSettings({
     );
 }
 
-export default function ProjectAiAccess({ scope, roles = [] }) {
+export default function ProjectAiAccess({ scope }) {
     const { t } = useLocale();
     const [open, setOpen] = useState(false);
     const access = useResource(open ? scope + "/ai/access" : null);
@@ -387,7 +441,9 @@ export default function ProjectAiAccess({ scope, roles = [] }) {
         <div className={styles.access}>
             <details open={open} className={styles.card} onToggle={(event) => setOpen(event.currentTarget.open)}>
                 <summary><ShieldCheck size={17} aria-hidden="true" />{t("AI permissions")}</summary>
-                <PermissionsList scope={scope} roles={roles} access={access} showRequestsToolbar={false} />
+                <div className={styles.body}>
+                    <AccessLevelForm scope={scope} access={access} />
+                </div>
             </details>
         </div>
     );

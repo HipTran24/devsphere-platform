@@ -1,4 +1,4 @@
-import { IterationCw } from "lucide-react";
+import { IterationCw, LockKeyhole } from "lucide-react";
 import Link from "next/link";
 import { useRef, useState } from "react";
 import { useLocale } from "../../appearance/LocaleProvider";
@@ -20,7 +20,7 @@ function groupByStatus(list = []) {
     return map;
 }
 
-export default function ProjectBoard({ live = false, sprint, items, sprintItems, sprintNames, keyFor, personForItem, permissionsFor, today,
+export default function ProjectBoard({ live = false, rules, sprint, items, sprintItems, sprintNames, keyFor, personForItem, permissionsFor, today,
     backlogHref, sprintsHref, sprintHeader, toolbar, message, dropNotice, onDismissDropNotice, canManageItem, assigneeChoices, forecastFor, blockedReasonFor, onUpdate, onOpen, onMoveTo, onReorder,
     subtaskAlertsFor, onTransition, onCreateItem, createTypes }) {
     const { t } = useLocale();
@@ -97,7 +97,8 @@ export default function ProjectBoard({ live = false, sprint, items, sprintItems,
                             const draggedPermissions = dragged ? permissionsFor(dragged) : null;
                             const canDrop = Boolean(dragged && (live
                                 ? (dragged.status !== status && (
-                                    draggedPermissions?.isManager
+                                    (draggedPermissions?.isManager && (status !== "Done" || (rules
+                                        && (!rules.doneLocked || (rules.owner && dragged.status === "In review")))))
                                     || (draggedPermissions?.isAssignedDeveloper && status !== "Done" && dragged.status !== "Done")
                                 ))
                                 : boardDropAction(dragged, status, draggedPermissions)));
@@ -122,6 +123,7 @@ export default function ProjectBoard({ live = false, sprint, items, sprintItems,
                                         onTransition(event, draggedId, status, source);
                                     }}>
                                     <h2 id={headingId}><span className={styles.dot} aria-hidden="true" />{t(status)}
+                                        {status === "Done" && rules?.doneLocked && <LockKeyhole size={14} aria-label={t("Done locked")} />}
                                         <span className={styles.count} aria-label={`${cards.length} work items`}>{cards.length}</span>
                                     </h2>
                                     <div ref={status === "To do" ? todoCards : undefined} className={styles.cards}

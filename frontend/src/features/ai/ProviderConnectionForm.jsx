@@ -18,7 +18,15 @@ function fieldsFor(provider, connection, policy) {
     };
 }
 
-export default function ProviderConnectionForm({ connection, policy, onTest, onSave, disabled = false, matchConnectionId = false }) {
+export default function ProviderConnectionForm({
+    connection,
+    policy,
+    onTest,
+    onSave,
+    disabled = false,
+    matchConnectionId = false,
+    allowCustomName = false,
+}) {
     const { t } = useLocale();
     const descriptionId = useId();
     const modelInputId = useId();
@@ -161,7 +169,7 @@ export default function ProviderConnectionForm({ connection, policy, onTest, onS
                 </div>
             </fieldset>
             <div className={styles.inputs}>
-                {custom && <label>{t("Provider name")}
+                {(custom || allowCustomName) && <label>{t("Provider name")}
                     <input required maxLength={80} value={fields.id} onChange={(event) => edit("id", event.target.value)} />
                 </label>}
                 <label>{t("API endpoint")}

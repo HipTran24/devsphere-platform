@@ -36,7 +36,8 @@ public class ProjectAiChatController {
             @Pattern(regexp = "en|vi") String locale,
             Boolean useRepositorySource,
             @Size(min = 1, max = 500) String branch,
-            Boolean compareBranches
+            Boolean compareBranches,
+            ProjectAiChatService.ExpansionMode expansionMode
     ) {}
 
     private final ProjectAiChatService chatService;
@@ -64,8 +65,10 @@ public class ProjectAiChatController {
             @PathVariable UUID projectId,
             @Valid @RequestBody AskAiChatRequest request) {
         AiChatTurnResponse response = chatService.ask(principal, workspaceId, projectId, request.body(), request.locale(),
-                Boolean.TRUE.equals(request.useRepositorySource()), request.branch(), Boolean.TRUE.equals(request.compareBranches()));
-        return ResponseEntity.status(HttpStatus.CREATED)
+                Boolean.TRUE.equals(request.useRepositorySource()), request.branch(),
+                Boolean.TRUE.equals(request.compareBranches()), request.expansionMode());
+        HttpStatus status = response.permissionPrompt() != null ? HttpStatus.OK : HttpStatus.CREATED;
+        return ResponseEntity.status(status)
                 .cacheControl(CacheControl.noStore())
                 .body(response);
     }
@@ -76,6 +79,18 @@ public class ProjectAiChatController {
             @PathVariable UUID workspaceId,
             @PathVariable UUID projectId) {
         chatService.clearMessages(principal, workspaceId, projectId);
+        return ResponseEntity.noContent()
+                .cacheControl(CacheControl.noStore())
+                .build();
+    }
+
+    @DeleteMapping("/chat/messages/{jobId}")
+    public ResponseEntity<Void> deleteMessageTurn(
+            @AuthenticationPrincipal SessionService.Principal principal,
+            @PathVariable UUID workspaceId,
+            @PathVariable UUID projectId,
+            @PathVariable UUID jobId) {
+        chatService.deleteMessageTurn(principal, workspaceId, projectId, jobId);
         return ResponseEntity.noContent()
                 .cacheControl(CacheControl.noStore())
                 .build();

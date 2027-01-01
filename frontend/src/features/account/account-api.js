@@ -37,6 +37,25 @@ export const getProfile = (options = {}) => apiFetch(profilePath, options);
 export const updateProfile = (displayName, version, options = {}) => apiFetch(profilePath, {
     ...options, method: 'PATCH', body: profileUpdatePayload(displayName, version),
 });
+export const AVATAR_ACCEPT = 'image/png,image/jpeg,image/webp,image/gif';
+export const MAX_AVATAR_BYTES = 5 * 1024 * 1024;
+export function avatarFileProblem(file) {
+    if (!file) return 'Choose an image file to upload.';
+    if (file.size <= 0) return 'Choose an image file to upload.';
+    if (file.size > MAX_AVATAR_BYTES) return 'Avatar image must be 5 MB or smaller.';
+    if (!['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes((file.type || '').toLowerCase())) {
+        return 'Choose a PNG, JPEG, WebP, or GIF image.';
+    }
+    return null;
+}
+export function uploadAvatar(file, options = {}) {
+    const problem = avatarFileProblem(file);
+    if (problem) return Promise.reject(new Error(problem));
+    const form = new FormData();
+    form.append('file', file);
+    return apiFetch(`${profilePath}/avatar`, { ...options, method: 'POST', body: form });
+}
+export const deleteAvatar = (options = {}) => apiFetch(`${profilePath}/avatar`, { ...options, method: 'DELETE' });
 export const getSessions = (options = {}) => apiFetch(`${profilePath}/sessions`, options);
 export const revokeSession = (familyId, options = {}) => apiFetch(`${profilePath}/sessions/${encodeURIComponent(familyId)}`, { ...options, method: 'DELETE' });
 export const disconnectGitHub = (options = {}) => apiFetch(`${profilePath}/github`, { ...options, method: 'DELETE' });

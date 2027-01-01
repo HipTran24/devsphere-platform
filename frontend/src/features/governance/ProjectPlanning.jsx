@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { CalendarClock, CheckCircle2, ChevronRight, Clock3, Cpu, Layers, Sparkles } from "lucide-react";
+import { CalendarClock, ChevronRight, Clock3, Cpu, Layers, Sparkles, UsersRound, CalendarDays, Flag, ListFilter } from "lucide-react";
 import EdgeDetailDrawer, { EdgeDetailStage } from "../../components/ui/EdgeDetailDrawer";
 import { useLocale } from "../appearance/LocaleProvider";
 import { apiFetch } from "../../lib/api-client";
@@ -268,9 +268,10 @@ export default function ProjectPlanning({ workspaceId, projectId, workspace, rol
         }, "Draft proposal created.");
     }
 
+    const [filter, setFilter] = useState("ALL");
     const detailOpen = Boolean(proposal && project.data);
     const list = plans.data ?? [];
-    const appliedProposal = list.find((item) => item.status === "APPLIED");
+    const visible = filter === "ALL" ? list : list.filter((item) => item.status === filter);
     const pendingCount = list.filter((item) => item.status === "PENDING_APPROVAL").length;
     const solvedCount = list.filter((item) => feasible.includes(item.solverStatus)).length;
 
@@ -279,29 +280,38 @@ export default function ProjectPlanning({ workspaceId, projectId, workspace, rol
             <header className={styles.top}>
                 <div>
                     <h1>{t("AI Planning")}</h1>
-                    <p className={styles.muted}>{t("Compare schedule proposals and solver results.")}</p>
+                    <p className={styles.muted}>{t("Prepare a schedule, review assignments and compare proposals before applying changes.")}</p>
                 </div>
                 {project.data && (
                     <span className={styles.toneBadge} data-tone="brand">
-                        {t("Revision #{version}", { version: formatNumber(project.version ?? project.data.version ?? 0) })}
+                        {t("Revision #{version}", { version: formatNumber(project.data.version ?? 0) })}
                     </span>
                 )}
             </header>
 
             {!access ? <p>{t("Planning access is restricted.")}</p> : (
                 <div className={styles.stack}>
-                    <ProjectPlanImport scope={path} onPrepared={(id) => { setSelected(id); refresh(); }} />
-                    <ProjectRoadmap scope={path} canGenerate={access} onPrepared={(id) => { setSelected(id); refresh(); }} />
-                    <ProjectAiAccess scope={path} />
-                    {roles.includes("PM") && (
+                    <div className={styles.planningGrid}>
+                        <ProjectPlanImport key={path} project={project.data} scope={path}
+                            onPrepared={(id) => { setSelected(id); refresh(); }} />
+                        <aside className={styles.planningSide} aria-label={t("Schedule context")}>
+                            <section className={styles.planContext}>
+                                <h2><CalendarDays size={18} aria-hidden="true" />{t("Schedule context")}</h2>
+                                <dl>
+                                    <div><dt><Flag size={15}/>{t("Committed deadline")}</dt>
+                                        <dd>{project.data?.committedDeadline ? displayDate(project.data.committedDeadline, locale) : t("Not set")}</dd></div>
+                                    <div><dt><Clock3 size={15}/>{t("Sprint length")}</dt>
+                                        <dd>{project.data?.sprintLengthDays ? t("{count} days", { count: formatNumber(project.data.sprintLengthDays) }) : t("Not set")}</dd></div>
+                                    <div><dt><UsersRound size={15}/>{t("Members")}</dt>
+                                        <dd>{formatNumber(members.length)}</dd></div>
+                                </dl>
+                            </section>
+                            <ProjectRoadmap scope={path} canGenerate={access} onPrepared={(id) => { setSelected(id); refresh(); }} />
+                            <ProjectAiAccess scope={path} />
+                            <details>
+                                <summary><CalendarClock size={17}/>{t("Create manual proposal")}</summary>
                         <form className={styles.planningToolbar} onSubmit={create}>
-                            <div className={styles.planningToolbarLead}>
-                                <span className={styles.formIcon} aria-hidden="true"><CalendarClock size={18} /></span>
-                                <div>
-                                    <h2>{t("Create manual proposal")}</h2>
-                                    <p>{t("Draft a new schedule snapshot from current work items or test an updated target deadline.")}</p>
-                                </div>
-                            </div>
+                            <p className={styles.muted}>{t("Draft a new schedule snapshot from current work items or test an updated target deadline.")}</p>
                             <div className={styles.planningToolbarControls}>
                                 <label>
                                     {t("Proposed committed deadline (optional)")}
@@ -311,48 +321,32 @@ export default function ProjectPlanning({ workspaceId, projectId, workspace, rol
                                     disabled={action.pending || !project.data}>{t("Create manual proposal")}</button>
                             </div>
                         </form>
-                    )}
-
-                    {plans.data && (
-                        <section className={styles.summaryGrid} aria-label={t("AI Planning")}>
-                            <article className={styles.summaryTile}>
-                                <span className={styles.summaryLabel}>{t("Total proposals")}<Layers size={16} aria-hidden="true" /></span>
-                                <strong className={styles.summaryValue}>{formatNumber(list.length)}</strong>
-                                <span className={styles.summarySub}>{t("Proposal history")}</span>
-                            </article>
-                            <article className={styles.summaryTile} data-accent={appliedProposal ? "good" : undefined}>
-                                <span className={styles.summaryLabel}>{t("Applied plan")}<CheckCircle2 size={16} aria-hidden="true" /></span>
-                                <strong className={styles.summaryValue} style={{ fontSize: "1.18rem" }}>
-                                    {appliedProposal ? displayDate(appliedProposal.createdAt, locale) : t("None applied")}
-                                </strong>
-                                <span className={styles.summarySub}>
-                                    {appliedProposal ? t(displayStatus(appliedProposal.kind)) : t("Saved proposals appear here.")}
-                                </span>
-                            </article>
-                            <article className={styles.summaryTile} data-accent={pendingCount > 0 ? "warn" : undefined}>
-                                <span className={styles.summaryLabel}>{t("Pending approval")}<Clock3 size={16} aria-hidden="true" /></span>
-                                <strong className={styles.summaryValue}>{formatNumber(pendingCount)}</strong>
-                                <span className={styles.summarySub}>{t("Approve proposal")}</span>
-                            </article>
-                            <article className={styles.summaryTile}>
-                                <span className={styles.summaryLabel}>{t("Optimal / Feasible")}<Cpu size={16} aria-hidden="true" /></span>
-                                <strong className={styles.summaryValue}>{formatNumber(solvedCount)}</strong>
-                                <span className={styles.summarySub}>{t("Solver")}</span>
-                            </article>
-                        </section>
-                    )}
-
+                            </details>
+                        </aside>
+                    </div>
+                    <div className={styles.historyTools}>
+                        <h2><Layers size={18} aria-hidden="true" />{t("Proposal history")} <small>{formatNumber(list.length)}</small></h2>
+                        <span>{t("Optimal / Feasible")} · {formatNumber(solvedCount)}</span>
+                        <label><ListFilter size={16} aria-hidden="true" />
+                            <select aria-label={t("Filter proposals")} value={filter} onChange={(e) => setFilter(e.target.value)}>
+                                <option value="ALL">{t("All proposals")}</option>
+                                <option value="PENDING_APPROVAL">{t("Pending approval")} ({formatNumber(pendingCount)})</option>
+                                <option value="DRAFT">{t("Draft")}</option>
+                                <option value="APPROVED">{t("Approved")}</option>
+                                <option value="REJECTED">{t("Rejected")}</option>
+                                <option value="APPLIED">{t("Applied plan")}</option>
+                            </select>
+                        </label>
+                    </div>
                     <ActionResult action={action} className={styles.status} errorClassName={styles.error}/>
                     {selected && plans.data && !proposal && <p role="status">{t("This proposal is no longer available. Choose a proposal from history.")}</p>}
 
-                    <ResourceState resource={plans} empty={plans.data?.length === 0} emptyTitle="No proposals yet">
+                    <ResourceState resource={plans} empty={plans.data?.length === 0} emptyTitle="No proposals yet"
+                        emptyMessage="Import a plan or use the project roadmap to prepare your first schedule.">
                         <section className={styles.stack} aria-label={t("Proposal history")}>
-                            <div className={styles.sectionTitleRow}>
-                                <h2>{t("Proposal history")}</h2>
-                            </div>
-                            {list.length ? (
+                            {visible.length ? (
                                 <ul className={styles.proposalList}>
-                                    {list.map((item) => (
+                                    {visible.map((item) => (
                                         <li key={item.id}>
                                             <button
                                                 type="button"
@@ -390,7 +384,7 @@ export default function ProjectPlanning({ workspaceId, projectId, workspace, rol
                                         </li>
                                     ))}
                                 </ul>
-                            ) : <p className={styles.muted}>{t("Saved proposals appear here.")}</p>}
+                            ) : <p className={styles.muted}>{t("No proposals match this filter.")}</p>}
                         </section>
                     </ResourceState>
 

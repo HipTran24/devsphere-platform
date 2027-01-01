@@ -973,6 +973,12 @@ class AiProviderIntegrationTest {
         assertThat(jsonMapper.readTree(runningRes.body()).get("code").asText()).isEqualTo("AI_JOB_ALREADY_RUNNING");
     }
 
+    private void setAiAccessLevel(Fixture f, String token, String accessLevel) throws Exception {
+        String path = "/api/v1/workspaces/" + f.workspaceId() + "/projects/" + f.projectId() + "/ai/access/level";
+        var res = sendJson("PUT", path, token, Map.of("accessLevel", accessLevel));
+        assertThat(res.statusCode()).as(res.body()).isEqualTo(200);
+    }
+
     private void approveOneAiRun(Fixture f, String capability) throws Exception {
         String path = "/api/v1/workspaces/" + f.workspaceId() + "/projects/" + f.projectId() + "/ai/access";
         var request = sendJson("POST", path, f.ownerToken(), Map.of("capability", capability, "reason", "Confirm project workflow."));
@@ -1023,6 +1029,7 @@ class AiProviderIntegrationTest {
         });
         String endpoint = "/api/v1/workspaces/" + f.workspaceId() + "/projects/" + f.projectId() + "/ai/jobs/run";
         var body = Map.of("jobType", "PUSH_REVIEW", "targetId", activity, "scanRepository", true);
+        setAiAccessLevel(f, f.ownerToken(), "LIMITED_ASK");
         assertThat(sendJson("POST", endpoint, f.ownerToken(), body).statusCode()).isEqualTo(403);
         org.mockito.Mockito.verifyNoInteractions(githubSource);
         approveOneAiRun(f, "REPOSITORY_CONTEXT");
@@ -1039,6 +1046,18 @@ class AiProviderIntegrationTest {
     void importsWholeProjectPlanAndAppliesOnlyAfterPmApproval() throws Exception {
         Fixture f = createFixture();
         configureDualConnectionsAndRoutes(f, Map.of("REQUIREMENT_PLAN", "vllm-local"));
+        // A populated project must retain a stable draft version through the initial solver enqueue.
+        UUID approved = UUID.randomUUID();
+        tx.executeWithoutResult(status -> {
+            jdbc.update("""
+                    INSERT INTO requirements(id, project_id, code, title, status, requested_by, approved_by, version)
+                    VALUES (?, ?, 'REQ-1', 'Invoice', 'APPROVED', ?, ?, 3)
+                    """, approved, f.projectId(), f.ownerId(), f.ownerId());
+            jdbc.update("""
+                    INSERT INTO requirement_versions(project_id, requirement_id, version_no, description, approved_at)
+                    VALUES (?, ?, 1, 'Invoice workflow', now())
+                    """, f.projectId(), approved);
+        });
         jdbc.update("""
                 INSERT INTO developer_capacity(project_id,user_id,skills,weekly_slots,minutes_per_workday,effective_from)
                 VALUES (?,?,'[{"skill":"java","level":4}]',
@@ -1066,6 +1085,7 @@ class AiProviderIntegrationTest {
         String endpoint = scope + "/ai/roadmaps/import";
         var input = Map.of("locale","vi",
                 "plan","Deliver billing and an export.\nExport after billing.\npassword=should-be-removed");
+        setAiAccessLevel(f, f.ownerToken(), "LIMITED_ASK");
         assertThat(sendJson("POST", endpoint, f.memberToken(), input).statusCode()).isEqualTo(403);
         assertThat(sendJson("POST", endpoint, f.ownerToken(), input).statusCode()).isEqualTo(403);
         assertThat(sent.get()).isNull();
@@ -1077,6 +1097,7 @@ class AiProviderIntegrationTest {
         var draft = jsonMapper.readTree(imported.body());
         assertThat(draft.path("status").asText()).isEqualTo("DRAFT");
         assertThat(draft.at("/proposalPayload/importedPlan").asBoolean()).isTrue();
+        assertThat(draft.at("/proposalPayload/requirementRevisions/0/version").asLong()).isEqualTo(3L);
         assertThat(draft.at("/proposalPayload/items")).hasSize(2);
         assertThat(draft.at("/proposalPayload/dependencies/0/predecessorKey").asText()).isEqualTo("T1");
         assertThat(draft.at("/proposalPayload/planConflicts")).hasSize(1);
@@ -1131,6 +1152,7 @@ class AiProviderIntegrationTest {
                 """, 250, 130)));
         String scope = "/api/v1/workspaces/" + f.workspaceId() + "/projects/" + f.projectId();
         String roadmaps = scope + "/ai/roadmaps";
+        setAiAccessLevel(f, f.ownerToken(), "LIMITED_ASK");
         assertThat(sendJson("POST", roadmaps, f.ownerToken(), Map.of("locale", "en")).statusCode()).isEqualTo(403);
         approveOneAiRun(f, "FULL_ACCESS");
         var generated = sendJson("POST", roadmaps, f.ownerToken(), Map.of("locale", "en"));
@@ -1203,6 +1225,7 @@ class AiProviderIntegrationTest {
                 INSERT INTO github_repositories(workspace_id,project_id,github_installation_id,github_repo_id,full_name,default_branch,private)
                 VALUES (?,?,21,42,'fixture/graph','main',true) RETURNING id
                 """, UUID.class, f.workspaceId(),f.projectId());
+        setAiAccessLevel(f, f.ownerToken(), "LIMITED_ASK");
         assertThat(sendJson("GET",path,f.memberToken(),null).statusCode()).isEqualTo(403);
         assertThat(sendJson("POST",path,f.ownerToken(),request).statusCode()).isEqualTo(403);
         approveOneAiRun(f,"REPOSITORY_CONTEXT");
@@ -1286,15 +1309,17 @@ class AiProviderIntegrationTest {
                     "{\"schemaVersion\":1,\"answer\":\"Routing lives in internal/InvoiceRouter.java:1.\"}", 46, 22));
         });
         String path = "/api/v1/workspaces/" + f.workspaceId() + "/projects/" + f.projectId() + "/ai/chat/messages";
+        setAiAccessLevel(f, f.ownerToken(), "LIMITED_ASK");
         assertThat(sendJson("POST", path, f.memberToken(), Map.of("body", "Find routeInvoice", "useRepositorySource", true))
                 .statusCode()).isEqualTo(403);
         org.mockito.Mockito.verifyNoInteractions(githubSource);
-        assertThat(sendJson("POST", path, f.ownerToken(), Map.of("body", "Find routeInvoice")).statusCode()).isEqualTo(201);
+        assertThat(sendJson("POST", path, f.ownerToken(), Map.of("body", "What is blocked right now?")).statusCode()).isEqualTo(201);
         assertThat(providerBody.get()).doesNotContain("InvoiceRouter.java");
         org.mockito.Mockito.verifyNoInteractions(githubSource);
 
-        assertThat(sendJson("POST", path, f.ownerToken(), Map.of("body", "Find routeInvoice", "useRepositorySource", true))
-                .statusCode()).isEqualTo(403);
+        var promptRes = sendJson("POST", path, f.ownerToken(), Map.of("body", "Find routeInvoice", "useRepositorySource", true));
+        assertThat(promptRes.statusCode()).isEqualTo(200);
+        assertThat(jsonMapper.readTree(promptRes.body()).at("/permissionPrompt/hasRepository").asBoolean()).isTrue();
         approveOneAiRun(f, "REPOSITORY_CONTEXT");
 
         var response = sendJson("POST", path, f.ownerToken(), Map.of("body", "Find routeInvoice", "useRepositorySource", true));
@@ -1310,6 +1335,134 @@ class AiProviderIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT (input_refs || output_json)::text FROM ai_jobs WHERE id = ?", String.class, jobId))
                 .contains("repositoryCommit").doesNotContain("InvoiceRouter.java", "Find routeInvoice", "routeInvoice");
         assertThat(jsonMapper.readTree(sendJson("GET", path, f.ownerToken(), null).body())).hasSize(2);
+    }
+
+    @Test
+    @DisplayName("3-level AI access policy enforces FULL_WORKSPACE default (strictly single-workspace + auto repo), LIMITED_ASK inline prompts, and NONE denial")
+    void threeLevelAiAccessPolicyEnforcesNoneLimitedAskAndFullWorkspaceScope() throws Exception {
+        Fixture f = createFixture();
+        configureDualConnectionsAndRoutes(f, Map.of("CHAT_ANSWER", "vllm-local"));
+
+        // Create a sprint in THIS workspace's project AND a separate workspace + project + sprint to verify strict workspace isolation
+        jdbc.update("""
+                INSERT INTO sprints(project_id, name, goal, start_date, end_date, status)
+                VALUES (?, 'Workspace Billing Sprint', 'Full billing architecture inside this workspace', current_date, current_date + 14, 'PLANNED')
+                """, f.projectId());
+        tx.executeWithoutResult(status -> {
+            UUID otherWorkspace = UUID.randomUUID();
+            UUID foreignProject = UUID.randomUUID();
+            jdbc.update("INSERT INTO workspaces(id, slug, name, owner_id, status) VALUES (?, 'other-ws', 'Other Secret Workspace', ?, 'ACTIVE')",
+                    otherWorkspace, f.ownerId());
+            jdbc.update("INSERT INTO workspace_members(workspace_id, user_id, role, status) VALUES (?, ?, 'OWNER', 'ACTIVE')",
+                    otherWorkspace, f.ownerId());
+            jdbc.update("""
+                    INSERT INTO projects(id, workspace_id, project_key, name, status, timezone, planned_start, sprint_length_days)
+                    VALUES (?, ?, 'EXT', 'Foreign Workspace Secret Project', 'PLANNING', 'UTC', current_date, 14)
+                    """, foreignProject, otherWorkspace);
+            jdbc.update("""
+                    INSERT INTO sprints(project_id, name, goal, start_date, end_date, status)
+                    VALUES (?, 'Foreign Secret Sprint', 'Must never leak across workspaces', current_date, current_date + 14, 'PLANNED')
+                    """, foreignProject);
+        });
+
+        // Connect an active public repo to this project
+        var revision = new com.project.devsphere.gitintegration.infrastructure.GitHubRestClient.SourceRevision(
+                "fixture/fullws", "main", "c".repeat(40));
+        jdbc.update("""
+                INSERT INTO github_repositories(workspace_id, project_id, github_installation_id, github_repo_id, full_name, default_branch, private)
+                VALUES (?, ?, 31, 52, 'fixture/fullws', 'main', false)
+                """, f.workspaceId(), f.projectId());
+        var bytes = new java.io.ByteArrayOutputStream();
+        try (var zip = new java.util.zip.ZipOutputStream(bytes)) {
+            zip.putNextEntry(new java.util.zip.ZipEntry("fullws/src/BillingService.java"));
+            zip.write("class BillingService { void chargeInvoice() {} }".getBytes(StandardCharsets.UTF_8));
+            zip.closeEntry();
+        }
+        org.mockito.Mockito.when(githubSource.sourceRevision(31, 52, "fixture/fullws", false)).thenReturn(revision);
+        org.mockito.Mockito.when(githubSource.sourceArchive(31, revision, false)).thenReturn(bytes.toByteArray());
+
+        var capturedPrompt = new AtomicReference<String>();
+        mockResponder.set(body -> {
+            capturedPrompt.set(body);
+            return new MockReply(200, wrapChatCompletion("{\"schemaVersion\":1,\"answer\":\"Checked BillingService and Workspace Billing Sprint.\"}", 40, 20));
+        });
+
+        String accessPath = "/api/v1/workspaces/" + f.workspaceId() + "/projects/" + f.projectId() + "/ai/access";
+        String chatPath = "/api/v1/workspaces/" + f.workspaceId() + "/projects/" + f.projectId() + "/ai/chat/messages";
+
+        // 1. Default level is FULL_WORKSPACE: scans repo AND includes full workspace data, NEVER foreign workspaces
+        var initialView = jsonMapper.readTree(sendJson("GET", accessPath, f.ownerToken(), null).body());
+        assertThat(initialView.path("accessLevel").asText()).isEqualTo("FULL_WORKSPACE");
+        assertThat(initialView.path("chatAutoExpand").asBoolean()).isFalse();
+
+        var fullRes = sendJson("POST", chatPath, f.ownerToken(), Map.of("body", "Explain BillingService and all workspace sprints"));
+        assertThat(fullRes.statusCode()).as(fullRes.body()).isEqualTo(201);
+        assertThat(capturedPrompt.get()).contains("Workspace Billing Sprint", "BillingService.java", "FULL_WORKSPACE")
+                .doesNotContain("Foreign Workspace Secret Project", "Foreign Secret Sprint");
+        assertThat(jsonMapper.readTree(fullRes.body()).path("appliedScope").asText()).isEqualTo("FULL_WORKSPACE");
+        assertThat(jsonMapper.readTree(fullRes.body()).at("/repositorySource/indexedFiles").asInt()).isEqualTo(1);
+
+        // 2. Level NONE blocks AI chat with 403 AI_ACCESS_NONE
+        setAiAccessLevel(f, f.ownerToken(), "NONE");
+        var noneRes = sendJson("POST", chatPath, f.ownerToken(), Map.of("body", "Any question"));
+        assertThat(noneRes.statusCode()).isEqualTo(403);
+        assertThat(jsonMapper.readTree(noneRes.body()).path("code").asText()).isEqualTo("AI_ACCESS_NONE");
+
+        // 3. Level LIMITED_ASK:
+        //    - deep question returns 200 permissionPrompt without calling LLM
+        //    - LIMITED_ONLY answers strictly with limited data (no sibling workspace projects or repo code)
+        //    - ALLOW_ONCE expands for a single turn only
+        //    - ALLOW_ALWAYS enables chatAutoExpand so subsequent deep questions expand without prompting
+        setAiAccessLevel(f, f.ownerToken(), "LIMITED_ASK");
+        capturedPrompt.set(null);
+        var promptRes = sendJson("POST", chatPath, f.ownerToken(), Map.of("body", "Inspect BillingService.java and workspace projects"));
+        assertThat(promptRes.statusCode()).isEqualTo(200);
+        assertThat(capturedPrompt.get()).isNull();
+        assertThat(jsonMapper.readTree(promptRes.body()).at("/permissionPrompt/requestedScope").asText()).isEqualTo("WORKSPACE_AND_REPO");
+
+        var limitedOnly = sendJson("POST", chatPath, f.ownerToken(), Map.of(
+                "body", "Inspect BillingService.java and workspace sprints",
+                "expansionMode", "LIMITED_ONLY"));
+        assertThat(limitedOnly.statusCode()).isEqualTo(201);
+        assertThat(jsonMapper.readTree(limitedOnly.body()).path("appliedScope").asText()).isEqualTo("LIMITED");
+        var limitedPayload = jsonMapper.readTree(jsonMapper.readTree(capturedPrompt.get()).at("/messages/1/content").asText());
+        assertThat(limitedPayload.path("dataScope").asText()).isEqualTo("LIMITED");
+        assertThat(limitedPayload.has("projectSprints")).isFalse();
+        assertThat(limitedPayload.has("workspaceOverview")).isFalse();
+        assertThat(limitedPayload.has("repositorySource")).isFalse();
+
+        var allowOnce = sendJson("POST", chatPath, f.ownerToken(), Map.of(
+                "body", "Inspect BillingService.java and workspace sprints",
+                "expansionMode", "ALLOW_ONCE"));
+        assertThat(allowOnce.statusCode()).isEqualTo(201);
+        assertThat(jsonMapper.readTree(allowOnce.body()).path("appliedScope").asText()).isEqualTo("EXPANDED_ONCE");
+        var expandedPayload = jsonMapper.readTree(jsonMapper.readTree(capturedPrompt.get()).at("/messages/1/content").asText());
+        assertThat(expandedPayload.path("dataScope").asText()).isEqualTo("FULL_WORKSPACE");
+        assertThat(expandedPayload.path("projectSprints").toString()).contains("Workspace Billing Sprint");
+        assertThat(expandedPayload.path("repositorySource").toString()).contains("BillingService.java");
+
+        // Still asks again after ALLOW_ONCE
+        var asksAgain = sendJson("POST", chatPath, f.ownerToken(), Map.of("body", "Inspect BillingService.java again"));
+        assertThat(asksAgain.statusCode()).isEqualTo(200);
+        assertThat(jsonMapper.readTree(asksAgain.body()).has("permissionPrompt")).isTrue();
+
+        // ALLOW_ALWAYS persists chatAutoExpand=true and subsequent deep questions auto-expand without prompting
+        var allowAlways = sendJson("POST", chatPath, f.ownerToken(), Map.of(
+                "body", "Inspect BillingService.java again",
+                "expansionMode", "ALLOW_ALWAYS"));
+        assertThat(allowAlways.statusCode()).isEqualTo(201);
+        assertThat(jsonMapper.readTree(allowAlways.body()).path("appliedScope").asText()).isEqualTo("EXPANDED_AUTO");
+        assertThat(jsonMapper.readTree(sendJson("GET", accessPath, f.ownerToken(), null).body()).path("chatAutoExpand").asBoolean()).isTrue();
+
+        var autoNext = sendJson("POST", chatPath, f.ownerToken(), Map.of("body", "Check BillingService.java third time"));
+        assertThat(autoNext.statusCode()).isEqualTo(201);
+        assertThat(jsonMapper.readTree(autoNext.body()).path("appliedScope").asText()).isEqualTo("EXPANDED_AUTO");
+
+        // Resetting chatAutoExpand restores asking
+        assertThat(sendJson("PUT", accessPath + "/chat-auto-expand", f.ownerToken(), Map.of("enabled", false)).statusCode()).isEqualTo(200);
+        var asksAfterReset = sendJson("POST", chatPath, f.ownerToken(), Map.of("body", "Check BillingService.java fourth time"));
+        assertThat(asksAfterReset.statusCode()).isEqualTo(200);
+        assertThat(jsonMapper.readTree(asksAfterReset.body()).has("permissionPrompt")).isTrue();
     }
 
     @Test

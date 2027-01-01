@@ -37,6 +37,7 @@ class OpenAiCompatibleClientTest {
     private HttpServer server;
     private int port;
     private final AtomicReference<String> lastAuthHeader = new AtomicReference<>();
+    private final AtomicReference<String> lastApiKeyHeader = new AtomicReference<>();
     private final AtomicReference<String> lastRequestBody = new AtomicReference<>();
     private volatile int responseStatus = 200;
     private volatile String responseBody = "{\"choices\":[{\"message\":{\"content\":\"{\\\"ok\\\":true}\"}}],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":5}}";
@@ -47,6 +48,18 @@ class OpenAiCompatibleClientTest {
         port = server.getAddress().getPort();
         server.createContext("/v1/chat/completions", exchange -> {
             lastAuthHeader.set(exchange.getRequestHeaders().getFirst("Authorization"));
+            lastApiKeyHeader.set(exchange.getRequestHeaders().getFirst("x-api-key"));
+            lastRequestBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            byte[] bytes = responseBody.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(responseStatus, bytes.length);
+            try (OutputStream os = exchange.getResponseBody()) {
+                os.write(bytes);
+            }
+        });
+        server.createContext("/api/chat", exchange -> {
+            lastAuthHeader.set(exchange.getRequestHeaders().getFirst("Authorization"));
+            lastApiKeyHeader.set(exchange.getRequestHeaders().getFirst("x-api-key"));
             lastRequestBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
             byte[] bytes = responseBody.getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().set("Content-Type", "application/json");
@@ -168,7 +181,64 @@ class OpenAiCompatibleClientTest {
                         List.of(new ChatPromptMessage("user", "Return JSON")), null));
         assertThat(custom.getUri()).hasToString(endpoint);
         assertThat(custom.getHeader("Authorization")).isNull();
+        assertThat(custom.getHeader("x-api-key")).isNull();
         assertThat(body(custom).at("/model").asText()).isEqualTo("custom-model");
+    }
+
+    @Test
+    void supportsOllamaApiChatAlongsideOpenAiCompatibleEndpoints() throws Exception {
+        var client = newClient(4096);
+        for (AiProviderType type : List.of(AiProviderType.VLLM_SELF_HOST, AiProviderType.CUSTOM)) {
+            String endpoint = "https://ollama.example/proxy/api/chat";
+            var post = client.buildRequest(URI.create(endpoint),
+                    new CompletionRequest(type, endpoint, "qwen3.5:4b-q4_K_M", "fixture-key",
+                            List.of(new ChatPromptMessage("user", "Return JSON")), 0.1d));
+            assertThat(post.getUri()).hasToString(endpoint);
+            assertThat(post.getHeader("Authorization").getValue()).isEqualTo("Bearer fixture-key");
+            assertThat(post.getHeader("x-api-key").getValue()).isEqualTo("fixture-key");
+            var reqBody = body(post);
+            assertThat(reqBody.at("/model").asText()).isEqualTo("qwen3.5:4b-q4_K_M");
+            assertThat(reqBody.at("/stream").asBoolean(true)).isFalse();
+            assertThat(reqBody.at("/think").asBoolean(true)).isFalse();
+            assertThat(reqBody.at("/format").asText()).isEqualTo("json");
+            assertThat(reqBody.at("/options/temperature").asDouble()).isEqualTo(0.1d);
+            assertThat(reqBody.has("response_format")).isFalse();
+        }
+
+        // End-to-end call against local /api/chat mock returning Ollama JSON schema.
+        responseBody = "{\"model\":\"qwen3.5:4b-q4_K_M\",\"message\":{\"role\":\"assistant\",\"content\":\"{\\\"ok\\\":true}\"},\"done\":true,\"prompt_eval_count\":12,\"eval_count\":4}";
+        CompletionResult ollamaResult = client.chatCompletion(new CompletionRequest(
+                AiProviderType.VLLM_SELF_HOST,
+                "http://127.0.0.1:" + port + "/api/chat",
+                "qwen3.5:4b-q4_K_M",
+                "secret-token",
+                List.of(new ChatPromptMessage("user", "ping")),
+                0.0d
+        ));
+        assertThat(ollamaResult.outputJson()).containsEntry("ok", true);
+        assertThat(ollamaResult.tokensIn()).isEqualTo(12);
+        assertThat(ollamaResult.tokensOut()).isEqualTo(4);
+        assertThat(lastAuthHeader.get()).isEqualTo("Bearer secret-token");
+        assertThat(lastApiKeyHeader.get()).isEqualTo("secret-token");
+        assertThat(lastRequestBody.get()).contains("\"format\":\"json\"", "\"stream\":false", "\"think\":false");
+
+        // Blank API key omits both auth headers.
+        lastAuthHeader.set("STALE");
+        lastApiKeyHeader.set("STALE");
+        client.chatCompletion(new CompletionRequest(
+                AiProviderType.VLLM_SELF_HOST,
+                "http://127.0.0.1:" + port + "/api/chat",
+                "qwen3.5:4b-q4_K_M",
+                null,
+                List.of(new ChatPromptMessage("user", "ping")),
+                0.0d
+        ));
+        assertThat(lastAuthHeader.get()).isNull();
+        assertThat(lastApiKeyHeader.get()).isNull();
+
+        // Still accepts OpenAI choices response schema when returned by an endpoint.
+        assertResult(client, AiProviderType.VLLM_SELF_HOST,
+                "{\"choices\":[{\"message\":{\"content\":\"{\\\"ok\\\":true}\"}}],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":5}}");
     }
 
     @Test

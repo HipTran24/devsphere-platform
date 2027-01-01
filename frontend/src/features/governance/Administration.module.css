@@ -1122,3 +1122,126 @@
     gap: 10px;
     align-items: center;
 }
+
+.systemAiBanner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 14px;
+    margin-block-end: 14px;
+    border-radius: 10px;
+    border: 1px solid var(--line-subtle);
+    background: var(--surface-inset);
+    font-size: 13px;
+}
+.systemAiBanner[data-active="true"] {
+    border-color: color-mix(in srgb, #34d399 45%, var(--line-subtle));
+    background: color-mix(in srgb, #34d399 9%, var(--surface-inset));
+}
+.systemAiBanner img { vertical-align: middle; margin-inline: 4px; }
+.systemAiBanner code {
+    padding: 2px 6px;
+    border-radius: 6px;
+    background: var(--surface-raised);
+    font-size: 12px;
+}
+.systemProviderGrid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+    gap: 12px;
+    margin-block: 12px 6px;
+}
+.systemProviderCard {
+    display: grid;
+    gap: 10px;
+    padding: 14px;
+    border-radius: 10px;
+    border: 1px solid var(--line-subtle);
+    background: var(--surface-inset);
+}
+.systemProviderCard[data-active="true"] {
+    border-color: var(--action-accent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--action-accent) 45%, transparent);
+}
+.systemProviderHead {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+.systemProviderMeta {
+    display: grid;
+    gap: 3px;
+    font-size: 12.5px;
+    overflow-wrap: anywhere;
+}
+.systemProviderMeta small { color: var(--text-muted); font-size: 11.5px; }
+.systemProviderActions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-block-start: 4px;
+}
+.systemProviderEditor {
+    margin-block-start: 16px;
+    padding-block-start: 16px;
+    border-top: 1px solid var(--line-subtle);
+}
+.quotaForm { display: grid; gap: 14px; }
+.quotaGrid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+    gap: 12px;
+}
+.quotaGrid label {
+    display: grid;
+    gap: 6px;
+    font-size: 12.5px;
+    font-weight: 650;
+}
+.quotaGrid input {
+    min-height: 38px;
+    padding: 7px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--line-control);
+    background: var(--surface-inset);
+    color: var(--text-main);
+    font: inherit;
+    font-variant-numeric: tabular-nums;
+}
+.quotaGrid small {
+    color: var(--text-muted);
+    font-size: 11.5px;
+    font-weight: 400;
+}
+.panelDivider {
+    height: 1px;
+    background: var(--line-subtle);
+    margin-block: 18px;
+}
+
+.boardGrantTitle { cursor: pointer; font-weight: 650; font-size: 1.05rem; padding-block: 4px; }
+.boardGrantTitle ~ p { font-size: .88rem; color: var(--color-text-secondary); margin: 10px 0; }
+.boardSearch { padding: 9px 12px; border-radius: 8px; border: 1px solid var(--line, #8886); color: inherit; background: transparent; width: min(100%, 360px); }
+.boardGrants { list-style: none; margin: 12px 0 0; padding: 0 4px 0 0; max-height: 355px; overflow: auto; }
+.boardGrants li { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; border-top: 1px solid var(--line, #8885); padding: 12px 0; }
+.boardGrants div { flex: 1 1 185px; overflow-wrap: anywhere; }
+.boardGrants small { display: block; margin-top: 4px; color: var(--color-text-secondary); }
+
+.retentionLead, .retentionForm, .retentionForm label {
+    display:flex;
+    gap:12px;
+    align-items:center;
+}
+.retentionLead { align-items:flex-start; }
+.retentionLead svg { flex:none; margin-top:2px; color:var(--action-accent); }
+.retentionLead h2 { font-size:1.05rem; margin:0; }
+.retentionLead p { font-size:.86rem; color:var(--text-muted); line-height:1.55; max-width:78ch; margin:6px 0; }
+.retentionForm { flex-wrap:wrap; margin:14px 0 4px; font-size:.88rem; }
+.retentionForm :is(input,select) {
+    font:inherit; min-height:40px; border:1px solid var(--line-control); color:var(--text-main);
+    background:var(--surface-inset); border-radius:9px; padding:6px 12px; max-width:100%;
+}
+.retentionForm input { width:100px; }
+.retentionForm button { background:var(--action-fill); color:var(--action-text); min-height:40px; }

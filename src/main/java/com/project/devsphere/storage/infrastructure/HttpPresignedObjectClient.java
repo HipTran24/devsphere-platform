@@ -74,9 +74,18 @@ public class HttpPresignedObjectClient implements StorageObjectClient {
 
     @Override
     public boolean verifyObjectExists(String presignedUrl) {
+        return requestWithoutBody(presignedUrl, "HEAD");
+    }
+
+    @Override
+    public void deleteObject(String presignedUrl) {
+        requestWithoutBody(presignedUrl, "DELETE");
+    }
+
+    private boolean requestWithoutBody(String presignedUrl, String method) {
         URI uri = validatePresignedUrl(presignedUrl, allowInsecureEndpoint);
         HttpRequest request = HttpRequest.newBuilder(uri)
-                .method("HEAD", HttpRequest.BodyPublishers.noBody())
+                .method(method, HttpRequest.BodyPublishers.noBody())
                 .timeout(requestTimeout)
                 .build();
         try {

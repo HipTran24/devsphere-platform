@@ -46,6 +46,10 @@ export function toolsPatch(scope, path, body, signal) {
     return apiFetch(`${scope}${path}`, { method: "PATCH", body, signal, cache: "no-store", redirect: "error" });
 }
 
+export function toolsDelete(scope, path, signal) {
+    return apiFetch(`${scope}${path}`, { method: "DELETE", signal, cache: "no-store", redirect: "error" });
+}
+
 export async function downloadReport(scope, reportId, format, signal, { clientView = false } = {}) {
     const mime = Object.hasOwn(MIME_TYPES, format) ? MIME_TYPES[format] : null;
     if (!mime || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(reportId)) {

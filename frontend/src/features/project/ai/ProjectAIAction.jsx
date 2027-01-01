@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { ArrowRight, Check, Copy, RefreshCw, Sparkles, X } from "lucide-react";
 import { apiFetch } from "../../../lib/api-client";
 import { useLocale } from "../../appearance/LocaleProvider";
+import { useActiveAiName } from "../../ai/active-ai";
 import { policyErrors, RequestAiPermission } from "./ProjectAiAccess";
 import styles from "./ProjectAIAction.module.css";
 
@@ -26,7 +27,7 @@ const errors = {
     409: "This analysis is already running or the item has changed. Refresh and try again.",
     422: "There is not enough data to run this analysis.",
     429: "Please wait before trying again.",
-    503: "ProjectAI is unavailable. Check the AI connection selected for this project.",
+    503: "{name} is unavailable. Check the AI connection selected for this project.",
 };
 
 export default function ProjectAIAction(props) {
@@ -45,6 +46,7 @@ export default function ProjectAIAction(props) {
 
 function Analysis({ scope, type, targetId, periodStart, periodEnd, renderActions, close }) {
     const { t, locale } = useLocale();
+    const { name: aiName, isPersonal } = useActiveAiName();
     const title = useId();
     const dialog = useRef(null);
     const request = useRef(null);
@@ -52,6 +54,7 @@ function Analysis({ scope, type, targetId, periodStart, periodEnd, renderActions
     const { job, pending, error, needsAccess } = result;
     const [label, description] = actions[type];
     const git = type === "PUSH_REVIEW" || type === "PR_REVIEW";
+    const displayAiName = isPersonal ? (job?.modelName || aiName) : "Mi";
 
     useEffect(() => {
         const node = dialog.current;
@@ -76,7 +79,7 @@ function Analysis({ scope, type, targetId, periodStart, periodEnd, renderActions
             if (response?.status === "SUCCESS" && response.validationStatus === "VALID"
                 && response.jobType === type && response.outputJson) {
                 setResult({ job: response });
-            } else setResult({ error: "ProjectAI could not verify the result. Try again." });
+            } else setResult({ error: "{name} could not verify the result. Try again." });
         } catch (cause) {
             if (!controller.signal.aborted) {
                 const needsAccess = git && cause.code === "AI_ACCESS_REQUIRED";
@@ -92,25 +95,25 @@ function Analysis({ scope, type, targetId, periodStart, periodEnd, renderActions
         onCancel={close} onClick={(event) => event.stopPropagation()}>
         <header className={styles.head}>
             <span className={styles.mark}><Sparkles size={22} aria-hidden="true" /></span>
-            <div><span className={styles.brand}>ProjectAI</span><h2 id={title}>{t(label)}</h2></div>
+            <div><span className={styles.brand}>{displayAiName}</span><h2 id={title}>{t(label)}</h2></div>
             <button type="button" aria-label={t("Close")} onClick={close}><X size={18} /></button>
         </header>
         <div className={styles.content} aria-busy={Boolean(pending)}>
             {!job && !pending && <>
                 <p>{t(description)}</p>
                 <p className={styles.subtle}>{t(git
-                    ? "ProjectAI scans the selected revision and sends relevant source excerpts, changes and CI results to the selected AI provider."
-                    : "The selected AI provider will receive relevant data from this project.")}</p>
+                    ? "{name} scans the selected revision and sends relevant source excerpts, changes and CI results to the selected AI provider."
+                    : "The selected AI provider will receive relevant data from this project.", { name: displayAiName })}</p>
             </>}
             {pending && <div role="status" className={styles.progress}>
                 {t("Analyzing project data…")}<span /><span /><span />
             </div>}
-            {error && <p role="alert" className={styles.warning}>{t(error)}</p>}
+            {error && <p role="alert" className={styles.warning}>{t(error, { name: displayAiName })}</p>}
             {needsAccess && <RequestAiPermission scope={scope} capability="REPOSITORY_CONTEXT" />}
             {job && <>
                 <Result job={job} />
                 {renderActions?.(job, close)}
-                <p className={styles.subtle}>{job.modelName} · {t("Check AI suggestions before using them.")}</p>
+                <p className={styles.subtle}>{job.modelName && `${job.modelName} · `}{t("Check AI suggestions before using them.")}</p>
             </>}
         </div>
         <footer className={styles.foot}>

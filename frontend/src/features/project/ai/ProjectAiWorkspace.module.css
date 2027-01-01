@@ -94,30 +94,16 @@
     gap: 20px; min-width: 0; color: var(--text-main); font-size: 14px;
 }
 .jump { display: none; }
-.connection, .policy, .layout .card {
+.policy, .layout .card {
     border: 1px solid var(--line-subtle); border-radius: 16px; min-width: 0;
     background: var(--surface-panel); color: var(--text-main);
     padding: var(--space); overflow-wrap: anywhere;
 }
-.connection > h2, .policy > h2, .layout summary {
+.policy > h2, .layout summary {
     display: flex; align-items: center; gap: 10px;
     margin: 0; font-size: 17px; font-weight: 680; letter-spacing: -.02em;
 }
 .layout :is(h2, summary) > svg { color: var(--action-accent); flex: none; }
-.connection > h2 { margin-bottom: 16px; }
-.switcher {
-    display: flex; gap: 4px; padding: 4px; margin-bottom: 16px;
-    background: var(--surface-raised); border-radius: 10px;
-}
-.switcher button {
-    display: flex; align-items: center; justify-content: center; gap: 7px;
-    flex: 1; border-radius: 7px; border: 1px solid transparent; color: var(--text-muted);
-    min-height: 40px; font-size: 13px; font-weight: 650; cursor: pointer; background: transparent;
-}
-.switcher svg { flex: none; }
-.switcher button[aria-pressed="true"] {
-    background: var(--surface-panel); color: var(--action-accent); border-color: var(--line-subtle);
-}
 .policy { display: grid; gap: 16px; }
 .policy fieldset { min-width: 0; padding: 0; border: 0; margin: 0; display: grid; gap: 6px; }
 .policy label {
@@ -269,13 +255,89 @@
     display: none;
 }
 
-.scopeBar {
-    max-width: 380px;
-    margin-bottom: 18px;
+.connectionSections {
+    display: grid;
+    gap: 24px;
+    min-width: 0;
 }
 
-.scopeBar .switcher {
-    margin-bottom: 0;
+.connection {
+    min-width: 0;
+    scroll-margin-top: 72px;
+    border: 1px solid var(--line-subtle);
+    border-radius: 16px;
+    background: var(--surface-panel);
+    overflow-wrap: anywhere;
+}
+
+.connectionHeader {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 14px;
+    padding: var(--space);
+    border-block-end: 1px solid var(--line-subtle);
+}
+
+.connectionIcon {
+    display: grid;
+    place-items: center;
+    width: 42px;
+    height: 42px;
+    border: 1px solid var(--line-subtle);
+    border-radius: 11px;
+    background: var(--surface-raised);
+    color: var(--text-main);
+}
+
+.connectionTitle h2 {
+    margin: 0;
+    font-size: clamp(1.05rem, 2.3cqi, 1.3rem);
+    font-weight: 720;
+    letter-spacing: -.022em;
+    line-height: 1.3;
+}
+
+.connectionTitle p {
+    margin: 4px 0 0;
+    color: var(--text-muted);
+    font-size: .875rem;
+    line-height: 1.5;
+}
+
+.connectionBody {
+    display: grid;
+    min-width: 0;
+    gap: 16px;
+    padding: var(--space);
+}
+
+.workspaceJump {
+    display: inline-flex;
+    align-items: center;
+    justify-self: start;
+    gap: 8px;
+    min-height: 40px;
+    padding: 7px 11px;
+    border: 1px solid var(--line-subtle);
+    border-radius: 8px;
+    color: var(--text-main);
+    font-size: .8125rem;
+    font-weight: 650;
+    text-decoration: none;
+}
+
+.workspaceJump svg { flex: none; }
+.workspaceJump:hover { background: var(--surface-hover); }
+
+:is(.workspaceJump, .connection):focus-visible {
+    outline: 2px solid var(--focus-ring-color, var(--action-accent));
+    outline-offset: 3px;
+}
+
+@container (max-width: 620px) {
+    .connectionHeader { grid-template-columns: auto minmax(0, 1fr); }
+    .workspaceJump { grid-column: 2; }
 }
 
 .policyGrid {
@@ -354,4 +416,131 @@
     .policyGrid {
         grid-template-columns: minmax(0, 1fr);
     }
+}
+
+/* ── Simplified 3-Level AI Access Policy ── */
+.levelForm {
+    display: grid;
+    gap: 14px;
+}
+
+.levelIntro {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--text-muted);
+}
+
+.levelForm fieldset {
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    margin: 0;
+    display: grid;
+    gap: 8px;
+}
+
+.levelOption {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    cursor: pointer;
+    padding: 12px 13px;
+    border: 1px solid var(--line-subtle);
+    border-radius: 11px;
+    background: var(--surface-inset);
+    transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.levelOption:hover {
+    background: var(--surface-hover);
+}
+
+.levelOption input {
+    margin: 3px 0 0;
+    flex: none;
+    width: 17px;
+    height: 17px;
+    accent-color: var(--action-accent);
+}
+
+.levelText {
+    display: grid;
+    gap: 4px;
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: var(--text-muted);
+}
+
+.levelTitle {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 14px;
+    font-weight: 680;
+    color: var(--text-main);
+}
+
+.levelTitle svg {
+    color: var(--text-muted);
+    flex: none;
+}
+
+.levelOption:has(:checked) {
+    background: var(--selected);
+    border-color: var(--action-accent);
+}
+
+.levelOption:has(:checked) .levelTitle,
+.levelOption:has(:checked) .levelTitle svg {
+    color: var(--action-accent);
+}
+
+.autoExpandNotice {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid color-mix(in srgb, var(--action-accent) 34%, var(--line-subtle));
+    background: var(--selected);
+    font-size: 12.5px;
+    color: var(--text-main);
+}
+
+.secondaryInlineBtn {
+    appearance: none;
+    padding: 6px 11px;
+    min-height: 32px;
+    border-radius: 8px;
+    border: 1px solid var(--line-subtle);
+    background: var(--surface-panel);
+    color: var(--text-main);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 640;
+    cursor: pointer;
+}
+
+.secondaryInlineBtn:hover:enabled {
+    border-color: var(--action-accent);
+    color: var(--action-accent);
+}
+
+.levelForm .saveLevelBtn {
+    background: var(--action-fill);
+    color: var(--action-text);
+    border-color: transparent;
+}
+
+.levelForm [role="status"] {
+    color: var(--status-good);
+    font-size: 13px;
+}
+
+.levelForm [role="alert"] {
+    color: var(--status-danger);
+    font-size: 13px;
 }

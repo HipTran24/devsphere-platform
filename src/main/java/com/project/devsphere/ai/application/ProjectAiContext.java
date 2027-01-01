@@ -212,6 +212,162 @@ public class ProjectAiContext {
         return data;
     }
 
+    public boolean hasActiveRepository(UUID workspaceId, UUID projectId) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (
+                    SELECT 1 FROM github_repositories
+                    WHERE workspace_id = ? AND project_id = ? AND active
+                )
+                """, Boolean.class, workspaceId, projectId));
+    }
+
+    /**
+     * Limited basic snapshot used in {@code LIMITED_ASK} mode when the user keeps AI in the
+     * basic scope (or declines broader workspace/repository expansion).
+     */
+    public Map<String, Object> loadLimitedChat(SessionService.Principal principal, UUID workspaceId, UUID projectId,
+                                               String question) {
+        requireProjectCreator(principal, workspaceId, projectId);
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("schemaVersion", 1);
+        data.put("dataScope", "LIMITED");
+        data.put("project", one("""
+                SELECT project_key AS "projectKey", name, status, timezone,
+                       planned_start::text AS "plannedStart", committed_deadline::text AS "committedDeadline"
+                FROM projects WHERE workspace_id = ? AND id = ?
+                """, workspaceId, projectId));
+        data.put("metrics", metrics(projectId));
+        data.put("workItemSample", rows("""
+                SELECT item_key AS "itemKey", left(title, 120) AS title, status, is_blocked AS blocked,
+                       due_at::text AS "dueAt"
+                FROM work_items WHERE project_id = ? AND deleted_at IS NULL
+                ORDER BY is_blocked DESC, (status = 'DONE'), due_at NULLS LAST, updated_at DESC, id
+                LIMIT 5
+                """, projectId));
+        data.put("openAlertSample", rows("""
+                SELECT alert_code AS code, severity, status, left(title, 120) AS title
+                FROM alerts WHERE project_id = ? AND status <> 'RESOLVED'
+                ORDER BY CASE severity WHEN 'CRITICAL' THEN 0 WHEN 'HIGH' THEN 1 ELSE 2 END, detected_at DESC, id
+                LIMIT 3
+                """, projectId));
+        return data;
+    }
+
+    /**
+     * Full workspace-scoped snapshot strictly isolated to {@code workspaceId}.
+     * Used in default {@code FULL_WORKSPACE} mode or when the user grants expanded access in {@code LIMITED_ASK}.
+     */
+    public Map<String, Object> loadFullWorkspaceChat(SessionService.Principal principal, UUID workspaceId, UUID projectId,
+                                                     String question) {
+        var data = loadChat(principal, workspaceId, projectId, question);
+        data.put("dataScope", "FULL_WORKSPACE");
+
+        Map<String, Object> workspaceInfo = new LinkedHashMap<>();
+        workspaceInfo.put("workspace", one("""
+                SELECT name, slug, status FROM workspaces WHERE id = ?
+                """, workspaceId));
+        workspaceInfo.put("projects", rows("""
+                SELECT p.project_key AS "projectKey", p.name, p.status,
+                       p.planned_start::text AS "plannedStart",
+                       p.committed_deadline::text AS "committedDeadline",
+                       (SELECT count(*) FROM work_items w WHERE w.project_id = p.id AND w.deleted_at IS NULL) AS "totalWorkItems",
+                       (SELECT count(*) FROM work_items w WHERE w.project_id = p.id AND w.deleted_at IS NULL AND w.status = 'DONE') AS "completedWorkItems",
+                       (SELECT count(*) FROM work_items w WHERE w.project_id = p.id AND w.deleted_at IS NULL AND w.is_blocked) AS "blockedWorkItems",
+                       (SELECT count(*) FROM alerts a WHERE a.project_id = p.id AND a.status <> 'RESOLVED') AS "openAlerts"
+                FROM projects p
+                WHERE p.workspace_id = ?
+                ORDER BY (p.id = ?) DESC, p.updated_at DESC, p.project_key
+                LIMIT 20
+                """, workspaceId, projectId));
+        data.put("workspaceOverview", workspaceInfo);
+
+        data.put("projectRequirements", rows("""
+                SELECT r.code, r.kind, r.title, r.status,
+                       left(coalesce(v.description, r.description), 320) AS description
+                FROM requirements r
+                LEFT JOIN requirement_versions v
+                  ON v.project_id = r.project_id AND v.requirement_id = r.id AND v.version_no = r.current_version
+                WHERE r.project_id = ? AND r.status NOT IN ('ARCHIVED', 'REJECTED')
+                ORDER BY r.code LIMIT 25
+                """, projectId));
+
+        data.put("projectWorkItems", rows("""
+                SELECT w.item_key AS "itemKey", w.type, left(w.title, 150) AS title, w.status, w.priority,
+                       w.is_blocked AS blocked, left(w.blocked_reason, 220) AS "blockedReason",
+                       w.due_at::text AS "dueAt", w.remaining_minutes AS "remainingMinutes",
+                       s.name AS sprint, m.code AS "milestoneCode", r.code AS "requirementCode"
+                FROM work_items w
+                LEFT JOIN sprints s ON s.project_id = w.project_id AND s.id = w.sprint_id
+                LEFT JOIN milestones m ON m.project_id = w.project_id AND m.id = w.milestone_id
+                LEFT JOIN requirements r ON r.project_id = w.project_id AND r.id = w.requirement_id
+                WHERE w.project_id = ? AND w.deleted_at IS NULL
+                ORDER BY w.is_blocked DESC, (w.status = 'DONE'), w.due_at NULLS LAST, w.item_key
+                LIMIT 40
+                """, projectId));
+
+        data.put("projectSprints", rows("""
+                SELECT name, status, start_date::text AS "startDate", end_date::text AS "endDate",
+                       left(goal, 240) AS goal, committed_points AS "committedPoints", completed_points AS "completedPoints"
+                FROM sprints WHERE project_id = ?
+                ORDER BY (status = 'ACTIVE') DESC, start_date DESC, id LIMIT 10
+                """, projectId));
+
+        data.put("recentGitActivity", rows("""
+                SELECT kind, state, left(title, 160) AS title, pr_number AS "prNumber",
+                       left(commit_sha, 12) AS "commitSha", github_object_id AS "objectId",
+                       happened_at::text AS "happenedAt"
+                FROM github_activities WHERE project_id = ?
+                ORDER BY happened_at DESC, id LIMIT 15
+                """, projectId));
+
+        data.put("teamCapacitySummary", rows("""
+                SELECT pr.role, count(DISTINCT pm.user_id) AS "memberCount"
+                FROM project_members pm
+                JOIN project_member_roles pr ON pr.project_member_id = pm.id AND pr.project_id = pm.project_id
+                WHERE pm.workspace_id = ? AND pm.project_id = ? AND pm.status = 'ACTIVE' AND pr.revoked_at IS NULL
+                GROUP BY pr.role
+                ORDER BY pr.role
+                """, workspaceId, projectId));
+
+        var input = redactSensitive(question);
+        var terms = SEARCH_TERM.matcher(input.toLowerCase(Locale.ROOT)).results()
+                .map(match -> match.group()).filter(term -> term.length() >= 3 && term.length() <= 80)
+                .distinct().limit(24).toList();
+        if (!terms.isEmpty()) {
+            data.put("workspaceQuestionMatches", rows("""
+                    WITH terms AS (SELECT unnest(string_to_array(?, ' ')) AS term),
+                    records AS (
+                        SELECT p.project_key AS "projectKey", 'WORK_ITEM' AS kind, w.item_key AS code,
+                               left(w.title, 150) AS title, w.status, left(w.description, 320) AS detail,
+                               w.due_at::text AS "dueAt", w.is_blocked AS blocked
+                        FROM work_items w JOIN projects p ON p.id = w.project_id
+                        WHERE p.workspace_id = ? AND w.deleted_at IS NULL
+                        UNION ALL
+                        SELECT p.project_key, 'REQUIREMENT', r.code, left(r.title, 150), r.status,
+                               left(r.description, 320), NULL, NULL
+                        FROM requirements r JOIN projects p ON p.id = r.project_id
+                        WHERE p.workspace_id = ? AND r.status NOT IN ('ARCHIVED', 'REJECTED')
+                        UNION ALL
+                        SELECT p.project_key, 'MILESTONE', m.code, left(m.name, 150), m.status,
+                               left(m.description, 320), m.due_date::text, NULL
+                        FROM milestones m JOIN projects p ON p.id = m.project_id
+                        WHERE p.workspace_id = ?
+                    )
+                    SELECT r.* FROM records r
+                    CROSS JOIN LATERAL (
+                        SELECT count(*) FILTER (WHERE lower(r.code) = t.term) AS exact,
+                               count(*) FILTER (WHERE strpos(lower(r.title), t.term) > 0) AS matches
+                        FROM terms t
+                    ) rank
+                    WHERE rank.exact > 0 OR rank.matches > 0
+                    ORDER BY rank.exact DESC, rank.matches DESC, r."projectKey", r.code NULLS LAST
+                    LIMIT 10
+                    """, String.join(" ", terms), workspaceId, workspaceId, workspaceId));
+        }
+
+        return data;
+    }
+
     public Map<String, Object> loadReport(SessionService.Principal principal, UUID workspaceId, UUID projectId,
                                           LocalDate periodStart, LocalDate periodEnd) {
         if (periodStart == null || periodEnd == null || periodEnd.isBefore(periodStart)) {

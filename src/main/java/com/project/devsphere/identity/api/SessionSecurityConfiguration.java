@@ -78,6 +78,8 @@ public class SessionSecurityConfiguration {
     private static final RequestMatcher USER_ME_ROOT_ENDPOINT = ROUTES.matcher("/api/v1/users/me");
     private static final RequestMatcher USER_ME_ENDPOINTS = ROUTES.matcher("/api/v1/users/me/**");
     private static final RequestMatcher USER_ME_PATCH_ENDPOINT = ROUTES.matcher(HttpMethod.PATCH, "/api/v1/users/me");
+    private static final RequestMatcher USER_ME_AVATAR_POST_ENDPOINT = ROUTES.matcher(HttpMethod.POST, "/api/v1/users/me/avatar");
+    private static final RequestMatcher USER_AVATAR_GET_ENDPOINT = ROUTES.matcher(HttpMethod.GET, "/api/v1/users/*/avatar");
     private static final RequestMatcher USER_ME_DELETE_ENDPOINTS = ROUTES.matcher(HttpMethod.DELETE, "/api/v1/users/me/**");
     private static final RequestMatcher GITHUB_OAUTH_START = ROUTES.matcher(HttpMethod.GET, "/api/v1/auth/github/start");
     private static final RequestMatcher ACTUATOR_PUBLIC_HEALTH = new OrRequestMatcher(
@@ -91,7 +93,7 @@ public class SessionSecurityConfiguration {
     private static final RequestMatcher BEARER_ENDPOINTS =
             new OrRequestMatcher(CURRENT_USER, LIST_SESSIONS, REVOKE_SESSION, ADMIN_ENDPOINTS, WORKSPACE_ENDPOINTS,
                     PROJECT_INVITATION_ENDPOINTS, CLIENT_PORTAL_ENDPOINTS, NOTIFICATION_ROOT_ENDPOINT, NOTIFICATION_ENDPOINTS,
-                    USER_ME_ROOT_ENDPOINT, USER_ME_ENDPOINTS, GITHUB_OAUTH_START, ACTUATOR_ENDPOINTS);
+                    USER_ME_ROOT_ENDPOINT, USER_ME_ENDPOINTS, USER_AVATAR_GET_ENDPOINT, GITHUB_OAUTH_START, ACTUATOR_ENDPOINTS);
 
     @Bean
     public SecurityFilterChain securityFilterChain(
@@ -126,8 +128,12 @@ public class SessionSecurityConfiguration {
                 .ignoringRequestMatchers(
                     REVOKE_SESSION,
                     ROUTES.matcher(HttpMethod.PUT, "/api/v1/admin/ai/providers"),
+                    ROUTES.matcher(HttpMethod.PUT, "/api/v1/admin/ai/**"),
+                    ROUTES.matcher(HttpMethod.DELETE, "/api/v1/admin/ai/**"),
                     ROUTES.matcher(HttpMethod.PUT, "/api/v1/users/me/ai/provider"),
                     ROUTES.matcher(HttpMethod.POST, "/api/v1/users/me/ai/provider/test"),
+                    ROUTES.matcher(HttpMethod.POST, "/api/v1/users/me/ai/**"),
+                    ROUTES.matcher(HttpMethod.PUT, "/api/v1/users/me/ai/**"),
                     ADMIN_PATCH_ENDPOINTS,
                     ADMIN_POST_ENDPOINTS,
                     WORKSPACE_POST_ENDPOINTS,
@@ -141,6 +147,7 @@ public class SessionSecurityConfiguration {
                     NOTIFICATION_PATCH_ENDPOINTS,
                     NOTIFICATION_POST_ENDPOINTS,
                     USER_ME_PATCH_ENDPOINT,
+                    USER_ME_AVATAR_POST_ENDPOINT,
                     USER_ME_DELETE_ENDPOINTS,
                     ROUTES.matcher(HttpMethod.POST, "/api/v1/auth/register"),
                     ROUTES.matcher(HttpMethod.POST, "/api/v1/auth/verify-email"),

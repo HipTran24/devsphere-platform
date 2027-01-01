@@ -907,14 +907,155 @@
     border-radius: 12px;
     min-width: 0;
 }
-.planImport textarea { min-height: 128px; resize: vertical; }
-.planImport .planFile { width: fit-content; max-width: 100%; overflow-wrap: anywhere; }
-.planFile input::file-selector-button {
-    margin-inline-end: 10px;
-    padding: 5px 8px;
-    color: var(--ink);
-    background: var(--raised);
+
+
+/* Size to the available content area, including when a proposal drawer is docked. */
+.page[data-planning] {
+    --stage-max-width: 100rem;
+    --plan-color: light-dark(#087565, #53e2cd);
+    --plan-tint: color-mix(in srgb, var(--plan-color) 9%, var(--surface));
+}
+.page[data-planning] > [data-edge-stage] > div:first-child {
+    container: planning / inline-size;
+    gap: 22px;
+}
+.page[data-planning] .top {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    align-items: center;
+    flex-wrap: wrap;
+}
+.page[data-planning] .top h1 { font-size: clamp(1.5rem, 2.2vw, 2rem); }
+.page[data-planning] .top p { font-size: .92rem; line-height: 1.5; }
+.planningGrid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(320px, 31%);
+    align-items: start;
+    gap: clamp(16px, 1.6vw, 26px);
+}
+.planningSide, .editorForm, .editor { display: grid; grid-template-columns: minmax(0,1fr); min-width: 0; }
+.planningSide { gap: 12px; overflow-wrap: anywhere; }
+.planningSide details, .planContext {
+    min-width: 0;
     border: 1px solid var(--line);
-    border-radius: 5px;
+    border-radius: 12px;
+    background: var(--surface);
+}
+.planningSide details > summary, .historyTools, .planContext h2, .planContext dt,
+.historyTools h2, .historyTools label, .submitRow, .submitRow small, .editorBar,
+.editorBar .upload, .editorBar button {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+}
+.planningSide details > summary {
+    padding: 16px 18px;
+    list-style: none;
     cursor: pointer;
+    font-size: .9rem;
+    font-weight: 620;
+}
+.planningSide details > summary::-webkit-details-marker { display: none; }
+.planningSide details > summary::before { content: none; }
+.planningSide details > summary::after {
+    content: "";
+    margin-inline-start: auto;
+    height: 6px;
+    width: 6px;
+    flex: none;
+    border-inline-end: 1.5px solid currentColor;
+    border-bottom: 1.5px solid currentColor;
+    transform: rotate(45deg);
+}
+.planningSide details[open] > summary::after { transform: rotate(225deg); }
+.planningSide details > summary:hover, .planningSide summary svg, .planContext h2 svg,
+.historyTools h2 svg, .planImport .formIcon, .submitRow small svg { color: var(--plan-color); }
+.planningSide svg, .submitRow svg { flex-shrink: 0; }
+.planningSide .planningToolbar {
+    display: grid;
+    grid-template-columns: minmax(0,1fr);
+    padding: 0 18px 16px;
+    margin: 0;
+    border: 0;
+    font-size: .88rem;
+}
+.planningSide .planningToolbarControls { display: grid; grid-template-columns: minmax(0,1fr); }
+.planningSide .planningToolbarControls label { min-width: 0; width: 100%; }
+.planContext { padding: 19px; }
+.planContext dl { margin: 16px 0 0; padding-top: 14px; border-top: 1px solid var(--line); display: grid; gap: 15px; }
+.planContext dl > div { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-size: .875rem; }
+.planContext dt, .editorBar small, .editorCount, .historyTools > span {
+    color: var(--muted);
+}
+.planContext dd { margin: 0; font-weight: 610; font-variant-numeric: tabular-nums; }
+.planImport .formIcon { background: var(--plan-tint); }
+.editorForm { gap: 15px; }
+.editor {
+    border: 1px solid var(--line-control, var(--line));
+    background: light-dark(var(--surface-inset, #f7faf9), #101111);
+    border-radius: 10px;
+    overflow: hidden;
+}
+.editor:focus-within, .editor[data-dragging=true] {
+    border-color: var(--plan-color);
+    box-shadow: 0 0 0 3px color-mix(in srgb,var(--plan-color) 12%,transparent);
+}
+.editor[data-dragging=true] { background: var(--plan-tint); }
+.editorBar { flex-wrap: wrap; gap: 6px; border-bottom: 1px solid var(--line); padding: 8px 12px; }
+.editorBar button, .editorBar .upload {
+    position: relative;
+    border-radius: 7px;
+    background: transparent;
+    padding: 6px 9px;
+    font: inherit;
+    font-size: .82rem;
+    font-weight: 600;
+    min-height: 34px;
+    color: var(--ink);
+    cursor: pointer;
+    border: 1px solid transparent;
+}
+.editorBar .upload { background: var(--surface); border-color: var(--line); overflow: hidden; }
+.editorBar .upload input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.upload:focus-within { outline: 2px solid var(--plan-color); }
+.editorBar :is(button,.upload):hover { color: var(--plan-color); background: var(--plan-tint); }
+.editorBar small { padding: 0 4px; margin-inline-start: auto; font-size: .78rem; overflow-wrap: anywhere; }
+.page[data-planning] .editor textarea {
+    display: block;
+    background: transparent;
+    box-shadow: none;
+    border: none;
+    outline: none;
+    padding: 16px 18px;
+    font: inherit;
+    font-size: .94rem;
+    line-height: 1.65;
+    min-height: clamp(195px, 26vh, 360px);
+    resize: vertical;
+}
+.editorCount { text-align: end; padding: 4px 16px 12px; font-size: .77rem; font-variant-numeric: tabular-nums; }
+.editorCount[data-over=true] { color: light-dark(#a61c30,#ff9f9f); }
+.submitRow { justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.submitRow small { flex: 1 1 225px; max-width: 62ch; font-size: .8rem; line-height: 1.5; align-items: flex-start; }
+.submitRow small svg { margin-top: 2px; }
+.page[data-planning] .govBtnPrimary { color: light-dark(white,#04241f); background: light-dark(#086e61,#50e1c9); padding: 10px 17px; }
+.page[data-planning] .govBtnPrimary:enabled:hover { filter: brightness(1.07); box-shadow: 0 2px 10px #008d7d26; }
+.historyTools { gap: 16px; flex-wrap: wrap; margin-top: 10px; padding-block: 8px; }
+.historyTools h2 small { font-size: .84rem; background: var(--raised); border-radius: 6px; padding: 3px 7px; }
+.historyTools > span { font-size: .83rem; }
+.historyTools label { margin-left: auto; max-width: 100%; }
+.historyTools label select { width: auto; min-width: 0; font-size: .85rem; min-height: 36px; }
+@container planning (max-width: 910px) {
+    .planningGrid { grid-template-columns: minmax(0,1fr); }
+    .planningSide { display: flex; flex-direction: column; }
+}
+@container planning (max-width: 580px) {
+    .planImport { padding: 14px; }
+    .submitRow button, .historyTools label { width: 100%; }
+    .editorBar small { margin-inline-start: 0; }
+    .historyTools label select { flex: 1; }
+    .page[data-planning] .editor textarea { font-size: 16px; min-height: 165px; padding: 12px; }
+    .page[data-planning] .top { gap: 8px; }
+    .historyTools { gap: 10px; }
 }

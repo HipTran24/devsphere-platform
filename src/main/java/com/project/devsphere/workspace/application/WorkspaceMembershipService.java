@@ -58,7 +58,7 @@ public class WorkspaceMembershipService {
         boolean clientOnly = accessPolicy.isClientOnlyWorkspaceMember(scope);
 
         String sql = """
-                SELECT wm.user_id, u.email, u.display_name, wm.role, wm.status, wm.joined_at
+                SELECT wm.user_id, u.email, u.display_name, wm.role, wm.status, wm.joined_at, u.avatar_key
                 FROM workspace_members wm
                 JOIN users u ON u.id = wm.user_id
                 WHERE wm.workspace_id = ? AND (NOT ? OR wm.user_id = ?)
@@ -71,7 +71,8 @@ public class WorkspaceMembershipService {
                 rs.getString("display_name"),
                 rs.getString("role"),
                 rs.getString("status"),
-                toInstant(rs.getTimestamp("joined_at"))
+                toInstant(rs.getTimestamp("joined_at")),
+                rs.getString("avatar_key")
         ), workspaceId, clientOnly, principal.userId());
     }
 

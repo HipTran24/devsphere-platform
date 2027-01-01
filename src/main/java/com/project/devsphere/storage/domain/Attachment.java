@@ -49,6 +49,9 @@ public class Attachment extends UuidEntity {
     @Column(name = "storage_key", nullable = false, length = 512)
     private String storageKey;
 
+    @Column(name = "staging_key", length = 512)
+    private String stagingKey;
+
     @Column(name = "filename", nullable = false, length = 255)
     private String filename;
 

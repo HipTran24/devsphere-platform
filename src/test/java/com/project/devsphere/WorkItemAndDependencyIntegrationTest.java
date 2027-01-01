@@ -32,6 +32,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -81,6 +85,162 @@ public class WorkItemAndDependencyIntegrationTest {
                 String.class
         );
         jdbc.execute("TRUNCATE TABLE " + String.join(",", tables) + " CASCADE");
+    }
+
+    @Autowired private com.project.devsphere.workitem.application.BoardAutomation automation;
+    @MockitoBean private com.project.devsphere.ai.application.AiTaskRouter router;
+    @MockitoBean private com.project.devsphere.ai.infrastructure.OpenAiCompatibleClient client;
+
+    @Test
+    void lockedBoardRejectsOtherPmOnBothRoutes() throws Exception {
+        UUID owner=createUser("own@board.test","Owner","ACTIVE","USER",true);
+        UUID pm=createUser("pm@board.test","PM","ACTIVE","USER",true);
+        UUID ws=createWorkspace(owner,"board-lock","Lock");
+        addWorkspaceMember(ws,pm,"MEMBER");
+        UUID project=createProject(ws,"LOCK","Lock",pm);
+        addProjectMemberWithRole(project,ws,owner,"DEVELOPER",pm);
+        String base="/api/v1/workspaces/"+ws+"/projects/"+project;
+        String auth="Bearer "+issueAccessToken(pm);
+        String body="{\"doneLocked\":true,\"automatic\":false,\"version\":0}";
+        mvc.perform(put(base+"/board-workflow").header(HttpHeaders.AUTHORIZATION,auth)
+                .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isForbidden());
+        mvc.perform(put(base+"/board-workflow").header(HttpHeaders.AUTHORIZATION,"Bearer "+issueAccessToken(owner))
+                .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isOk());
+        UUID task=jdbc.queryForObject("INSERT INTO work_items(project_id,item_key,title,type,work_kind) VALUES (?,'LOCK-1','Ship','TASK','NON_CODE') RETURNING id",UUID.class,project);
+        jdbc.update("UPDATE work_items SET status='IN_PROGRESS' WHERE id=?",task);
+        jdbc.update("UPDATE work_items SET status='IN_REVIEW' WHERE id=?",task);
+        String path=base+"/work-items/"+task;
+        mvc.perform(patch(path+"/board-status").header(HttpHeaders.AUTHORIZATION,auth)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"DONE\"}")).andExpect(status().isForbidden());
+        mvc.perform(post(path+"/accept").header(HttpHeaders.AUTHORIZATION,auth)).andExpect(status().isForbidden());
+        assertThat(jdbc.queryForObject("SELECT status FROM work_items WHERE id=?",String.class,task)).isEqualTo("IN_REVIEW");
+    }
+
+    @Test
+    void automaticMovesNeedFreshEvidenceAtEveryColumnAndDoNotResendUnchangedHolds() throws Exception {
+        UUID owner = createUser("owner@flow.test", "Owner", "ACTIVE", "USER", true);
+        UUID admin = createUser("admin@flow.test", "Admin", "ACTIVE", "ADMIN", true);
+        UUID dev = createUser("dev@flow.test", "Developer", "ACTIVE", "USER", true);
+        UUID ws = createWorkspace(owner, "flow-scan", "Flow");
+        UUID project = createProject(ws, "SCAN", "Scan", owner);
+        addWorkspaceMember(ws, dev, "MEMBER");
+        addProjectMemberWithRole(project, ws, dev, "DEVELOPER", owner);
+        jdbc.update("""
+                INSERT INTO board_workflows(workspace_id, project_id, done_locked, granted_by, enabled_by)
+                VALUES (?, ?, true, ?, ?)
+                """, ws, project, admin, owner);
+        UUID sprint = jdbc.queryForObject("""
+                INSERT INTO sprints(project_id,name,start_date,end_date,status)
+                VALUES (?,'Sprint',current_date,current_date+7,'ACTIVE') RETURNING id
+                """, UUID.class, project);
+        UUID task = jdbc.queryForObject("""
+                INSERT INTO work_items(project_id,item_key,title,type,work_kind,sprint_id,assignee_id)
+                VALUES (?,'SCAN-1','Ship','TASK','NON_CODE',?,?) RETURNING id
+                """, UUID.class, project, sprint, dev);
+        jdbc.update("UPDATE projects SET status='ACTIVE' WHERE id=?", project);
+        jdbc.update("""
+                INSERT INTO acceptance_criteria(project_id,work_item_id,position,description,evidence_kind)
+                VALUES (?,?,0,'Delivered','MANUAL')
+                """, project, task);
+        var route = new com.project.devsphere.ai.application.AiTaskRouter.ResolvedAiRoute("board",
+                com.project.devsphere.ai.domain.AiProviderType.DEEPSEEK,"https://example.test","mock","",
+                com.project.devsphere.ai.domain.AiPrivacyPolicy.CLOUD_ALLOWED,false);
+        when(router.resolveFor(owner,ws,project,com.project.devsphere.ai.domain.AiJob.JobType.PROGRESS_EXPLAIN,null))
+                .thenReturn(route);
+        var hold = new com.project.devsphere.ai.infrastructure.OpenAiCompatibleClient.CompletionResult(Map.of("decision","HOLD"),1,1,"");
+        var move = new com.project.devsphere.ai.infrastructure.OpenAiCompatibleClient.CompletionResult(Map.of("decision","MOVE"),1,1,"");
+        when(client.chatCompletion(any(),eq(false))).thenReturn(hold).thenReturn(move);
+
+        scanAndCheck(project, task, "TO_DO", 0);
+        jdbc.update("UPDATE work_items SET time_spent_minutes=5 WHERE id=?", task);
+        scanAndCheck(project, task, "TO_DO", 1);
+        scanAndCheck(project, task, "TO_DO", 1);
+        jdbc.update("UPDATE work_items SET time_spent_minutes=15 WHERE id=?", task);
+        scanAndCheck(project, task, "IN_PROGRESS", 2);
+        jdbc.update("UPDATE work_items SET claimed_progress=100,remaining_minutes=5 WHERE id=?", task);
+        scanAndCheck(project, task, "IN_PROGRESS", 2);
+        jdbc.update("UPDATE work_items SET remaining_minutes=0 WHERE id=?", task);
+        scanAndCheck(project, task, "IN_REVIEW", 3);
+        scanAndCheck(project, task, "IN_REVIEW", 3);
+        jdbc.update("""
+                UPDATE acceptance_criteria SET status='VERIFIED',verified_at=now(),verified_by=?
+                WHERE work_item_id=?
+                """, owner, task);
+        scanAndCheck(project, task, "DONE", 4);
+        scanAndCheck(project, task, "DONE", 4);
+    }
+
+    private void scanAndCheck(UUID project, UUID item, String expected, int calls) throws Exception {
+        jdbc.update("UPDATE board_workflows SET last_scan_at=NULL WHERE project_id=?", project);
+        automation.scan();
+        assertThat(jdbc.queryForObject("SELECT status FROM work_items WHERE id=?", String.class, item)).isEqualTo(expected);
+        org.mockito.Mockito.verify(client, org.mockito.Mockito.times(calls)).chatCompletion(any(),eq(false));
+    }
+
+    @Test
+    void adminDelegationAndEvidenceAreRequiredAndRevocationWinsOverInflightAi() throws Exception {
+        UUID owner=createUser("boss@board.test","Owner","ACTIVE","USER",true);
+        UUID admin=createUser("admin@board.test","Admin","ACTIVE","ADMIN",true);
+        UUID dev=createUser("dev@board.test","Dev","ACTIVE","USER",true);
+        UUID ws=createWorkspace(owner,"board-ai","AI");
+        UUID project=createProject(ws,"FLOW","Flow",owner);
+        addWorkspaceMember(ws,dev,"MEMBER");
+        addProjectMemberWithRole(project,ws,dev,"DEVELOPER",owner);
+        String base="/api/v1/workspaces/"+ws+"/projects/"+project;
+        String auth="Bearer "+issueAccessToken(owner);
+        String adminAuth="Bearer "+issueAccessToken(admin);
+        String grant="/api/v1/admin/ai/board-grants/"+project;
+        String enable="{\"doneLocked\":true,\"automatic\":true,\"version\":1}";
+        mvc.perform(put(base+"/board-workflow").header(HttpHeaders.AUTHORIZATION,auth)
+                .contentType(MediaType.APPLICATION_JSON).content(enable)).andExpect(status().isForbidden());
+        mvc.perform(put(grant).header(HttpHeaders.AUTHORIZATION,auth)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"granted\":true,\"version\":0}")).andExpect(status().isForbidden());
+        mvc.perform(put(grant).header(HttpHeaders.AUTHORIZATION,adminAuth)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"granted\":true,\"version\":0}")).andExpect(status().isNoContent());
+        mvc.perform(put(base+"/board-workflow").header(HttpHeaders.AUTHORIZATION,auth)
+                .contentType(MediaType.APPLICATION_JSON).content(enable)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.automatic").value(true));
+        mvc.perform(put(base+"/board-workflow").header(HttpHeaders.AUTHORIZATION,auth)
+                .contentType(MediaType.APPLICATION_JSON).content(enable)).andExpect(status().isConflict());
+        UUID sprint=jdbc.queryForObject("INSERT INTO sprints(project_id,name,start_date,end_date,status) VALUES (?,'Sprint',current_date,current_date+7,'ACTIVE') RETURNING id",UUID.class,project);
+        UUID task=jdbc.queryForObject("INSERT INTO work_items(project_id,item_key,title,type,work_kind,sprint_id,assignee_id) VALUES (?,'FLOW-1','Ship','TASK','NON_CODE',?,?) RETURNING id",UUID.class,project,sprint,dev);
+        jdbc.update("UPDATE projects SET status='ACTIVE' WHERE id=?",project);
+        jdbc.update("UPDATE work_items SET status='IN_PROGRESS' WHERE id=?",task);
+        jdbc.update("UPDATE work_items SET status='IN_REVIEW' WHERE id=?",task);
+        mvc.perform(patch(base+"/work-items/"+task+"/board-status").header(HttpHeaders.AUTHORIZATION,auth)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"DONE\"}")).andExpect(status().is4xxClientError());
+        automation.scan();
+        org.mockito.Mockito.verifyNoInteractions(client);
+        jdbc.update("INSERT INTO acceptance_criteria(project_id,work_item_id,position,description,evidence_kind,status,verified_by,verified_at) VALUES (?,?,0,'Delivered','MANUAL','VERIFIED',?,now())",project,task,owner);
+        var route=new com.project.devsphere.ai.application.AiTaskRouter.ResolvedAiRoute("board",
+                com.project.devsphere.ai.domain.AiProviderType.DEEPSEEK,"https://example.test","mock","",
+                com.project.devsphere.ai.domain.AiPrivacyPolicy.CLOUD_ALLOWED,false);
+        when(router.resolveFor(owner,ws,project,com.project.devsphere.ai.domain.AiJob.JobType.PROGRESS_EXPLAIN,null)).thenReturn(route);
+        var move=new com.project.devsphere.ai.infrastructure.OpenAiCompatibleClient.CompletionResult(Map.of("decision","MOVE"),1,1,"");
+        when(client.chatCompletion(any(),eq(false))).thenAnswer(inv -> {
+            mvc.perform(put(grant).header(HttpHeaders.AUTHORIZATION,adminAuth)
+                    .contentType(MediaType.APPLICATION_JSON).content("{\"granted\":false,\"version\":2}")).andExpect(status().isNoContent());
+            return move;
+        }).thenReturn(move);
+        jdbc.update("UPDATE board_workflows SET last_scan_at=NULL");
+        automation.scan();
+        assertThat(jdbc.queryForObject("SELECT status FROM work_items WHERE id=?",String.class,task)).isEqualTo("IN_REVIEW");
+        mvc.perform(put(grant).header(HttpHeaders.AUTHORIZATION,adminAuth)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"granted\":true,\"version\":3}")).andExpect(status().isNoContent());
+        automation.scan();
+        org.mockito.Mockito.verify(client).chatCompletion(any(),eq(false));
+        mvc.perform(put(base+"/board-workflow").header(HttpHeaders.AUTHORIZATION,auth)
+                .contentType(MediaType.APPLICATION_JSON).content(enable.replace(":1}",":4}"))).andExpect(status().isOk());
+        automation.scan();
+        assertThat(jdbc.queryForObject("SELECT status FROM work_items WHERE id=?",String.class,task)).isEqualTo("DONE");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM audit_logs WHERE action='BOARD_AI_MOVED'",Integer.class)).isEqualTo(1);
+        jdbc.update("""
+                INSERT INTO project_ai_preferences(workspace_id,project_id,user_id,mode,access_level)
+                VALUES (?,?,?,'AUTO','NONE')
+                """,ws,project,owner);
+        jdbc.update("UPDATE project_ai_preferences SET access_level='FULL_WORKSPACE' WHERE project_id=?",project);
+        mvc.perform(get(base+"/board-workflow").header(HttpHeaders.AUTHORIZATION,auth))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.automatic").value(false));
     }
 
     // --- Helper Methods ---

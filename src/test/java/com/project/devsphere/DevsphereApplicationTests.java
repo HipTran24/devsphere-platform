@@ -146,16 +146,18 @@ class DevsphereApplicationTests {
         }
     }
 
-    @Test void migratesFortySixTablesAndValidatesEveryJpaEntity() {
+    @Test void migratesFiftyFourTablesAndValidatesEveryJpaEntity() {
         assertThat(jdbc.queryForList("""
                 select table_name from information_schema.tables
                 where table_schema='public' and table_type='BASE TABLE' and table_name<>'flyway_schema_history'
-                """, String.class)).hasSize(46).contains("ai_source_scans", "ai_source_heads", "ai_source_graphs",
+                """, String.class)).hasSize(55).contains("project_file_retention", "board_workflows", "board_ai_checks", "ai_source_scans", "ai_source_heads", "ai_source_graphs",
                 "project_invitations", "ai_provider_policy", "user_ai_connections", "project_ai_preferences",
-                "project_ai_access", "project_ai_roadmaps", "project_ai_roadmap_proposals");
+                "project_ai_access", "project_ai_roadmaps", "project_ai_roadmap_proposals",
+                "system_ai_providers", "system_ai_quota_config", "user_system_ai_quotas", "user_ai_preferences",
+                "user_avatars", "attachment_blobs");
         assertThat(em.getMetamodel().getEntities()).hasSize(36);
         assertThat(flyway.info().applied()).extracting(item -> item.getVersion())
-                .containsExactlyElementsOf(List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22").stream()
+                .containsExactlyElementsOf(List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27").stream()
                         .map(MigrationVersion::fromVersion).toList());
         flyway.validate();
         assertThat(flyway.migrate().migrationsExecuted).isZero();

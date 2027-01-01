@@ -1,6 +1,10 @@
 package com.project.devsphere.storage.application;
 
 public interface StorageProvider {
+    default String generatePresignedDeleteUrl(String key, long ttl) {
+        throw StorageException.storageUnavailable("Object deletion is unavailable");
+    }
+
 
     String generatePresignedUploadUrl(String storageKey, String contentType, long expiresInSeconds);
 

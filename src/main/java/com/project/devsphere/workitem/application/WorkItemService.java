@@ -601,6 +601,10 @@ public class WorkItemService {
             throw WorkspaceProjectException.accessDenied("Only PM can move work items to or from DONE");
         }
 
+        if (newStatus == WorkItem.Status.DONE && BoardWorkflow.locked(jdbcTemplate, projectId)) {
+            return acceptWorkItem(principal, workspaceId, projectId, workItemId);
+        }
+
         String sql = """
                 UPDATE work_items
                 SET status = ?,
@@ -661,6 +665,14 @@ public class WorkItemService {
 
         WorkItemResponse current = getWorkItemForUpdate(workspaceId, projectId, workItemId);
 
+        if (BoardWorkflow.locked(jdbcTemplate, projectId)) {
+            accessPolicy.requireWorkspaceOwner(principal, workspaceId);
+            if (Boolean.TRUE.equals(current.isBlocked()) ||
+                    !BoardWorkflow.clearForReview(jdbcTemplate, projectId, workItemId)) {
+                throw WorkspaceProjectException.qualityGateEvidenceMissing(
+                        "Resolve blockers and dependencies, finish children and add acceptance criteria first.");
+            }
+        }
         if (current.status() != WorkItem.Status.IN_REVIEW) {
             throw WorkspaceProjectException.invalidStateTransition("Only items in IN_REVIEW status can be accepted to DONE");
         }

@@ -182,7 +182,11 @@
     --surface: var(--surface-panel);
     --muted: var(--text-muted);
     --ink: var(--text-main);
-    grid-template-columns: minmax(0, 1fr);
+    --signal: var(--action-accent);
+    --rule: var(--line-subtle);
+    --tile: var(--surface-raised);
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+    gap: 24px;
     font-size: .875rem;
 }
 .layout[data-embedded="true"] :is(.panel, .routingCard, .identity, .body) {
@@ -196,7 +200,13 @@
 }
 .layout[data-embedded="true"] .identity { margin-bottom: 16px; }
 .layout[data-embedded="true"] :is(h2, h3, p) { margin: 0; }
-.layout[data-embedded="true"] h2 { font-size: 1rem; }
+.layout[data-embedded="true"] h3 { font-size: 1rem; }
+.layout[data-embedded="true"] .identityText p { margin-top: 5px; line-height: 1.5; }
+.layout[data-embedded="true"] .stack {
+    padding-inline-start: 24px;
+    border-inline-start: 1px solid var(--rule);
+}
+.layout[data-embedded="true"] .noteBox { background: var(--surface-inset); }
 .layout[data-embedded="true"] .routingCard select {
     width: 100%; margin-top: 8px; border: 1px solid var(--line-control, var(--rule));
     border-radius: 8px; padding: 10px; color: var(--ink); background: var(--surface-inset);
@@ -210,3 +220,13 @@
 .layout[data-embedded="true"] .routeIcon { width: 28px; height: 28px; }
 .layout[data-embedded="true"] .routeLabel { flex: 1 1 8rem; font-size: 13px; }
 .layout[data-embedded="true"] .route { margin-left: auto; }
+
+@container (max-width: 820px) {
+    .layout[data-embedded="true"] { grid-template-columns: minmax(0, 1fr); }
+    .layout[data-embedded="true"] .stack {
+        padding-inline-start: 0;
+        padding-block-start: 20px;
+        border-inline-start: 0;
+        border-block-start: 1px solid var(--rule);
+    }
+}

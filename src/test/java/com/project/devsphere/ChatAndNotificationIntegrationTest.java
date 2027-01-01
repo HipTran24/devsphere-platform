@@ -12,13 +12,18 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -29,6 +34,13 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest(properties = {
         "devsphere.database.manage-runtime-privileges=false",
@@ -44,6 +56,7 @@ public class ChatAndNotificationIntegrationTest {
     @Autowired private TransactionTemplate tx;
     @Autowired private SessionTokens sessionTokens;
     @Autowired private ChatService chatService;
+    @Autowired private MockMvc mvc;
     @MockitoBean private JavaMailSender mailSender;
 
     @DynamicPropertySource
@@ -496,10 +509,11 @@ public class ChatAndNotificationIntegrationTest {
         var principal = new SessionService.Principal(pm, sessionId, "Project Manager", "USER");
 
         chatService.sendMessage(principal, workspace, project, channel, "An assigned QA can see this", List.of(recipient), null);
+        // Use the same clock as addProjectMemberWithRole. Docker's clock can lag the host.
         jdbc.update("""
-                UPDATE project_member_roles SET revoked_at = now()
+                UPDATE project_member_roles SET revoked_at = ?
                 WHERE project_id = ? AND role = 'QA'
-                """, project);
+                """, OffsetDateTime.now(ZoneOffset.UTC), project);
         chatService.sendMessage(principal, workspace, project, channel, "An internal follow-up", List.of(recipient), null);
 
         assertThat(jdbc.queryForList("""
@@ -554,6 +568,240 @@ public class ChatAndNotificationIntegrationTest {
 
             Long countUserA = jdbc.queryForObject("SELECT count(*) FROM notifications WHERE user_id = ?", Long.class, userA);
             assertThat(countUserA).isEqualTo(2L);
+        }
+    }
+
+    // =========================================================================
+    // 4. Chat Management, Direct All-Type File Uploads, User Avatars & AI Turn Delete
+    // =========================================================================
+    @Nested
+    @DisplayName("4. Chat Management, Arbitrary File Uploads, Avatars & AI Turn Delete")
+    class ChatManagementAndAvatarTests {
+
+        private static final byte[] PNG_BYTES = new byte[] {
+                (byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+                0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+                0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+                0x08, 0x02, 0x00, 0x00, 0x00, (byte) 0x90, 0x77, 0x53, (byte) 0xDE
+        };
+
+        private String bearer(UUID userId) {
+            UUID session = jdbc.queryForObject("""
+                    INSERT INTO auth_sessions (user_id, refresh_hash, expires_at, session_family_id)
+                    VALUES (?, ?, now() + interval '1 day', ?) RETURNING id
+                    """, UUID.class, userId, UUID.randomUUID().toString(), UUID.randomUUID());
+            return "Bearer " + sessionTokens.issueAccess(userId, session).value();
+        }
+
+        @Test
+        @DisplayName("User avatar upload validates magic bytes, propagates to auth/members/chat, respects workspace isolation, and deletes cleanly")
+        void testUserAvatarLifecycleAndIsolation() throws Exception {
+            UUID pm = createUser("pm-avt@example.test", "PM Avatar", "ACTIVE", "USER");
+            UUID peer = createUser("peer-avt@example.test", "Peer Dev", "ACTIVE", "USER");
+            UUID outsider = createUser("outsider-avt@example.test", "Outsider", "ACTIVE", "USER");
+            UUID workspace = createWorkspace(pm, "ws-avt", "Avatar WS");
+            addWorkspaceMember(workspace, peer, "MEMBER", "ACTIVE");
+            UUID project = createProject(workspace, "AVT", "Avatar Project", pm);
+            addProjectMemberWithRole(project, workspace, peer, "DEVELOPER", pm);
+            UUID channel = createChatChannel(workspace, project, null, "TEAM", "General", pm);
+            addChannelMember(workspace, project, channel, pm);
+            addChannelMember(workspace, project, channel, peer);
+            sendMessage(workspace, project, channel, pm, "Hello with avatar", null, null);
+
+            String pmAuth = bearer(pm);
+            String peerAuth = bearer(peer);
+            String outsiderAuth = bearer(outsider);
+
+            // Reject SVG / non-image masquerading as PNG
+            MockMultipartFile fakePng = new MockMultipartFile("file", "evil.png", "image/png", "<svg onload=alert(1)>".getBytes(StandardCharsets.UTF_8));
+            mvc.perform(multipart("/api/v1/users/me/avatar").file(fakePng).header(HttpHeaders.AUTHORIZATION, pmAuth))
+                    .andExpect(status().isBadRequest());
+
+            // Upload valid PNG
+            MockMultipartFile validPng = new MockMultipartFile("file", "portrait.png", "image/png", PNG_BYTES);
+            mvc.perform(multipart("/api/v1/users/me/avatar").file(validPng).header(HttpHeaders.AUTHORIZATION, pmAuth))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.avatarKey").isNotEmpty());
+
+            // Propagated to /auth/me, /workspaces/{id}/members, and chat messages
+            mvc.perform(get("/api/v1/auth/me").header(HttpHeaders.AUTHORIZATION, pmAuth))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.avatarKey").isNotEmpty());
+
+            mvc.perform(get("/api/v1/workspaces/" + workspace + "/members").header(HttpHeaders.AUTHORIZATION, peerAuth))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$[?(@.userId=='" + pm + "')].avatarKey").isNotEmpty());
+
+            mvc.perform(get("/api/v1/workspaces/" + workspace + "/projects/" + project + "/chat/channels/" + channel + "/messages")
+                            .header(HttpHeaders.AUTHORIZATION, peerAuth))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$[0].senderAvatarKey").isNotEmpty());
+
+            // Self & workspace peer can fetch avatar bytes; unrelated outsider gets 404
+            mvc.perform(get("/api/v1/users/" + pm + "/avatar").header(HttpHeaders.AUTHORIZATION, peerAuth))
+                    .andExpect(status().isOk())
+                    .andExpect(header().string("X-Content-Type-Options", "nosniff"))
+                    .andExpect(content().contentType(MediaType.IMAGE_PNG))
+                    .andExpect(content().bytes(PNG_BYTES));
+
+            mvc.perform(get("/api/v1/users/" + pm + "/avatar").header(HttpHeaders.AUTHORIZATION, outsiderAuth))
+                    .andExpect(status().isNotFound());
+
+            // Delete avatar clears avatarKey and blob
+            mvc.perform(delete("/api/v1/users/me/avatar").header(HttpHeaders.AUTHORIZATION, pmAuth))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.avatarKey").isEmpty());
+
+            mvc.perform(get("/api/v1/users/" + pm + "/avatar").header(HttpHeaders.AUTHORIZATION, pmAuth))
+                    .andExpect(status().isNotFound());
+        }
+
+        @Test
+        @DisplayName("Channel member list/remove, message soft-delete (even after sender removed), direct all-file-type uploads, and channel delete work end-to-end")
+        void testChannelMembersMessagesDirectFilesAndDelete() throws Exception {
+            UUID pm = createUser("pm-chatmgmt@example.test", "PM Manager", "ACTIVE", "USER");
+            UUID dev1 = createUser("dev1-chatmgmt@example.test", "Dev One", "ACTIVE", "USER");
+            UUID dev2 = createUser("dev2-chatmgmt@example.test", "Dev Two", "ACTIVE", "USER");
+            UUID workspace = createWorkspace(pm, "ws-chatmgmt", "Chat Mgmt WS");
+            addWorkspaceMember(workspace, dev1, "MEMBER", "ACTIVE");
+            addWorkspaceMember(workspace, dev2, "MEMBER", "ACTIVE");
+            UUID project = createProject(workspace, "CMG", "Chat Mgmt Project", pm);
+            addProjectMemberWithRole(project, workspace, dev1, "DEVELOPER", pm);
+            addProjectMemberWithRole(project, workspace, dev2, "DEVELOPER", pm);
+
+            UUID channel = createChatChannel(workspace, project, null, "TEAM", "Release room", pm);
+            addChannelMember(workspace, project, channel, pm);
+            addChannelMember(workspace, project, channel, dev1);
+            addChannelMember(workspace, project, channel, dev2);
+
+            UUID msgByDev1 = sendMessage(workspace, project, channel, dev1, "Check the specs & build artifact", null, null);
+            UUID replyByPm = sendMessage(workspace, project, channel, pm, "Got it!", null, msgByDev1);
+
+            String base = "/api/v1/workspaces/" + workspace + "/projects/" + project;
+            String pmAuth = bearer(pm);
+            String dev1Auth = bearer(dev1);
+            String dev2Auth = bearer(dev2);
+
+            // 1. Direct upload supports ALL file types (.png, .docx, .html, unknown binary)
+            MockMultipartFile pngFile = new MockMultipartFile("file", "diagram.png", "image/png", PNG_BYTES);
+            var pngRes = mvc.perform(multipart(base + "/attachments/chat-messages/" + msgByDev1 + "/upload")
+                            .file(pngFile).header(HttpHeaders.AUTHORIZATION, dev1Auth))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.scanStatus").value("CLEAN"))
+                    .andExpect(jsonPath("$.filename").value("diagram.png"))
+                    .andReturn();
+            String pngId = new com.fasterxml.jackson.databind.ObjectMapper()
+                    .readTree(pngRes.getResponse().getContentAsString()).get("id").asText();
+
+            byte[] htmlBytes = "<h1>Report</h1><script>alert(1)</script>".getBytes(StandardCharsets.UTF_8);
+            MockMultipartFile htmlFile = new MockMultipartFile("file", "notes.html", "text/html", htmlBytes);
+            var htmlRes = mvc.perform(multipart(base + "/attachments/chat-messages/" + msgByDev1 + "/upload")
+                            .file(htmlFile).header(HttpHeaders.AUTHORIZATION, dev1Auth))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.scanStatus").value("CLEAN"))
+                    .andReturn();
+            String htmlId = new com.fasterxml.jackson.databind.ObjectMapper()
+                    .readTree(htmlRes.getResponse().getContentAsString()).get("id").asText();
+
+            // Inline preview allowed ONLY for raster PNG; HTML is forced to attachment + octet-stream + nosniff
+            mvc.perform(get(base + "/attachments/" + pngId + "/content?inline=true").header(HttpHeaders.AUTHORIZATION, pmAuth))
+                    .andExpect(status().isOk())
+                    .andExpect(content().contentType(MediaType.IMAGE_PNG))
+                    .andExpect(header().string("Content-Disposition", org.hamcrest.Matchers.startsWith("inline")))
+                    .andExpect(header().string("X-Content-Type-Options", "nosniff"))
+                    .andExpect(content().bytes(PNG_BYTES));
+
+            mvc.perform(get(base + "/attachments/" + htmlId + "/content?inline=true").header(HttpHeaders.AUTHORIZATION, pmAuth))
+                    .andExpect(status().isOk())
+                    .andExpect(content().contentType(MediaType.APPLICATION_OCTET_STREAM))
+                    .andExpect(header().string("Content-Disposition", org.hamcrest.Matchers.startsWith("attachment")))
+                    .andExpect(header().string("X-Content-Type-Options", "nosniff"))
+                    .andExpect(content().bytes(htmlBytes));
+
+            // Messages endpoint batch-loads attachments directly
+            mvc.perform(get(base + "/chat/channels/" + channel + "/messages").header(HttpHeaders.AUTHORIZATION, pmAuth))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$[?(@.id=='" + msgByDev1 + "')].attachments[*].filename",
+                            org.hamcrest.Matchers.contains("diagram.png", "notes.html")));
+
+            // 2. List channel members & remove member permission checks
+            mvc.perform(get(base + "/chat/channels/" + channel + "/members").header(HttpHeaders.AUTHORIZATION, pmAuth))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.length()").value(3));
+
+            // dev2 (neither PM nor channel creator) cannot remove dev1
+            mvc.perform(delete(base + "/chat/channels/" + channel + "/members/" + dev1).header(HttpHeaders.AUTHORIZATION, dev2Auth))
+                    .andExpect(status().isForbidden());
+
+            // PM removes dev1 cleanly
+            mvc.perform(delete(base + "/chat/channels/" + channel + "/members/" + dev1).header(HttpHeaders.AUTHORIZATION, pmAuth))
+                    .andExpect(status().isNoContent());
+
+            // 3. PM soft-deletes dev1's message EVEN AFTER dev1 was removed from channel (verifies V024 ds_chat_scope trigger!)
+            mvc.perform(delete(base + "/chat/channels/" + channel + "/messages/" + msgByDev1).header(HttpHeaders.AUTHORIZATION, pmAuth))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.body").value(""))
+                    .andExpect(jsonPath("$.deletedAt").isNotEmpty())
+                    .andExpect(jsonPath("$.attachments.length()").value(0));
+
+            // Removed attachment blob can no longer be downloaded
+            mvc.perform(get(base + "/attachments/" + pngId + "/content").header(HttpHeaders.AUTHORIZATION, pmAuth))
+                    .andExpect(status().isNotFound());
+
+            // 4. Last-member guard: dev2 self-leaves -> only PM left -> PM cannot leave as last member
+            mvc.perform(delete(base + "/chat/channels/" + channel + "/members/" + dev2).header(HttpHeaders.AUTHORIZATION, dev2Auth))
+                    .andExpect(status().isNoContent());
+            mvc.perform(delete(base + "/chat/channels/" + channel + "/members/" + pm).header(HttpHeaders.AUTHORIZATION, pmAuth))
+                    .andExpect(status().isBadRequest());
+
+            // 5. Channel deletion: dev2 forbidden, PM deletes channel with replies cleanly
+            mvc.perform(delete(base + "/chat/channels/" + channel).header(HttpHeaders.AUTHORIZATION, dev2Auth))
+                    .andExpect(status().isForbidden());
+            mvc.perform(delete(base + "/chat/channels/" + channel).header(HttpHeaders.AUTHORIZATION, pmAuth))
+                    .andExpect(status().isNoContent());
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM chat_channels WHERE id = ?", Integer.class, channel)).isZero();
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM chat_messages WHERE id = ?", Integer.class, replyByPm)).isZero();
+        }
+
+        @Test
+        @DisplayName("Project creator can delete a single AI chat exchange by jobId without removing other turns")
+        void testDeleteSingleAiChatTurn() throws Exception {
+            UUID creator = createUser("creator-aichat@example.test", "Creator", "ACTIVE", "USER");
+            UUID workspace = createWorkspace(creator, "ws-aichat-del", "AI Chat Del WS");
+            UUID project = createProject(workspace, "AID", "AI Del Project", creator);
+
+            UUID job1 = UUID.randomUUID();
+            UUID job2 = UUID.randomUUID();
+            for (UUID jobId : List.of(job1, job2)) {
+                jdbc.update("""
+                        INSERT INTO ai_jobs (
+                            id, workspace_id, project_id, requested_by, job_type, status, validation_status,
+                            model_name, connection_id, route_snapshot, prompt_version, output_schema_version,
+                            input_refs, output_json, validation_report, validation_attempts,
+                            started_at, finished_at, created_at, updated_at, version
+                        )
+                        VALUES (
+                            ?, ?, ?, ?, 'CHAT_ANSWER', 'SUCCESS', 'VALID',
+                            'gemini-2.5-flash', 'system-default', '{"schemaVersion":1}'::jsonb, 'v1', '1',
+                            jsonb_build_object('schemaVersion', 1, 'source', 'PROJECT_AI_ASSISTANT', 'prompt', ?),
+                            jsonb_build_object('schemaVersion', 1, 'answer', ?),
+                            '{"schemaVersion":1}'::jsonb, 1,
+                            now(), now(), now(), now(), 0
+                        )
+                        """, jobId, workspace, project, creator, "Question " + jobId, "Answer " + jobId);
+            }
+
+            String endpoint = "/api/v1/workspaces/" + workspace + "/projects/" + project + "/ai/chat/messages";
+            String auth = bearer(creator);
+
+            mvc.perform(delete(endpoint + "/" + job1).header(HttpHeaders.AUTHORIZATION, auth))
+                    .andExpect(status().isNoContent());
+
+            mvc.perform(get(endpoint).header(HttpHeaders.AUTHORIZATION, auth))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.length()").value(2))
+                    .andExpect(jsonPath("$[0].jobId").value(job2.toString()))
+                    .andExpect(jsonPath("$[1].jobId").value(job2.toString()));
         }
     }
 }
